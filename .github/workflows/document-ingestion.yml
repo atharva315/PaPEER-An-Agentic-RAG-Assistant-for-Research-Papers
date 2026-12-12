@@ -44,7 +44,7 @@ jobs:
       - name: Install project and ingestion test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install pytest python-dotenv beautifulsoup4 langchain-core langchain-community langchain-text-splitters langchain-google-genai -r requirements-ingestion.txt
+          python -m pip install pytest python-dotenv beautifulsoup4 markdown langchain-core langchain-community langchain-text-splitters langchain-google-genai -r requirements-ingestion.txt
 
       - name: Smoke-test parser imports
         run: |
