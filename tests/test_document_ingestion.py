@@ -147,6 +147,7 @@ def test_pdf_parser_preserves_page_numbers_without_vision(tmp_path, monkeypatch)
     assert calls["page_chunks"] is True
     assert calls["write_images"] is True
     assert calls["dpi"] == pdf_processor.PAPEER_PDF_DPI
+    assert calls["use_ocr"] is False
     assert {doc.metadata["page_number"] for doc in documents} == {1, 2}
     assert all(doc.metadata["title"] == "Two Page Test" for doc in documents)
 
