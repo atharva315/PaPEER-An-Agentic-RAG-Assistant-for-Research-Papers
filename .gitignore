@@ -236,6 +236,7 @@ embedding_cache/
 # database
 /*.db
 /*.db-*
+ingestion_jobs.sqlite3*
 
 # deep eval
 .deepeval/
