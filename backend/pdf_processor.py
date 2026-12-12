@@ -273,9 +273,34 @@ def _markdown_table_to_rows(markdown: str) -> list[list[str]]:
     for line in markdown.splitlines():
         if not PIPE_TABLE_RE.match(line):
             continue
+
+        # Parse separators without splitting escaped literal pipes inside cells.
+        source = line.strip()
+        if source.startswith("|"):
+            source = source[1:]
+        if source.endswith("|") and not source.endswith(r"\|"):
+            source = source[:-1]
+
+        cells: list[str] = []
+        current: list[str] = []
+        index = 0
+        while index < len(source):
+            character = source[index]
+            if character == "\\" and index + 1 < len(source) and source[index + 1] == "|":
+                current.append("|")
+                index += 2
+                continue
+            if character == "|":
+                cells.append("".join(current).strip())
+                current = []
+            else:
+                current.append(character)
+            index += 1
+        cells.append("".join(current).strip())
+
         cells = [
-            re.sub(r"<br\s*/?>", "\n", cell, flags=re.IGNORECASE).strip().replace(r"\|", "|")
-            for cell in re.split(r"(?<!\\)\\|", line.strip().strip("|"))
+            re.sub(r"<br\s*/?>", "\n", cell, flags=re.IGNORECASE)
+            for cell in cells
         ]
         if cells and all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
             continue
