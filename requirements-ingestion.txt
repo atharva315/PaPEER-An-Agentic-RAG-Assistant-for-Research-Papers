@@ -6,4 +6,5 @@ pymupdf4llm==1.27.2.3
 # Lightweight Markdown and HTML partitioning only.
 # Deliberately do not install unstructured[pdf] or its local inference stack.
 unstructured==0.27.39
+markdown>=3.7,<4
 python-magic-bin==0.4.14; sys_platform == "win32"
