@@ -21,7 +21,7 @@ From the project root:
 
 The main pyproject dependency list and uv.lock are intentionally unchanged. The optional requirements pin PyMuPDF4LLM 1.27.2.3 to match the repository's PyMuPDF 1.27.2.3 baseline and install Unstructured without its PDF model extras.
 
-Tesseract and Poppler are not required by this ingestion pipeline. Fully scanned/image-only PDFs (including mixed PDFs containing a full-page scanned page) are rejected by preflight; OCR fallback is deliberately not run.
+Tesseract and Poppler are not required by this ingestion pipeline. The PyMuPDF4LLM call explicitly sets `use_ocr=False`, disabling its default hybrid OCR behavior. Fully scanned/image-only PDFs (including mixed PDFs containing a full-page scanned page) are rejected by preflight; OCR fallback is deliberately not run.
 
 ## Configuration
 
