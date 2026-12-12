@@ -242,3 +242,7 @@ embedding_cache/
 # Local runtime and generated evaluation output
 sessions.json
 eval_results.json
+
+# Local extracted page visuals and cached Gemini Vision descriptions
+document_assets/
+visual_cache/

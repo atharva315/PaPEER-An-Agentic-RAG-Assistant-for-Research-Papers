@@ -1,0 +1,58 @@
+name: Document ingestion tests
+
+on:
+  push:
+    branches:
+      - feature/high-accuracy-document-ingestion
+    paths:
+      - "backend/**"
+      - "tests/**"
+      - "scripts/**"
+      - "requirements-ingestion.txt"
+      - ".github/workflows/document-ingestion.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "tests/**"
+      - "scripts/**"
+      - "requirements-ingestion.txt"
+      - ".github/workflows/document-ingestion.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ingestion-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libmagic1
+
+      - name: Install project and ingestion test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest python-dotenv beautifulsoup4 langchain-core langchain-community langchain-text-splitters langchain-google-genai -r requirements-ingestion.txt
+
+      - name: Smoke-test parser imports
+        run: |
+          python -c "import pymupdf, pymupdf4llm; assert callable(pymupdf4llm.to_markdown); print('PyMuPDF', pymupdf.__version__, 'PyMuPDF4LLM to_markdown: OK')"
+          python -c "from unstructured.chunking.title import chunk_by_title; from unstructured.partition.md import partition_md; from unstructured.partition.html import partition_html; print('Unstructured Markdown/HTML partitioners: OK')"
+
+      - name: Compile application, tests and diagnostic script
+        run: python -m compileall -q backend app.py tests scripts
+
+      - name: Run ingestion unit tests
+        run: python -m pytest tests/test_document_ingestion.py -q

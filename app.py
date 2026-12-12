@@ -1,6 +1,7 @@
 import json
 import logging
 import tempfile
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -19,7 +20,7 @@ from backend.config import (
 from backend.llm_utils import content_to_text, user_facing_error
 
 from backend.btw_handler import handle_btw
-from backend.paper_loader import load_arxiv, load_document, load_webpage
+from backend.paper_loader import build_asset_dir, load_arxiv, load_document, load_webpage
 from backend.rag_graph import build_graph
 from backend.vector_store import add_paper, list_papers
 
@@ -274,16 +275,47 @@ with st.sidebar:
                     suffix = Path(f.name).suffix
                     tmp_path = None
                     try:
+                        file_started = time.perf_counter()
                         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                            tmp.write(f.read())
+                            tmp.write(f.getvalue())
                             tmp_path = tmp.name
-                        docs = load_document(tmp_path)
-                        for doc in docs:
-                            doc.metadata["title"] = Path(f.name).stem
+
+                        docs = load_document(
+                            tmp_path,
+                            title=Path(f.name).stem,
+                            source_name=f.name,
+                            asset_dir=build_asset_dir(active_sid, f.name),
+                        )
+                        parse_seconds = time.perf_counter() - file_started
+
+                        index_started = time.perf_counter()
                         add_paper(docs, active_sid)
+                        index_seconds = time.perf_counter() - index_started
+
                         st.session_state[processed_key].add(f.name)
-                        st.success(f"Added: {f.name}")
+                        element_counts = {}
+                        vision_counts = {}
+                        for doc in docs:
+                            kind = doc.metadata.get("element_type", "Text")
+                            element_counts[kind] = element_counts.get(kind, 0) + 1
+                            vision_status = doc.metadata.get("vision_status")
+                            if vision_status:
+                                vision_counts[vision_status] = vision_counts.get(vision_status, 0) + 1
+
+                        vision_summary = (
+                            ", ".join(f"{name}={count}" for name, count in vision_counts.items())
+                            or "not applicable"
+                        )
+                        st.success(
+                            f"Added: {f.name} ({len(docs)} records) — "
+                            f"extract {parse_seconds:.1f}s · index {index_seconds:.1f}s"
+                        )
+                        st.caption(
+                            f"Indexed content types: {element_counts} · "
+                            f"Visual analysis: {vision_summary}"
+                        )
                     except Exception as e:
+                        logger.exception("Document ingestion failed: %s", f.name)
                         st.error(f"Failed: {f.name} — {e}")
                     finally:
                         if tmp_path:
@@ -309,7 +341,7 @@ with st.sidebar:
                     try:
                         docs = load_webpage(url)
                         add_paper(docs, active_sid)
-                        st.success(f"Loaded: {url[:60]}")
+                        st.success(f"Loaded: {url[:60]} ({len(docs)} records)")
                     except Exception as e:
                         st.error(f"Failed: {url[:60]} — {e}")
             st.rerun()
@@ -328,10 +360,16 @@ with st.sidebar:
         if arxiv_title.strip():
             with st.spinner("Loading from ArXiv…"):
                 try:
-                    docs = load_arxiv(arxiv_title.strip())
+                    docs = load_arxiv(
+                        arxiv_title.strip(),
+                        asset_dir=build_asset_dir(
+                            active_sid,
+                            f"arxiv-{arxiv_title.strip()}",
+                        ),
+                    )
                     add_paper(docs, active_sid)
                     loaded_title = docs[0].metadata.get("title") if docs else arxiv_title.strip()
-                    st.success(f"Loaded: {loaded_title}")
+                    st.success(f"Loaded: {loaded_title} ({len(docs)} records)")
                 except Exception as e:
                     st.error(f"Failed: {e}")
             st.rerun()

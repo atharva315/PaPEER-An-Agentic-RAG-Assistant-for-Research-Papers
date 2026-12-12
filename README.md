@@ -18,7 +18,7 @@ PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Ta
 | Direct answers | Stable general-knowledge questions are answered using Gemini without a Qdrant or Tavily retrieval step. |
 | Multi-session chats | Each chat has a unique session/thread ID, its own LangGraph checkpoint thread, and its own Qdrant collection. |
 | Chat naming and restoration | The first user question is used to generate a session title. Session metadata is stored in `sessions.json`; LangGraph conversation state is stored in SQLite. |
-| Document ingestion | Supports PDF, TXT, Markdown, web pages, and ArXiv papers (by ID or title). |
+| Document ingestion | Uses page-aware PyMuPDF4LLM/PyMuPDF extraction for PDF and ArXiv, Unstructured for Markdown/HTML, and the existing text loader for TXT. Images and table/figure descriptions are retained as searchable records. |
 | Latest Graph State | One expandable inspector shows the latest LangGraph state for the active chat, including message/tool-call details. |
 | `/btw` side channel | Answers off-topic questions outside the paper-chat workflow. It uses Gemini and may use Tavily for current information; these exchanges are not stored in the active chat history. |
 | Embedding cache | Cached document and query embeddings reduce repeated embedding API calls. |
@@ -93,6 +93,17 @@ The `Latest Graph State` expander displays the active chat's latest checkpoint s
 The `/btw` side channel is separate and streams its generated response. It does not read or write the chat's Qdrant collection or LangGraph checkpoint history.
 
 ---
+
+## High-accuracy document ingestion
+
+The high-accuracy ingestion branch uses:
+- PyMuPDF4LLM for page-aware Markdown extraction, multi-column reading order, tables, embedded images and vector-graphic regions.
+- PyMuPDF table-cell extraction with aligned multiline-row reconstruction and page crops retained for visual verification.
+- Gemini Vision for cached descriptions of figures, charts and diagrams, plus visual checks of extracted table crops.
+- Unstructured lightweight Markdown and HTML partitioners for Markdown and webpages. Its heavyweight PDF inference extra is not installed.
+- The existing Gemini text embeddings, embedding cache, Qdrant session collections and LangGraph retrieval remain unchanged.
+
+Install the optional dependencies from requirements-ingestion.txt after uv sync. Gemini Vision is disabled by default to prevent unexpected API usage; set PAPEER_ENABLE_VISION=true to analyze uncached figures and verify table crops. These additional multimodal requests consume quota and may incur charges depending on the account's current quota and billing configuration. See DOCUMENT_INGESTION.md for configuration and validation.
 
 ## Technology stack
 
