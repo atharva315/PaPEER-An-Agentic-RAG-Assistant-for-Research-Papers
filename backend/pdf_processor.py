@@ -806,6 +806,7 @@ def load_pdf_documents(
         dpi=PAPEER_PDF_DPI,
         image_size_limit=0.0,
         show_progress=False,
+        use_ocr=False,
     )
     layout_seconds = time.perf_counter() - layout_started
 
