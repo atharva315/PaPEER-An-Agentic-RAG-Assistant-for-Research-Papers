@@ -296,4 +296,4 @@ Docker build/runtime, hosted deployment, hosted persistence across restarts, and
 
 ## Development approach
 
-PaPEER is being improved incrementally. Each agreed pipeline change is made and checked as a focused unit, then the README and technical handoff are updated to match the verified implementation. No before/after QA or RAGAS evaluation workflow is currently part of the project.
+PaPEER is being improved incrementally. Each agreed pipeline change is made and checked as a focused unit, then the README and technical handoff are updated to match the verified implementation.
