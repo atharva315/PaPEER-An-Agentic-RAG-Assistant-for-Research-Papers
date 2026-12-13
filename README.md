@@ -1,12 +1,12 @@
 # PaPEER — Research Paper Assistant
 
-**Technical continuation:** See [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) for the architecture/current-state handoff and [RAG_EVALUATION.md](RAG_EVALUATION.md) for test results, known failures and the remaining evaluation plan.
+**Technical continuation:** See [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) for the architecture/current-state handoff and [DOCUMENT_INGESTION.md](DOCUMENT_INGESTION.md) for the ingestion pipeline.
 
 A personal, multi-session research assistant that lets you upload academic papers, ask questions about them, verify claims against recent literature, and use web search through a conversational interface.
 
 PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, and SQLite**.
 
-> **Project status (13 December 2026):** Gemini integration, multi-session chat/graph-state fixes, high-accuracy PDF/web/ArXiv ingestion, no-OCR PDF handling, batched quota-aware Qdrant indexing and resumable/duplicate-safe ingestion are implemented. The parser/index unit suite passes 17 tests locally and in GitHub Actions. Live retrieval and answer quality is under systematic evaluation; known Meridian failures and pending work are recorded in PROJECT_HANDOFF.md and RAG_EVALUATION.md. Docker/hosted deployment is not yet validated.
+> **Project status (13 December 2026):** Gemini integration, multi-session chat/graph-state fixes, high-accuracy PDF/web/ArXiv ingestion, no-OCR PDF handling, batched quota-aware Qdrant indexing and resumable/duplicate-safe ingestion are implemented. The parser/index unit suite passes 17 tests locally and in GitHub Actions. The application and document retrieval path have been smoke-tested. Further retrieval and answer-generation improvements remain planned. Docker/hosted deployment is not yet validated.
 
 ---
 
@@ -189,9 +189,9 @@ PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/
 |   |-- btw_handler.py        # Separate /btw side-channel flow
 |   |-- llm_utils.py          # Gemini content conversion and safe error helpers
 |
-|-- documents/                # Local evaluation/source documents
-|-- evaluate.py               # RAG evaluation script
-|-- goldens.json              # Evaluation test cases (when generated/provided)
+|-- documents/                # Local source documents
+|-- evaluate.py               # Existing optional DeepEval utility
+|-- goldens.json              # Input cases for the existing DeepEval utility
 |-- pyproject.toml            # Project dependencies and metadata
 |-- uv.lock                   # Locked dependency resolution
 |-- Dockerfile                # Container build definition (deployment validation pending)
@@ -276,9 +276,9 @@ Using `uv run` automatically executes the command in the project's managed envir
 
 ---
 
-## Evaluation and current validation status
+## Current validation status
 
-The repository includes `evaluate.py` and the evaluation inputs used by the project. The full evaluation workflow and its metrics should be run and reviewed as part of the upcoming RAG-improvement phase. A completed, reproducible evaluation result is not claimed in this README.
+The original optional DeepEval utility and its input cases remain part of the repository. They are separate from the manual question set and are not part of the current development workflow.
 
 ### Verified locally by the project owner
 
@@ -290,8 +290,8 @@ The repository includes `evaluate.py` and the evaluation inputs used by the proj
 
 ### Still pending
 
-- Systematic RAG evaluation and retrieval-quality improvements.
-- Validation of the full claim-verification path and evaluation script.
+- Further retrieval and answer-generation improvements.
+- Validation of the full claim-verification path.
 - Docker build and container runtime validation.
 - Hosted deployment testing on AWS and/or Streamlit Community Cloud.
 - Hosted persistence, restart, resource usage, latency, and operational monitoring checks.
@@ -300,10 +300,9 @@ The repository includes `evaluate.py` and the evaluation inputs used by the proj
 
 ## Development roadmap
 
-1. **RAG quality improvements** — improve document chunking, retrieval, relevance assessment, context construction, and answer grounding; evaluate each change against a baseline.
-2. **RAG evaluation** — run repeatable tests for retrieval relevance, answer relevance, and faithfulness; document results.
-3. **Docker validation** — build and test the existing container definition locally.
-4. **Deployment** — compare Streamlit Community Cloud with Docker on AWS EC2, then validate persistence, secrets, reliability, latency, and cost.
-5. **Monitoring and demo readiness** — prepare logs/metrics and a stable interview demonstration.
+1. **Retrieval improvements** — improve document retrieval, relevance decisions, context construction and answer grounding.
+2. **Docker validation** — build and test the existing container definition locally.
+3. **Deployment** — compare Streamlit Community Cloud with Docker on AWS EC2, then validate persistence, secrets, reliability, latency and cost.
+4. **Monitoring and demo readiness** — prepare logs/metrics and a stable interview demonstration.
 
 Only items described under “Features currently implemented” should be treated as existing functionality. Roadmap items are not yet claimed as completed.
