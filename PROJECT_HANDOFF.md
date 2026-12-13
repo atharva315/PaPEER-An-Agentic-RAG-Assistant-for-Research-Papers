@@ -39,28 +39,42 @@ The implementation passed 17 automated tests locally and in GitHub Actions. Actu
 **Canonical repository:**  
 https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers
 
-**Release scope:**  
-feature/high-accuracy-document-ingestion → main
+**Ingestion/indexing release:** feature/high-accuracy-document-ingestion was merged through [PR #3](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/3) on 13 December 2026.
 
-The feature branch contains the high-accuracy ingestion work, OCR disablement, quota-aware batched indexing, resumability, tests and supporting documentation. Before the release documentation changes, the feature branch was 9 commits ahead of main and 0 commits behind it. The latest feature-branch code commit was 6ee700095a03d6f10990238b9c5b33d3833f21c8; GitHub Actions run 49020606239 passed.
+- Merge commit: `f803f91176a75a6587189c739ba1a467e3a96d67`.
+- Exact PR head: `ce1a2775ce7efa40a2f6c36a7da6d06dbf0e3dc0`.
+- Final PR-head GitHub Actions run: [49096850383](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49096850383) — successful; 17 tests passed, 1 warning.
+- Test breakdown: 11 document-ingestion tests and 6 vector-store indexing/recovery tests.
+- The PR includes page-aware/no-OCR parsing, table reconstruction, optional Vision, quota-aware batched indexing, deterministic IDs and resumable Qdrant upserts.
 
-After the merge, update this section with the actual merge commit SHA and verify that main contains the same implementation and docs. Do not claim local-folder synchronization merely because GitHub was merged: the project owner must pull the merged main locally.
+**Current GitHub state (verified 13 December 2026):**
 
-### Git workflow for the next session
+- Default branch: `main`.
+- Current main commit: `59dc1181fae2fc5429e4e4e469168c2d110db4bc`.
+- The evaluation cleanup changed documentation only; comparison against the ingestion merge shows no application-code or test-code changes.
+- The separate before/after QA and RAGAS workstream was discontinued by the owner. `RAG_EVALUATION.md`, `RAG_BASELINE_QA.md` and `MERIDIAN_POLICY_QA_RESULTS.md` are not in the current main tree. Do not recreate this workstream unless the owner explicitly asks.
 
-Check first; do not overwrite local changes:
+**Local synchronization (verified from the owner's PowerShell output):**
 
-~~~powershell
-git status --short --branch
-git fetch origin
-git switch main
-git pull --ff-only origin main
-git log -1 --oneline
-~~~
+- Local project folder: `C:\PaPEER\rag-papeer-project-main`.
+- Local branch: `main`.
+- Local `HEAD` and `origin/main` both equal `59dc1181fae2fc5429e4e4e469168c2d110db4bc`.
+- `git status --short --branch` showed `## main...origin/main` and one untracked local file: `IAVP_Paper1.pdf`.
+- The local app was not yet confirmed relaunched after this synchronization.
 
-If the user's local working branch contains uncommitted changes, stop and inspect them before switching. Do not use git reset --hard, git clean, force-push or destructive branch cleanup as a shortcut.
+**Local recovery copies created before synchronization:**
 
-For future work, create a new focused feature branch from the latest main, make the changes, run tests, push, create a PR and merge after review. Keep main as the stable integration branch.
+- Git backup branch: `backup/local-main-before-sync-20261213`.
+- Runtime/document backup folder: `C:\PaPEER\papeer-local-state-backup-20261213`.
+- The PowerShell backup copied the local `.env`, `sessions.json`, `checkpoints.db`, `ingestion_jobs.sqlite3`, embedding/asset/cache folders, `documents\`, root-level PDFs and SQLite WAL/SHM files where present. Keep this backup; do not delete it during routine development.
+
+The Git sync did not reset or recreate Qdrant. Qdrant Cloud collections are remote and are named per session. Git operations do not delete them. Local session restoration still depends on the files above remaining in the project folder and the same configured Qdrant account/cluster being used.
+
+### Git workflow for continued development
+
+Before editing, verify `git status --short --branch`, `git rev-parse HEAD` and `git rev-parse origin/main`. The owner's preference is to improve the pipeline incrementally: discuss one focused improvement, inspect the exact implementation, make only that change, run relevant checks, update the documentation to match verified behavior, and keep GitHub current after the change is accepted. Do not merge the preserved backup branch into main; it contains the previous local history including the discontinued evaluation documents.
+
+If local runtime data or user files are untracked, leave them in place. Never use `git clean`, `git reset --hard` or destructive cleanup commands as a synchronization shortcut.
 
 ## 3. Repository map
 
@@ -383,7 +397,7 @@ Use the explicit .venv interpreter. Earlier the system C:\Python313\python.exe w
 
 ### 7.4 Optional vision usage
 
-Vision is disabled by default. Keep it disabled for quota-conscious usage. Set PAPEER_ENABLE_VISION=true only when visual descriptions/table crop checking is intended and Gemini quota/billing implications are understood.
+Vision is disabled by default. Keep it disabled unless visual descriptions or table-crop checks are specifically required and Gemini quota/billing implications are understood. Set PAPEER_ENABLE_VISION=true only when visual descriptions/table crop checking is intended and Gemini quota/billing implications are understood.
 
 ## 8. Validation performed to date
 
@@ -400,7 +414,7 @@ Breakdown:
 - 11 tests in tests/test_document_ingestion.py.
 - 6 tests in tests/test_vector_store_indexing.py.
 
-GitHub Actions run 49020606239 on commit 6ee700095a03d6f10990238b9c5b33d3833f21c8 completed successfully and its test log reported 17 passed, 1 warning. CI installs vector-store dependencies, smoke-tests parser imports, compiles the app/tests/scripts, and runs both suites.
+The final PR-head GitHub Actions run 49096850383 on commit ce1a2775ce7efa40a2f6c36a7da6d06dbf0e3dc0 completed successfully. Its log reported 17 passed, 1 warning. CI installs vector-store dependencies, smoke-tests parser imports, compiles the app/tests/scripts, and runs both suites.
 
 The tests mock indexing/Qdrant/embedding operations; they do not call live Gemini embeddings or a live Qdrant cluster.
 
@@ -418,13 +432,13 @@ Standalone parser diagnostic after OCR disablement reported:
 - Gemini text embeddings and Qdrant: not called by the standalone diagnostic
 - No Tesseract/OCR activity was shown in this corrected diagnostic run.
 
-The document was also uploaded through Streamlit to exercise the application document-loading and retrieval path.
+The document was also uploaded through Streamlit as an application ingestion smoke test. The standalone diagnostic and the live upload are distinct checks: the diagnostic itself did not call Gemini embeddings or Qdrant.
 
 ### 8.3 Meridian_Arcworks_Policy_Manual.pdf
 
-The fictional policy benchmark is 37 pages and parsed to 242 records. The first upload hit Gemini's daily embedding quota after 64 of 242 records were confirmed in Qdrant. The UI correctly showed FAILED (64/242) and provided a re-upload/resume message. After the quota window reset, the same document was re-uploaded in the same chat and the UI reached COMPLETED (242/242).
+The 37-page Meridian_Arcworks_Policy_Manual.pdf ingestion test document parsed to 242 records. The first upload hit Gemini's daily embedding quota after 64 of 242 records were confirmed in Qdrant. The UI correctly showed FAILED (64/242) and provided a re-upload/resume message. After the quota window reset, the same document was re-uploaded in the same chat and the UI reached COMPLETED (242/242).
 
-This exercised the real quota failure/re-upload workflow. The live re-upload reached completion. Detailed live skipped-versus-new counters were not captured in the final screenshot, so do not claim those exact live counts were independently observed.
+This exercised the live quota-failure/re-upload workflow and confirmed the final COMPLETED state. Detailed live skipped-versus-new counters were not captured, so do not claim exact live skip counts.
 
 ## 9. Current limitations
 
@@ -453,13 +467,9 @@ This exercised the real quota failure/re-upload workflow. The live re-upload rea
 - Page coverage is not proof of complete fidelity for every table, equation or figure.
 - Complex real-world PDFs need continued integration tests.
 
-## 10. Recommended next development sequence
+## 10. Working convention for continued pipeline improvements
 
-1. Improve document retrieval with focused changes such as hybrid/keyword search, reranking, multi-query retrieval and section/table context expansion.
-2. Improve answer grounding through better context selection, source-aware answer construction and clearer handling of conflicting policy or paper passages.
-3. Validate code changes with the existing automated test suite and focused application smoke checks.
-4. Harden deployment and persistence for SQLite state, session metadata and extracted visual assets.
-5. Review latency, API usage/cost, monitoring and demo readiness.
+The owner wants to discuss and improve PaPEER incrementally, rather than follow a large pre-written evaluation roadmap. For each agreed change, inspect the current code path and its dependencies first, implement one focused improvement, run the relevant automated checks and an application-level check where appropriate, then update this handoff and the relevant technical documentation to reflect only verified changes. Keep the GitHub main branch current after the owner accepts the change. Do not reintroduce the discontinued before/after QA or RAGAS workflow.
 
 ## 11. Operational rules for future work
 
