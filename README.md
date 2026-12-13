@@ -1,10 +1,12 @@
 # PaPEER — Research Paper Assistant
 
+**Technical continuation:** See [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) for the architecture/current-state handoff and [RAG_EVALUATION.md](RAG_EVALUATION.md) for test results, known failures and the remaining evaluation plan.
+
 A personal, multi-session research assistant that lets you upload academic papers, ask questions about them, verify claims against recent literature, and use web search through a conversational interface.
 
 PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, and SQLite**.
 
-> **Project status:** The Gemini integration and current chat/graph-state fixes are implemented and have been tested locally by the project owner. Further RAG-quality improvements and deployment validation (Docker, AWS, and/or Streamlit Community Cloud) are the next development phases. This README describes the currently implemented baseline, not planned features.
+> **Project status (13 December 2026):** Gemini integration, multi-session chat/graph-state fixes, high-accuracy PDF/web/ArXiv ingestion, no-OCR PDF handling, batched quota-aware Qdrant indexing and resumable/duplicate-safe ingestion are implemented. The parser/index unit suite passes 17 tests locally and in GitHub Actions. Live retrieval and answer quality is under systematic evaluation; known Meridian failures and pending work are recorded in PROJECT_HANDOFF.md and RAG_EVALUATION.md. Docker/hosted deployment is not yet validated.
 
 ---
 
@@ -18,7 +20,7 @@ PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Ta
 | Direct answers | Stable general-knowledge questions are answered using Gemini without a Qdrant or Tavily retrieval step. |
 | Multi-session chats | Each chat has a unique session/thread ID, its own LangGraph checkpoint thread, and its own Qdrant collection. |
 | Chat naming and restoration | The first user question is used to generate a session title. Session metadata is stored in `sessions.json`; LangGraph conversation state is stored in SQLite. |
-| Document ingestion | Supports PDF, TXT, Markdown, web pages, and ArXiv papers (by ID or title). |
+| Document ingestion | Uses page-aware PyMuPDF4LLM/PyMuPDF extraction for PDF and ArXiv, Unstructured for Markdown/HTML, and the existing text loader for TXT. Images and table/figure descriptions are retained as searchable records. Qdrant indexing is batched, resumable and duplicate-safe, with persistent per-session job status. |
 | Latest Graph State | One expandable inspector shows the latest LangGraph state for the active chat, including message/tool-call details. |
 | `/btw` side channel | Answers off-topic questions outside the paper-chat workflow. It uses Gemini and may use Tavily for current information; these exchanges are not stored in the active chat history. |
 | Embedding cache | Cached document and query embeddings reduce repeated embedding API calls. |
@@ -93,6 +95,29 @@ The `Latest Graph State` expander displays the active chat's latest checkpoint s
 The `/btw` side channel is separate and streams its generated response. It does not read or write the chat's Qdrant collection or LangGraph checkpoint history.
 
 ---
+
+## High-accuracy document ingestion
+
+The high-accuracy ingestion branch uses:
+- PyMuPDF4LLM for page-aware Markdown extraction, multi-column reading order, tables, embedded images and vector-graphic regions.
+- PyMuPDF table-cell extraction with aligned multiline-row reconstruction and page crops retained for visual verification.
+- Gemini Vision for cached descriptions of figures, charts and diagrams, plus visual checks of extracted table crops.
+- Unstructured lightweight Markdown and HTML partitioners for Markdown and webpages. Its heavyweight PDF inference extra is not installed.
+- The existing Gemini text embeddings, embedding cache, Qdrant session collections and LangGraph retrieval remain unchanged.
+
+Install the optional dependencies from requirements-ingestion.txt after uv sync. Gemini Vision is disabled by default to prevent unexpected API usage; set PAPEER_ENABLE_VISION=true to analyze uncached figures and verify table crops. These additional multimodal requests consume quota and may incur charges depending on the account's current quota and billing configuration. See DOCUMENT_INGESTION.md for configuration and validation.
+
+### Resumable and quota-aware indexing
+
+- Parsed records are sent to Qdrant in bounded batches. The default is 16 records per batch and can be changed with \`PAPEER_INDEX_BATCH_SIZE\`.
+- Each record gets a deterministic UUID derived from the session, source, parsed-document fingerprint and record position. Re-uploading the same source to the same chat therefore uses the same Qdrant IDs.
+- Before embedding each upload, PaPEER checks which deterministic IDs already exist in Qdrant. Confirmed records are skipped; only missing records are embedded and upserted.
+- Indexing progress is persisted in the local \`ingestion_jobs.sqlite3\` database. The only job statuses are \`PENDING\`, \`IN_PROGRESS\`, \`COMPLETED\` and \`FAILED\`.
+- On failure, re-upload the unchanged file in the same chat. Previously stored records are discovered and skipped, so indexing resumes from the remaining records. The uploaded source must be available again; extracted content is not serialized into the job database.
+- Temporary rate limits and transient service errors use bounded exponential backoff with jitter and server retry hints. A daily quota-exhaustion response is detected and fails fast instead of sleeping until the quota resets.
+- The local job database is runtime state and is excluded from Git. Qdrant remains the source of truth for which deterministic record IDs have actually been stored.
+
+Defaults: \`PAPEER_INDEX_BATCH_SIZE=16\`, \`PAPEER_INDEX_MAX_ATTEMPTS=4\` (including the first attempt), \`PAPEER_INDEX_RETRY_BASE_SECONDS=2\`, and \`PAPEER_INDEX_RETRY_MAX_SECONDS=60\`.
 
 ## Technology stack
 

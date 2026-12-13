@@ -236,9 +236,14 @@ embedding_cache/
 # database
 /*.db
 /*.db-*
+ingestion_jobs.sqlite3*
 
 # deep eval
 .deepeval/
 # Local runtime and generated evaluation output
 sessions.json
 eval_results.json
+
+# Local extracted page visuals and cached Gemini Vision descriptions
+document_assets/
+visual_cache/

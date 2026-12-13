@@ -53,3 +53,22 @@ GEMINI_EMBEDDING_DIM = int(
 
 if GEMINI_EMBEDDING_DIM not in (768, 1536, 3072):
     raise ValueError("Unsupported Gemini embedding dimension.")
+
+# Multimodal document-ingestion settings
+GEMINI_VISION_MODEL = os.getenv("GEMINI_VISION_MODEL", GEMINI_CHAT_MODEL)
+PAPEER_ENABLE_VISION = os.getenv("PAPEER_ENABLE_VISION", "false").strip().lower() in {
+    "1", "true", "yes", "on"
+}
+
+try:
+    PAPEER_PDF_DPI = int(os.getenv("PAPEER_PDF_DPI", "240"))
+except ValueError as exc:
+    raise ValueError("PAPEER_PDF_DPI must be an integer between 144 and 360.") from exc
+
+if not 144 <= PAPEER_PDF_DPI <= 360:
+    raise ValueError("PAPEER_PDF_DPI must be between 144 and 360.")
+
+PAPEER_VISION_CACHE_DIR = PROJECT_ROOT / os.getenv(
+    "PAPEER_VISION_CACHE_DIR",
+    "visual_cache",
+)

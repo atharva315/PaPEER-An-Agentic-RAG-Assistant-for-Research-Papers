@@ -19,3 +19,6 @@ CLAUDE.md
 .mypy_cache/
 .pytest_cache/
 graph.png
+
+document_assets/
+visual_cache/

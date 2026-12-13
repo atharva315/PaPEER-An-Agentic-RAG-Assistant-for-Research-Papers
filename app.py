@@ -1,6 +1,7 @@
 import json
 import logging
 import tempfile
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -19,9 +20,14 @@ from backend.config import (
 from backend.llm_utils import content_to_text, user_facing_error
 
 from backend.btw_handler import handle_btw
-from backend.paper_loader import load_arxiv, load_document, load_webpage
+from backend.paper_loader import build_asset_dir, load_arxiv, load_document, load_webpage
 from backend.rag_graph import build_graph
-from backend.vector_store import add_paper, list_papers
+from backend.vector_store import (
+    add_paper,
+    get_ingestion_status,
+    list_ingestion_jobs,
+    list_papers,
+)
 
 st.set_page_config(page_title="Papeer", page_icon="📚", layout="centered")
 
@@ -273,18 +279,96 @@ with st.sidebar:
                         continue
                     suffix = Path(f.name).suffix
                     tmp_path = None
+                    index_progress = None
                     try:
+                        file_started = time.perf_counter()
                         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                            tmp.write(f.read())
+                            tmp.write(f.getvalue())
                             tmp_path = tmp.name
-                        docs = load_document(tmp_path)
-                        for doc in docs:
-                            doc.metadata["title"] = Path(f.name).stem
-                        add_paper(docs, active_sid)
+
+                        docs = load_document(
+                            tmp_path,
+                            title=Path(f.name).stem,
+                            source_name=f.name,
+                            asset_dir=build_asset_dir(active_sid, f.name),
+                        )
+                        parse_seconds = time.perf_counter() - file_started
+
+                        index_progress = st.progress(
+                            0.0,
+                            text="Index status: PENDING",
+                        )
+
+                        def update_index_progress(job: dict) -> None:
+                            total = max(int(job.get("total_records", 0)), 1)
+                            completed = int(job.get("completed_records", 0))
+                            ratio = min(max(completed / total, 0.0), 1.0)
+                            index_progress.progress(
+                                ratio,
+                                text=(
+                                    f"Index status: {job['status']} "
+                                    f"({completed}/{total} records)"
+                                ),
+                            )
+
+                        index_started = time.perf_counter()
+                        index_result = add_paper(
+                            docs,
+                            active_sid,
+                            source_name=f.name,
+                            progress_callback=update_index_progress,
+                        )
+                        index_seconds = time.perf_counter() - index_started
+
                         st.session_state[processed_key].add(f.name)
-                        st.success(f"Added: {f.name}")
+                        element_counts = {}
+                        vision_counts = {}
+                        for doc in docs:
+                            kind = doc.metadata.get("element_type", "Text")
+                            element_counts[kind] = element_counts.get(kind, 0) + 1
+                            vision_status = doc.metadata.get("vision_status")
+                            if vision_status:
+                                vision_counts[vision_status] = vision_counts.get(vision_status, 0) + 1
+
+                        vision_summary = (
+                            ", ".join(f"{name}={count}" for name, count in vision_counts.items())
+                            or "not applicable"
+                        )
+                        st.success(
+                            f"Added: {f.name} ({len(docs)} records) — "
+                            f"extract {parse_seconds:.1f}s · index {index_seconds:.1f}s"
+                        )
+                        st.caption(
+                            f"Index status: {index_result['status']} · "
+                            f"newly indexed: {index_result['indexed_records']} · "
+                            f"already present: {index_result['skipped_records']} · "
+                            f"batch size: {index_result['batch_size']}"
+                        )
+                        st.caption(
+                            f"Extracted content types: {element_counts} · "
+                            f"Visual analysis: {vision_summary}"
+                        )
                     except Exception as e:
+                        logger.exception("Document ingestion failed: %s", f.name)
                         st.error(f"Failed: {f.name} — {e}")
+                        job = get_ingestion_status(active_sid, source_name=f.name)
+                        if job:
+                            if index_progress is not None:
+                                total = max(int(job.get("total_records", 0)), 1)
+                                completed = int(job.get("completed_records", 0))
+                                index_progress.progress(
+                                    min(max(completed / total, 0.0), 1.0),
+                                    text=(
+                                        f"Index status: {job['status']} "
+                                        f"({completed}/{total} records)"
+                                    ),
+                                )
+                            st.caption(
+                                f"Index status: {job['status']} — "
+                                f"{job['completed_records']}/{job['total_records']} records "
+                                f"confirmed in Qdrant. Re-upload the same file in this chat "
+                                f"to resume; previously indexed records will be skipped."
+                            )
                     finally:
                         if tmp_path:
                             Path(tmp_path).unlink(missing_ok=True)
@@ -308,8 +392,11 @@ with st.sidebar:
                 for url in urls:
                     try:
                         docs = load_webpage(url)
-                        add_paper(docs, active_sid)
-                        st.success(f"Loaded: {url[:60]}")
+                        index_result = add_paper(docs, active_sid)
+                        st.success(
+                            f"Loaded: {url[:60]} ({len(docs)} records) — "
+                            f"index status: {index_result['status']}"
+                        )
                     except Exception as e:
                         st.error(f"Failed: {url[:60]} — {e}")
             st.rerun()
@@ -328,10 +415,19 @@ with st.sidebar:
         if arxiv_title.strip():
             with st.spinner("Loading from ArXiv…"):
                 try:
-                    docs = load_arxiv(arxiv_title.strip())
-                    add_paper(docs, active_sid)
+                    docs = load_arxiv(
+                        arxiv_title.strip(),
+                        asset_dir=build_asset_dir(
+                            active_sid,
+                            f"arxiv-{arxiv_title.strip()}",
+                        ),
+                    )
+                    index_result = add_paper(docs, active_sid)
                     loaded_title = docs[0].metadata.get("title") if docs else arxiv_title.strip()
-                    st.success(f"Loaded: {loaded_title}")
+                    st.success(
+                        f"Loaded: {loaded_title} ({len(docs)} records) — "
+                        f"index status: {index_result['status']}"
+                    )
                 except Exception as e:
                     st.error(f"Failed: {e}")
             st.rerun()
@@ -352,6 +448,17 @@ with st.sidebar:
             st.markdown(f"- {title}")
     else:
         st.caption("No documents loaded yet.")
+
+    jobs = list_ingestion_jobs(active_sid)
+    if jobs:
+        st.markdown("### Indexing Status")
+        for job in jobs:
+            st.caption(
+                f"{job['source']} — {job['status']} "
+                f"({job['completed_records']}/{job['total_records']} records)"
+            )
+            if job["status"] == "FAILED" and job.get("last_error"):
+                st.caption(f"Last indexing error: {job['last_error'][:400]}")
 
 # ── Page header ────────────────────────────────────────────────────────────────
 st.title("📚 Papeer — Research Paper Assistant")
