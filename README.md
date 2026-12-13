@@ -1,10 +1,12 @@
 # PaPEER — Research Paper Assistant
 
+**Technical continuation:** See [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) for the architecture/current-state handoff and [RAG_EVALUATION.md](RAG_EVALUATION.md) for test results, known failures and the remaining evaluation plan.
+
 A personal, multi-session research assistant that lets you upload academic papers, ask questions about them, verify claims against recent literature, and use web search through a conversational interface.
 
 PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, and SQLite**.
 
-> **Project status:** The Gemini integration and current chat/graph-state fixes are implemented and have been tested locally by the project owner. Further RAG-quality improvements and deployment validation (Docker, AWS, and/or Streamlit Community Cloud) are the next development phases. This README describes the currently implemented baseline, not planned features.
+> **Project status (13 December 2026):** Gemini integration, multi-session chat/graph-state fixes, high-accuracy PDF/web/ArXiv ingestion, no-OCR PDF handling, batched quota-aware Qdrant indexing and resumable/duplicate-safe ingestion are implemented. The parser/index unit suite passes 17 tests locally and in GitHub Actions. Live retrieval and answer quality is under systematic evaluation; known Meridian failures and pending work are recorded in PROJECT_HANDOFF.md and RAG_EVALUATION.md. Docker/hosted deployment is not yet validated.
 
 ---
 

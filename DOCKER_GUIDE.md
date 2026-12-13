@@ -80,5 +80,6 @@ Ensure TCP port 8501 is permitted by the EC2 security group. For public producti
 - The visual_cache volume stores Gemini Vision descriptions. It avoids repeated requests for the same image and context.
 - The embedding_cache volume preserves the existing Gemini embedding cache.
 - The application's SQLite checkpoint database and session metadata remain in the container filesystem in this baseline. Configure and test durable storage for those files before relying on session history across container replacement or redeployment.
+- The resumable-ingestion job ledger (ingestion_jobs.sqlite3, including SQLite WAL/SHM files) also resides on the local filesystem. The example container command does not currently mount a persistent volume for this database. Add and validate a persistent writable state mount/configurable database path before relying on resume after container replacement.
 - Vision is disabled by default in the image. Set PAPEER_ENABLE_VISION=true in the runtime env file only after reviewing API quota and billing.
 - User authentication and per-user authorization are also required before exposing the current shared session UI to multiple public users.
