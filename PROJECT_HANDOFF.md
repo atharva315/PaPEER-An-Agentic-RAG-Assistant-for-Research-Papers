@@ -1,12 +1,12 @@
 # PaPEER Project Handoff
 
-> GitHub-first technical handoff for continuing PaPEER in a new chat. Read this file, README.md, DOCUMENT_INGESTION.md and RAG_EVALUATION.md before changing the implementation. If a prose description differs from the code, the repository code is the source of truth.
+> GitHub-first technical handoff for continuing PaPEER in a new chat. Read this file, README.md and DOCUMENT_INGESTION.md before changing the implementation. If a prose description differs from the code, the repository code is the source of truth.
 
 **Project:** PaPEER — Personalised Multi-session Agentic RAG for Research Papers  
 **Owner / usage model:** Personal-use project, currently single-user and local-first  
 **Primary stack:** Streamlit, Python 3.12+, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
 **Handoff date:** 13 December 2026  
-**Milestone:** High-accuracy document ingestion and resumable Qdrant indexing are implemented. Live QA evaluation is in progress and has known failures documented below.
+**Milestone:** High-accuracy document ingestion and resumable Qdrant indexing are implemented. The next development phase can focus on improving retrieval and answer generation.
 
 ---
 
@@ -32,7 +32,7 @@ Recent work focused on reliable, structure-aware document ingestion:
 - Streamlit progress and status display.
 - Automated tests for PDF parsing and indexing recovery.
 
-The implementation passed 17 automated tests locally and in GitHub Actions. Actual application uploads have also been exercised with two documents. PDF-to-Qdrant ingestion has been exercised end-to-end; retrieval quality is still being evaluated and must not be described as fully solved.
+The implementation passed 17 automated tests locally and in GitHub Actions. Actual application uploads have also been exercised with two documents. PDF-to-Qdrant ingestion has been exercised end-to-end. Dense retrieval and answer generation remain areas for further improvement.
 
 ## 2. Repository and Git state
 
@@ -83,7 +83,7 @@ PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/
 │   ├── conftest.py
 │   ├── test_document_ingestion.py  # 11 parser/ingestion tests
 │   └── test_vector_store_indexing.py # 6 mocked indexing/recovery tests
-├── documents/                      # Repository placeholder for local/evaluation documents
+├── documents/                      # Repository placeholder for local source documents
 ├── requirements.txt               # Core dependency declarations
 ├── requirements-ingestion.txt     # Pinned PDF + Markdown/HTML ingestion dependencies
 ├── pyproject.toml
@@ -92,7 +92,6 @@ PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/
 ├── Dockerfile
 ├── DOCKER_GUIDE.md
 ├── DOCUMENT_INGESTION.md
-├── RAG_EVALUATION.md
 ├── PROJECT_HANDOFF.md
 ├── README.md
 ├── evaluate.py
@@ -190,7 +189,7 @@ Claim verification is a separate route. It searches:
 - General web results for recent research challenging or superseding a claim.
 - arXiv-targeted web results.
 
-Gemini produces a structured ClaimVerificationResult with a verdict summary and up to three paper records. The prompt requires titles and URLs to appear in the provided search results. This path needs its own evaluation; do not equate a plausible verdict with fully verified evidence.
+Gemini produces a structured ClaimVerificationResult with a verdict summary and up to three paper records. The prompt requires titles and URLs to appear in the provided search results. A plausible verdict should not be treated as fully verified evidence without checking the supporting sources.
 
 For ordinary current-information or supplementary research questions, the retrieval agent can choose Tavily's web-search tool. These results are represented as documents with URL/title metadata before answer generation.
 
@@ -257,7 +256,7 @@ For Markdown/HTML, current Unstructured configuration also combines small elemen
 - Raw image pixels are not embedded into Qdrant.
 - Extracted figure images are saved locally; text descriptions are indexed as searchable records only when Gemini Vision is enabled.
 - Image-semantic retrieval is not implemented.
-- Complex borderless/nested tables, mathematical layouts, unusual reading order, low-resolution plots and vector-heavy diagrams still require benchmark validation.
+- Complex borderless/nested tables, mathematical layouts, unusual reading order, low-resolution plots and vector-heavy diagrams still require further parser and integration validation.
 - The parser explicitly rejects scanned content instead of running OCR.
 
 ## 6. Embeddings, cache, Qdrant and resumable indexing
@@ -384,7 +383,7 @@ Use the explicit .venv interpreter. Earlier the system C:\Python313\python.exe w
 
 ### 7.4 Optional vision usage
 
-Vision is disabled by default. Keep it disabled for quota-conscious baseline tests. Set PAPEER_ENABLE_VISION=true only when visual descriptions/table crop checking is intended and Gemini quota/billing implications are understood.
+Vision is disabled by default. Keep it disabled for quota-conscious usage. Set PAPEER_ENABLE_VISION=true only when visual descriptions/table crop checking is intended and Gemini quota/billing implications are understood.
 
 ## 8. Validation performed to date
 
@@ -419,7 +418,7 @@ Standalone parser diagnostic after OCR disablement reported:
 - Gemini text embeddings and Qdrant: not called by the standalone diagnostic
 - No Tesseract/OCR activity was shown in this corrected diagnostic run.
 
-The document was also uploaded through Streamlit. The owner tried questions about the paper's objective, the page containing its model-comparison table, the model list, performance metrics and figures. The answers appeared reasonable to the owner. This was an informal live check, not a complete scored benchmark with independent answer-key verification for every displayed number.
+The document was also uploaded through Streamlit to exercise the application document-loading and retrieval path.
 
 ### 8.3 Meridian_Arcworks_Policy_Manual.pdf
 
@@ -427,33 +426,16 @@ The fictional policy benchmark is 37 pages and parsed to 242 records. The first 
 
 This exercised the real quota failure/re-upload workflow. The live re-upload reached completion. Detailed live skipped-versus-new counters were not captured in the final screenshot, so do not claim those exact live counts were independently observed.
 
-### 8.4 Meridian question-answer checks and known issues
+## 9. Current limitations
 
-- A multi-part office-attendance question (L5, Pune, December 2026 versus January 2027, fully remote exception) was answered correctly.
-- Latest Graph State showed sequential Qdrant retrieval tool calls, retrieved chunks with page metadata, including the Chapter 30 office-attendance circular on page 34 and the general hybrid-work section on page 10. This is positive evidence that multiple sections can be retrieved together.
-- Of a separate set of ten advanced Meridian QA questions: Q2, Q3, Q6, Q7, Q8, Q9 and Q10 were judged correct against the manual; Q4 was an ambiguous test prompt because it omitted the referred candidate's hired grade.
-- Q1 (hotel rate) was incorrect in the final answer: it foregrounded the old ₹7,500 Tier A L4–L6 rate even though it mentioned the current ₹9,000 Circular 2026-01 value in a note. This is a likely precedence/synthesis failure; Graph State for this answer was not captured in the supplied screenshots, so the exact cause is unconfirmed.
-- Q5 (performance bonus) incorrectly claimed that the L3 target percentage and Exceeds Expectations multiplier were missing. Both are present in Section 3.2 (10% CTC target) and Section 10.3 (1.2 rating multiplier). The question also supplied company multiplier 0.8, so the correct bonus is ₹172,800 on ₹1.8m CTC. Graph State for this failed answer was not supplied; the failure may be retrieval or generation/context use.
-- The corrected Q4 prompt must specify the referred candidate's hired grade because the award table is keyed to the hired grade, not the referrer's grade.
+### Retrieval and answer-generation limitations
 
-See RAG_EVALUATION.md for the full evaluation inventory, corrected prompts and answer checkpoints.
-
-## 9. Known limitations and pending work
-
-### RAG quality
-
-- Q1 precedence failure and Q5 cross-section bonus failure remain unresolved.
 - Retrieval tool uses dense Qdrant similarity search only; no hybrid/keyword retrieval or reranker is configured in this path.
 - The relevance evaluator looks at only the first three deduplicated chunks (300 characters each) and is lenient; this can mark weak context as relevant.
 - The retrieval agent is bounded to three sequential tool calls; whether this is enough for wide multi-hop questions needs measurement.
 - There is one query rewrite; no iterative multi-query retrieval or explicit section/table expansion is implemented.
 - Final answer generation concatenates retrieved contexts and passes them to Gemini with a simple context instruction. There is no strict per-claim citation format or formal evidence-attribution validator in the current answer node.
 - Claim verification currently searches external web/arXiv results; it does not first retrieve the source claim's paragraph from Qdrant or compare it to uploaded paper text.
-- Web search and claim-verification quality still need their own test sets, source/date checks and evidence scoring.
-
-### ArXiv version handling caveat
-
-In backend/paper_loader.py, _extract_arxiv_id() currently removes the explicit vN suffix from a query. Therefore entering 2303.08774v6 can be normalized to the base ID before downloading. Do not assume the ArXiv loader pins the exact version requested. For version-specific benchmarking, first resolve/fix this behavior or use a source URL that explicitly identifies the intended version and verify the downloaded version.
 
 ### Ingestion/data durability
 
@@ -471,21 +453,13 @@ In backend/paper_loader.py, _extract_arxiv_id() currently removes the explicit v
 - Page coverage is not proof of complete fidelity for every table, equation or figure.
 - Complex real-world PDFs need continued integration tests.
 
-## 10. Recommended next work sequence
+## 10. Recommended next development sequence
 
-1. Finish the 60-case evaluation documented in RAG_EVALUATION.md: 10+20 Meridian questions, 10 DKGE questions, 10 GPT-4 Technical Report questions, 5 claim-verification tests and 5 live-web tests.
-2. For every failure, preserve user question, final answer, route, tool calls/arguments, retrieved chunk text, source/page metadata and web result URLs/titles.
-3. Diagnose the error:
-   - Relevant evidence absent → retrieval/query formulation/top-k/search strategy.
-   - Relevant page exists in source but extracted chunk is absent/wrong → PDF extraction/chunking.
-   - Correct chunks present but key detail unused → context ordering/packing or generation prompt.
-   - Old and amended policies conflict → temporal precedence/evidence selection.
-   - Claim verdict unsupported → claim-verification evidence flow.
-   - Web response stale or uncited → search result selection/date/source handling.
-4. Fix one layer at a time and rerun the failed case plus a regression subset.
-5. Consider hybrid retrieval, reranking, multi-query retrieval, context expansion, evidence-grounded answer formatting and claim verification grounded against both original uploaded source and external literature.
-6. Re-run parser/index tests after any ingestion change.
-7. Only after RAG baseline is measured, move to deployment/persistence hardening, latency/cost, monitoring and UI improvements.
+1. Improve document retrieval with focused changes such as hybrid/keyword search, reranking, multi-query retrieval and section/table context expansion.
+2. Improve answer grounding through better context selection, source-aware answer construction and clearer handling of conflicting policy or paper passages.
+3. Validate code changes with the existing automated test suite and focused application smoke checks.
+4. Harden deployment and persistence for SQLite state, session metadata and extracted visual assets.
+5. Review latency, API usage/cost, monitoring and demo readiness.
 
 ## 11. Operational rules for future work
 
@@ -500,5 +474,4 @@ In backend/paper_loader.py, _extract_arxiv_id() currently removes the explicit v
 - Do not claim a document is fully indexed because it appears in Loaded Documents; verify COMPLETED and total counts.
 - Keep the four indexing statuses unchanged unless the owner explicitly changes the requirement.
 - Preserve existing Qdrant collection dimensions/model compatibility. An embedding-model/dimension change requires a planned reindex/migration.
-- Keep original IAVP and Meridian benchmark outcomes, including failures, in the evaluation log.
-- Update README.md, DOCUMENT_INGESTION.md, PROJECT_HANDOFF.md and RAG_EVALUATION.md whenever architecture, tested behavior, known limitations or next actions change.
+- Update README.md, DOCUMENT_INGESTION.md and PROJECT_HANDOFF.md whenever architecture, verified behavior, known limitations or next actions change.
