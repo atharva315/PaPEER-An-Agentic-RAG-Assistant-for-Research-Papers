@@ -329,13 +329,17 @@ The original optional DeepEval utility and its input cases remain part of the re
 
 - Streamlit application starts locally with the Gemini/Qdrant/Tavily configuration.
 - File ingestion and retrieval were exercised in the application.
-- Multi-session chat selection and persisted chat history were exercised.
-- Main chat displays one completed answer and one latest Graph State panel.
-- Direct-answer, retrieval, and web-search paths were tested after the duplicate-answer fix.
+- Existing multi-session chat selection, prior messages and loaded-document visibility were checked after switching to the Part 2 feature branch.
+- The main chat displays one completed answer and one latest Graph State panel.
+- A Meridian performance-bonus question successfully retrieved the policy values and returned the expected ₹1,72,800 calculation after the Qdrant source-filter compatibility fix.
+- A 15-question mixed test exercised direct-answer, Qdrant retrieval, Tavily retrieval, combined Qdrant+Tavily retrieval and claim-verification routing. The results and limitations are summarised above and in PROJECT_HANDOFF.md.
 
 ### Not yet validated
 
-Docker build/runtime, hosted deployment, hosted persistence across restarts, and production monitoring have not been validated. The full claim-verification path has not been independently validated end-to-end.
+- Citation IDs have not yet been validated against a deterministic source manifest or full per-turn graph-state audit record.
+- Claim verification executed for several test prompts, but source coverage and verdict reliability were inadequate; it is not accepted as a reliable capability yet.
+- Docker build/runtime, hosted deployment, hosted persistence across restarts and production monitoring have not been validated.
+- The 15-question functional set is a small qualitative test, not a cross-domain benchmark or a production accuracy measurement.
 
 ---
 
