@@ -2,7 +2,7 @@
 
 **Working branch:** `feature/citation-graph-state-traceability`  
 **Base commit:** `710e557ccdd208b71f7a27adc131c1f4b8113f9e`  
-**Status:** Implementation is on the feature branch. GitHub Actions passed 38 tests in run [49154931569](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49154931569), including parser import smoke tests and Python compilation. Local Streamlit validation with 4–5 genuine questions is pending. The feature is not merged into main.  
+**Status:** Implementation is on the feature branch. GitHub Actions passed 43 tests on code commit `bced78012b35c76050e84ca5e2811d8f4d77cddd` in run [49158401909](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49158401909), including parser smoke tests and compilation. The first five live questions exposed duplicate same-location citations and a missing-inline-citation case; targeted fixes are committed. Local retesting is pending. The feature is not merged into main.  
 **Scope:** Task 1 — source-ID mapping in user-facing answers and per-turn LangGraph evidence/audit records.
 
 ## 1. Goals
@@ -14,23 +14,25 @@ This change makes source references inspectable and repeatable:
 - Document source maps include document title, source filename/URL, section and page when those values exist in metadata; table/figure locators are included when available.
 - Web source maps include result title, exact URL and published date when Tavily supplies it.
 - The existing Latest Graph State panel exposes a per-turn record of routing, search/tool activity, relevance decision, source manifest and citation checks.
-- No new LLM call is made to build or validate the source map. The source map is generated deterministically from metadata already returned by the existing tools.
+- Source grouping and source maps are generated deterministically from metadata already returned by the tools. If an answer contains no valid inline source IDs or contains unknown IDs, one conditional Gemini citation-only repair call is attempted. The repaired answer is accepted only if every ID maps to the manifest and the original wording is unchanged apart from citation markers/whitespace. Answers that already have valid citations incur no extra call.
 
 ## 2. Answer citation flow
 
 ### Document and retrieval route
 
-1. Deduplicate the retrieved LangChain `Document` records using the existing helper.
-2. Select the same bounded set (up to 12 records) that will be placed in the final Gemini context.
-3. Build a deterministic, per-answer manifest in that order:
-   - `S1`, `S2`, ... for document or web records returned by the retrieval tools.
-   - Store title, source/URL, section, page, element type and available table/figure/chunk metadata.
-4. Render each evidence passage with the corresponding `[S#]` label.
-5. Ask Gemini to cite supported factual claims using only those labels. The prompt explicitly forbids inventing source metadata.
-6. Append a deterministic **Retrieved source map** after Gemini's answer. Each label resolves to the actual document title and available location metadata.
-7. Record whether the answer body contained valid inline labels, whether it used an unknown label, and which retrieved records were supplied.
+1. Deduplicate exact chunks and duplicate table/figure renderings. Identical source/page/table/part/row metadata identifies one table location; when representations differ, retain the best-structured Markdown rendering.
+2. Select the same bounded set (up to 12 retrieved chunks) that will be placed in the final Gemini context.
+3. Group the selected chunks by canonical source and precise location:
+   - Chunks from one HTML/ArXiv URL without page/section metadata share one source ID while retaining their contributing chunk indexes.
+   - Text on different PDF pages or sections remains separately citable.
+   - Tables and figures preserve page, table/figure, part and row locators.
+4. Build the deterministic source manifest from those groups and use the matching `[S#]` beside every evidence chunk in the model context.
+5. Ask Gemini to cite supported factual claims using only those labels. The prompt forbids invented metadata and instructs the model to explain each distinct idea once without redundant restatement.
+6. Append a deterministic **Retrieved source map** after Gemini's answer. Each label resolves to the source/location group and its available metadata.
+7. If inline labels are absent or invalid, attempt one citation-only repair. Accept it only when all labels are valid and the original answer text is otherwise unchanged; otherwise preserve the original answer and leave the audit flags set.
+8. Record valid/unmapped IDs, repair attempted/succeeded status and the grouped source manifest in the per-turn audit.
 
-The source map intentionally describes the records supplied to the model, not a claim that every retrieved record supports every sentence. The model should cite the subset it used inline. If it emits no inline IDs, the response says so while still showing which evidence was supplied.
+The source map describes the distinct source locations represented by the evidence supplied to the model; it does not claim that every retrieved chunk supports every sentence. Several chunks may share one source ID when they refer to the same underlying source/location. If citation repair cannot safely add valid inline labels, the original answer is retained and the map explicitly indicates that inline IDs were not emitted.
 
 ### Web results in the retrieval route
 
@@ -62,7 +64,7 @@ Each completed turn records:
 - Retrieval-attempt count and query-rewrite count.
 - Relevance result and explanation.
 - Citation manifest supplied to answer generation.
-- Inline citation IDs, unmapped citation IDs and a missing-inline-citation flag.
+- Inline citation IDs, unmapped citation IDs, a missing-inline-citation flag and citation-repair attempted/succeeded flags.
 - A bounded answer preview.
 
 The normal state fields `citation_manifest`, `verification_results` and `verification_queries` expose the latest turn directly. The `turn_audit` list provides the recent turn history. The app serializer exposes these fields through the existing Latest Graph State expander.
@@ -76,7 +78,7 @@ Old checkpoint records remain readable. Older turns are not retroactively assign
 - ArXiv records use the loaded paper title and its ArXiv abstract URL where present in the document metadata.
 - Source IDs are local to one answer/turn. `[S1]` in a later answer is a different mapping from `[S1]` in an earlier answer; the per-turn manifest makes that explicit.
 - A valid mapping proves that the label points to a retrieved record. It does not independently prove that the record entails the associated sentence. Semantic citation/entailment validation is not introduced here.
-- The source map is bounded to the same maximum of 12 document records passed to final answer generation and up to 10 Tavily records for claim verification. It does not add a retrieval call or an LLM call.
+- The answer context is bounded to 12 retrieved chunks and the source manifest to 12 source-location groups; claim verification retains up to 10 Tavily records. Conditional citation repair can add one Gemini call only when inline IDs are absent/invalid. Properly cited answers incur no repair call.
 - Tool arguments are whitelisted to ordinary query and search parameters. API keys and credentials are not added to the audit.
 
 ## 5. Persistence and compatibility
@@ -98,13 +100,16 @@ The retrieval graph test module covers:
 - Document source manifest fields (title, filename, section, page, element/table metadata).
 - Web source manifest fields (title, URL and publication date).
 - Correct mapping of valid source IDs and reporting of unknown IDs.
-- Explicit fallback when Gemini omits inline citations.
+- Collapsing formatted/flattened renderings of the same table location while retaining the best-structured extraction.
+- Grouping multiple HTML/ArXiv chunks under one source ID while retaining chunk indexes, and preserving distinct PDF pages/sections.
+- Conditional citation repair for missing/unknown inline IDs, with strict no-rewrite acceptance checks.
+- Anti-redundancy guidance in the grounded-answer prompt.
 - Bounded retention of recent turn audits.
 - Capture of current-turn tool-call arguments and tool-result previews.
 - Claim-verification paper-to-Tavily-URL mapping.
 - Final answer inclusion of a deterministic source map.
 
-These are mocked/unit tests. They do not call live Gemini, Tavily or Qdrant. The combined repository suite passed 38 tests in run [49154931569](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49154931569).
+These are mocked/unit tests. They do not call live Gemini, Tavily or Qdrant. The combined repository suite passed 43 tests in run [49158401909](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49158401909). The initial five-question live review is documented below; the latest fixes have not yet been retested in the owner's local Streamlit session.
 
 ## 7. Validation plan
 
@@ -116,3 +121,15 @@ After CI passes (completed), validate the feature locally with 4–5 genuine que
 5. Response latency against the existing Part 2 baseline.
 
 Do not merge this feature until the source labels and graph audit match the actual retrieved records in those local tests.
+
+## 8. Initial five-question live review and resulting fixes
+
+The owner tested five genuine questions in the existing Streamlit session and attached the answer outputs plus full Graph State snapshots.
+
+- **Policy bonus calculation:** The answer and ₹1,72,800 calculation were correct. The source map duplicated the page-6 bonus table as two IDs (formatted and flattened versions with identical table metadata). The current branch now deduplicates that exact table location and keeps the better structured representation.
+- **Exactly ₹50 lakh procurement threshold:** The interpretation was correct, including the fact that the policy did not define “at or above”, but the answer omitted inline citation IDs. A guarded citation-only repair is now attempted for missing/unknown IDs. Three overlapping Qdrant retrieval calls were observed and are deferred to the retrieval-efficiency milestone.
+- **DKGE entity/relation contexts:** The main explanation was broadly correct but repeated its relation-path discussion. The source map listed seven entries for the same ArXiv HTML URL. Those chunks now share one source ID while retaining their chunk indexes, and the grounded prompt explicitly discourages repeating explanations under multiple headings.
+- **GPT-4 visual inputs:** Source IDs mapped to the technical report's actual pages/sections. The answer correctly stated that the retrieved report did not provide specific visual-only reasoning limitations; this absence must not be filled with invention.
+- **LangGraph SQLite persistence:** All citation IDs mapped to the actual Tavily result titles and URLs, but the returned results were third-party blogs/Q&A rather than official LangGraph documentation. Source authority/ranking is a Tavily retrieval-quality issue deferred to the next milestone.
+
+The branch now has 26 RAG graph tests and 43 total automated tests. CI is mocked/unit validation; local re-testing of all five questions remains required. Task 1 is not merged.
