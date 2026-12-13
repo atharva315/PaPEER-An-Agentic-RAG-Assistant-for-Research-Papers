@@ -3,6 +3,7 @@ name: Document ingestion tests
 on:
   push:
     branches:
+      - main
       - feature/high-accuracy-document-ingestion
       - feature/retrieval-answer-quality
     paths:
@@ -22,9 +23,16 @@ on:
   pull_request:
     paths:
       - "backend/**"
+      - "app.py"
       - "tests/**"
       - "scripts/**"
       - "requirements-ingestion.txt"
+      - "README.md"
+      - "DOCUMENT_INGESTION.md"
+      - "PROJECT_HANDOFF.md"
+      - "RETRIEVAL_ANSWER_QUALITY.md"
+      - "DOCKER_GUIDE.md"
+      - ".env.example"
       - ".github/workflows/document-ingestion.yml"
   workflow_dispatch:
 

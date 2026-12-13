@@ -5,8 +5,8 @@
 **Project:** PaPEER — Personalised Multi-session Agentic RAG for Research Papers  
 **Owner / usage model:** Personal-use project, currently single-user and local-first  
 **Primary stack:** Streamlit, Python 3.12+, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
-**Handoff date:** 13 December 2026  
-**Milestone:** High-accuracy document ingestion and resumable Qdrant indexing are implemented. The next development phase can focus on improving retrieval and answer generation.
+**Handoff date:** 14 December 2026  
+**Current milestone:** Part 1 ingestion and Part 2 retrieval/answer-quality foundations are merged into `main`. The next phase is citation and graph-state traceability, followed by Qdrant/Tavily retrieval quality, with claim verification scheduled afterward.
 
 ---
 
@@ -32,48 +32,35 @@ Recent work focused on reliable, structure-aware document ingestion:
 - Streamlit progress and status display.
 - Automated tests for PDF parsing and indexing recovery.
 
-The implementation passed 17 automated tests locally and in GitHub Actions. Actual application uploads have also been exercised with two documents. PDF-to-Qdrant ingestion has been exercised end-to-end. Dense retrieval and answer generation remain areas for further improvement.
+The original ingestion release passed 17 tests. The later Part 2 feature branch added mocked routing/retrieval regression coverage; its final GitHub Actions run (run 49119799279) passed 30 tests. The owner also performed local Streamlit testing against existing Meridian and DKGE session data. These checks establish the tested paths, not universal cross-domain accuracy or live claim-verification reliability. The latest owner test set shows that ordinary document Q&A and direct answers are generally useful, while citation traceability, retrieval precision, web-source selection and claim verification remain improvement areas.
 
 ## 2. Repository and Git state
 
 **Canonical repository:**  
 https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers
 
-**Ingestion/indexing release:** feature/high-accuracy-document-ingestion was merged through [PR #3](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/3) on 13 December 2026.
-
-- Merge commit: `f803f91176a75a6587189c739ba1a467e3a96d67`.
-- Exact PR head: `ce1a2775ce7efa40a2f6c36a7da6d06dbf0e3dc0`.
-- Final PR-head GitHub Actions run: [49096850383](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49096850383) — successful; 17 tests passed, 1 warning.
-- Test breakdown: 11 document-ingestion tests and 6 vector-store indexing/recovery tests.
-- The PR includes page-aware/no-OCR parsing, table reconstruction, optional Vision, quota-aware batched indexing, deterministic IDs and resumable Qdrant upserts.
-
-**Current GitHub state (verified 13 December 2026):**
-
+**Current GitHub state (verified 14 December 2026):**
 - Default branch: `main`.
-- At the initial local-sync checkpoint, GitHub `main` was at `59dc1181fae2fc5429e4e4e469168c2d110db4bc`.
-- The later handoff/README/`.gitignore` maintenance commits changed documentation and ignore rules only; no application, backend or automated-test source files were changed.
-- Use the latest `origin/main` as source of truth; do not assume the initial sync SHA remains the current head after these documentation updates.
+- Current `main` commit at the start of this documentation update: `f7b78e52ff5d5e5cfb10f1ca1141389e11f2dfbe` — `Merge Part 2 retrieval and answer-quality improvements`.
+- Part 2 was merged through [PR #4](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/4) from `feature/retrieval-answer-quality`.
+- Merged Part 2 head: `84857a10bf89db1205abc6518ce64b47cddbdb94`.
+- Final feature-head GitHub Actions run: [49119799279](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49119799279) — successful; 30 tests passed.
+- The original agreed rollback baseline remains in Git history: `ed8e8fe1633acc6b9aee6e5b15ba417eb1f0b62c`.
+- Next working branch created from the then-current main: `feature/citation-graph-state-traceability`. It was initially identical to merge commit `f7b78e52ff5d5e5cfb10f1ca1141389e11f2dfbe`; after this documentation update is merged, advance it fast-forward to the new main head before coding.
 
-**Local synchronization (verified from the owner's PowerShell output at the checkpoint):**
+**Local synchronization status:**
+- Local project folder previously used: `C:\PaPEER\rag-papeer-project-main`.
+- The owner previously checked out and ran the Part 2 feature branch locally, and a Meridian bonus question returned the expected result after the Qdrant filter correction.
+- No PowerShell output has yet verified the local HEAD after PR #4 was merged. Therefore, do not claim local `main` or `feature/citation-graph-state-traceability` is currently synchronized.
+- After this documentation update and branch fast-forward are complete, the owner must run `git fetch origin`, switch/update the next feature branch with fast-forward-only Git operations, and share `git rev-parse HEAD` plus `git status --short --branch` for final confirmation.
 
-- Local project folder: `C:\PaPEER\rag-papeer-project-main`.
-- Local branch: `main`.
-- Local `HEAD` and `origin/main` both equaled `59dc1181fae2fc5429e4e4e469168c2d110db4bc` immediately after the user ran the safe sync commands.
-- `git status --short --branch` showed `## main...origin/main` and one untracked local file: `IAVP_Paper1.pdf`.
-- The handoff/README/`.gitignore` maintenance commits were pushed after that screenshot. The local folder therefore needs a normal fast-forward pull of those docs-only updates before the next code edit: `git fetch origin` followed by `git pull --ff-only origin main`.
-- The local app was not yet confirmed relaunched after the sync checkpoint.
+**Previous local recovery copies:** the owner previously created branch `backup/local-main-before-sync-20261213` and folder `C:\PaPEER\papeer-local-state-backup-20261213`. Keep these until the current local/remote synchronization is verified and no recovery is needed.
 
-**Local recovery copies created before synchronization:**
-
-- Git backup branch: `backup/local-main-before-sync-20261213`.
-- Runtime/document backup folder: `C:\PaPEER\papeer-local-state-backup-20261213`.
-- The PowerShell backup copied the local `.env`, `sessions.json`, `checkpoints.db`, `ingestion_jobs.sqlite3`, embedding/asset/cache folders, `documents\`, root-level PDFs and SQLite WAL/SHM files where present. Keep this backup; do not delete it during routine development.
-
-The Git sync did not reset or recreate Qdrant. Qdrant Cloud collections are remote and are named per session. Git operations do not delete them. Local session restoration still depends on the files above remaining in the project folder and the same configured Qdrant account/cluster being used.
+Git operations update tracked repository files only. The local `.env`, session/checkpoint/job databases, embedding cache, extracted assets and visual cache are ignored runtime files and must remain in place. Qdrant Cloud collections are remote and are not modified by a Git fetch, branch switch or fast-forward pull. Continue using the same configured Qdrant URL/API key and the existing session IDs.
 
 ### Git workflow for continued development
 
-Before editing, verify `git status --short --branch`, `git rev-parse HEAD` and `git rev-parse origin/main`. The owner's preference is to improve the pipeline incrementally: discuss one focused improvement, inspect the exact implementation, make only that change, run relevant checks, update the documentation to match verified behavior, and keep GitHub current after the change is accepted. Do not merge the preserved backup branch into main without first inspecting its commits and file changes.
+Before editing, verify `git status --short --branch`, `git rev-parse HEAD` and `git rev-parse origin/main`. The owner's preference is to improve incrementally: discuss one focused improvement, inspect its exact implementation, make only that change, run relevant automated checks and local functional tests, update documentation, then merge the accepted work through a PR. Do not merge the preserved backup branch into main without first inspecting its commits and file changes.
 
 If local runtime data or user files are untracked, leave them in place. Never use `git clean`, `git reset --hard` or destructive cleanup commands as a synchronization shortcut.
 
@@ -97,7 +84,8 @@ PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/
 ├── tests/
 │   ├── conftest.py
 │   ├── test_document_ingestion.py  # 11 parser/ingestion tests
-│   └── test_vector_store_indexing.py # 6 mocked indexing/recovery tests
+│   ├── test_vector_store_indexing.py # 6 mocked indexing/recovery tests
+│   └── test_rag_graph.py             # Mocked routing/retrieval/answer-path tests
 ├── documents/                      # Repository placeholder for local source documents
 ├── requirements.txt               # Core dependency declarations
 ├── requirements-ingestion.txt     # Pinned PDF + Markdown/HTML ingestion dependencies
@@ -388,8 +376,8 @@ uv sync --locked
 uv pip install --python .venv\Scripts\python.exe -r requirements-ingestion.txt
 uv pip install --python .venv\Scripts\python.exe pytest
 
-# Run both automated suites with the project interpreter
-.\.venv\Scripts\python.exe -m pytest tests\test_document_ingestion.py tests\test_vector_store_indexing.py -v
+# Run ingestion, indexing and retrieval/answer-quality tests
+.\.venv\Scripts\python.exe -m pytest tests\test_document_ingestion.py tests\test_vector_store_indexing.py tests\test_rag_graph.py -v
 
 # Run the local parser diagnostic (does not call Gemini embeddings or Qdrant)
 .\.venv\Scripts\python.exe scripts\diagnose_pdf_ingestion.py .\IAVP_Paper1.pdf --no-vision
@@ -421,7 +409,9 @@ Breakdown:
 
 The final PR-head GitHub Actions run 49096850383 on commit ce1a2775ce7efa40a2f6c36a7da6d06dbf0e3dc0 completed successfully. Its log reported 17 passed, 1 warning. CI installs vector-store dependencies, smoke-tests parser imports, compiles the app/tests/scripts, and runs both suites.
 
-The tests mock indexing/Qdrant/embedding operations; they do not call live Gemini embeddings or a live Qdrant cluster.
+The Part 2 feature branch's final GitHub Actions run [49119799279](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49119799279), on commit `84857a10bf89db1205abc6518ce64b47cddbdb94`, completed successfully with 30 tests passed. This includes the original 17 ingestion/indexing tests and added mocked RAG-graph tests. It passed compilation and parser import smoke tests as well.
+
+The tests mock indexing/Qdrant/embedding and graph interactions; they do not call live Gemini embeddings, Tavily or Qdrant. The owner separately confirmed that a local Meridian bonus question succeeded after the Qdrant filter compatibility fix. This is a narrow live functional check, not full service integration certification.
 
 ### 8.2 IAVP_Paper1.pdf
 
@@ -494,13 +484,14 @@ The owner wants to discuss and improve PaPEER incrementally. For each agreed cha
 
 ---
 
-## 12. Retrieval and answer-quality implementation (feature branch)
+## 12. Retrieval and answer-quality implementation (merged into main)
 
-**Feature branch:** `feature/retrieval-answer-quality`  
+**Merged through:** [PR #4](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/4)  
+**Feature branch:** `feature/retrieval-answer-quality` (merged)  
 **Base / rollback checkpoint:** `ed8e8fe1633acc6b9aee6e5b15ba417eb1f0b62c`  
 **Scope:** Part 2 — routing, retrieval-agent feedback, relevance assessment, source-aware search, evidence-grounded answer generation and graph-state diagnostics.
 
-### Implemented on the feature branch
+### Implemented before the PR #4 merge
 
 - The router receives the active session's uploaded document titles and the original user question. Its instructions explicitly distinguish document-specific questions, explicit claim verification, and stable general-knowledge questions.
 - Retrieval tool binding uses automatic tool choice rather than forcing a tool call on every response. The existing maximum of three tool calls per retrieval cycle remains in place.
@@ -528,7 +519,7 @@ Source-title scoping is performed after one bounded, unfiltered Qdrant similarit
 
 `tests/test_rag_graph.py` adds mocked tests for document-aware routing inputs, current-turn agent context, automatic tool choice, evidence previews, wider relevance inspection, evidence-preserving rewrite, source-labelled answer context and bounded client-side source-title filtering without a Qdrant payload index. These tests do not call live Gemini, Tavily or Qdrant services.
 
-GitHub Actions was updated to run the new tests on this feature branch. A green workflow is evidence for the mocked/unit suite only. The owner must still test the application locally against their configured services and existing session/Qdrant data before merging.
+GitHub Actions ran the full suite on the final feature-branch head and passed 30 tests (run 49119799279). The owner then ran local Streamlit testing against existing session data; the Meridian performance-bonus test returned the expected ₹1,72,800 calculation after the Qdrant filter compatibility fix. The owner subsequently completed a 15-question mixed capability test. Results and remaining weaknesses are recorded in Section 13. CI is mocked/unit validation; the local test is one successful live retrieval/answer example, not full end-to-end certification.
 
 ### Safe local test procedure
 
@@ -540,3 +531,75 @@ GitHub Actions was updated to run the new tests on this feature branch. A green 
 6. Compare latest graph-state evidence previews with the final cited answer. Report live service failures separately from retrieval/answer-quality failures.
 
 For detailed behaviour and known limitations, see [RETRIEVAL_ANSWER_QUALITY.md](RETRIEVAL_ANSWER_QUALITY.md).
+
+---
+
+## 13. Current quality assessment and next development plan (14 December 2026)
+
+### 13.1 Owner-run functional tests
+
+The owner completed a 15-question mixed test in the existing session, after earlier Meridian policy and DKGE question testing. It exercised the router's three top-level routes and both retrieval tools without explicitly telling the router which route or tool to use.
+
+Observed route coverage:
+- Five stable general-knowledge questions selected `direct_answer`.
+- Meridian policy and DKGE paper questions selected Qdrant retrieval.
+- Gemini embedding-model and LangGraph SQLite questions selected Tavily.
+- The GPT-4 visual-input question used Qdrant context plus Tavily evidence.
+- Bar-exam, DKGE-update, Transformer and RAG-hallucination questions selected `verify_claim`.
+
+This is a qualitative, small-sample check. It does not prove production accuracy or route precision for arbitrary domains.
+
+### 13.2 Strengths demonstrated
+
+- Direct-answer route generally produces useful explanations without unnecessary retrieval. One SQL answer mislabelled a dirty read as phantom data, so direct answers are not error-free.
+- Meridian policy questions generally retrieved the correct amendments, thresholds, approval rules, incident classifications and dates.
+- DKGE document retrieval returned source-specific context and accurate explanations for entity/relation context construction, relation-path handling, attention scoring and gated embedding fusion.
+- The owner confirmed the local Streamlit app could access existing sessions/documents after feature-branch checkout.
+- The first live Qdrant title-filter failure was traced to a missing payload index. The code was changed to bounded candidate over-fetch plus client-side metadata filtering, avoiding any Qdrant schema/index migration. The owner then obtained the correct ₹1,72,800 Meridian bonus result.
+
+### 13.3 Remaining weaknesses
+
+- **Claim verification is the weakest major route.** Several questions received generic "no papers directly superseding this claim" conclusions with no returned paper/source list. Absence of retrieved sources must not be represented as evidence that a claim remains valid.
+- **Web source selection and freshness need work.** The Gemini embedding-model answer mixed current official documentation with outdated/experimental model names. The LangGraph SQLite answer used third-party material even though official documentation should be preferred.
+- **Evidence synthesis can mix model versions and benchmark conditions.** The GPT-4 visual-evaluation answer included useful benchmark data but needed clearer attribution of GPT-4V versus GPT-4o and the specific evaluation setup.
+- **Retrieval precision can improve.** Graph traces showed near-duplicate formatted/flattened table chunks and repeated retrieval of the same source/page.
+- **Some answer reasoning remains imperfect.** The earlier procurement-boundary test showed over-abstention; the direct SQL answer used an incorrect analogy for dirty reads.
+- **Citations and graph state are not yet fully auditable.** The current source labels `[S#]` are generated by prompt convention, but there is no independent validator ensuring each displayed citation maps to the exact source title, section and page. Latest Graph State is a useful snapshot, not yet a durable per-turn source manifest.
+- **Cross-domain reliability is not universal.** The pipeline is domain-agnostic at the text-embedding/retrieval level, but supported ingestion is currently PDF/TXT/Markdown/HTML/ArXiv PDF. Scanned PDF is rejected; OCR, DOCX, PPTX, XLSX, CSV and standalone image ingestion are not implemented. Gemini Vision is off by default and raw image pixels are not embedded as Qdrant vectors.
+
+### 13.4 Agreed next development sequence
+
+Work in this exact order, one focused feature branch at a time:
+
+1. **Citation and graph-state traceability** on `feature/citation-graph-state-traceability`.
+   - Map every displayed source ID to the actual document or web source.
+   - Document citations should include document title, section and page when metadata supports it.
+   - Web citations should include result title and URL.
+   - Use inline citations or a clear sources list at the end, depending on answer readability.
+   - Extend per-turn diagnostics to retain route, tool calls/arguments, search queries, retrieved source metadata, relevance reason and final source mapping.
+   - Validate with 4–5 genuine questions before moving on.
+
+2. **Qdrant and Tavily retrieval quality/efficiency.**
+   - Inspect actual candidate traces first.
+   - Reduce near-duplicate table records and repeated same-source/page retrieval.
+   - Improve web source authority and freshness.
+   - Evaluate bounded hybrid lexical+dense retrieval and/or a lightweight reranker only where measured accuracy gains justify added latency, cost and complexity.
+   - Preserve existing vector dimensions, Qdrant collections and session isolation.
+
+3. **Claim-verification redesign last.**
+   - Improve query formulation, primary-source discovery, publication-date/version checks, evidence retention and calibrated verdicts.
+   - Distinguish supported, challenged, qualified and inconclusive; do not infer validity from an empty result set.
+   - Do not begin this phase until citation traceability and Qdrant/Tavily retrieval have been tested and accepted.
+
+### 13.5 Data and migration protection
+
+Do not overwrite or delete:
+- `.env`
+- `sessions.json`
+- `checkpoints.db` and SQLite WAL/SHM files
+- `ingestion_jobs.sqlite3` and its WAL/SHM files
+- Existing Qdrant collections, points, payloads or indexes
+- `embedding_cache/`, `document_assets/`, `visual_cache/`
+- Existing session IDs or LangGraph `thread_id` values
+
+A Git fetch/switch/fast-forward of tracked files does not delete ignored local runtime state or remote Qdrant collections. Use the same Qdrant cluster and preserve current session IDs.
