@@ -50,17 +50,19 @@ https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-R
 **Current GitHub state (verified 13 December 2026):**
 
 - Default branch: `main`.
-- Current main commit: `59dc1181fae2fc5429e4e4e469168c2d110db4bc`.
-- The evaluation cleanup changed documentation only; comparison against the ingestion merge shows no application-code or test-code changes.
+- At the initial local-sync checkpoint, GitHub `main` was at `59dc1181fae2fc5429e4e4e469168c2d110db4bc`.
+- The later handoff/README/`.gitignore` maintenance commits changed documentation and ignore rules only; no application, backend or automated-test source files were changed.
 - The separate before/after QA and RAGAS workstream was discontinued by the owner. `RAG_EVALUATION.md`, `RAG_BASELINE_QA.md` and `MERIDIAN_POLICY_QA_RESULTS.md` are not in the current main tree. Do not recreate this workstream unless the owner explicitly asks.
+- Use the latest `origin/main` as source of truth; do not assume the initial sync SHA remains the current head after these documentation updates.
 
-**Local synchronization (verified from the owner's PowerShell output):**
+**Local synchronization (verified from the owner's PowerShell output at the checkpoint):**
 
 - Local project folder: `C:\PaPEER\rag-papeer-project-main`.
 - Local branch: `main`.
-- Local `HEAD` and `origin/main` both equal `59dc1181fae2fc5429e4e4e469168c2d110db4bc`.
+- Local `HEAD` and `origin/main` both equaled `59dc1181fae2fc5429e4e4e469168c2d110db4bc` immediately after the user ran the safe sync commands.
 - `git status --short --branch` showed `## main...origin/main` and one untracked local file: `IAVP_Paper1.pdf`.
-- The local app was not yet confirmed relaunched after this synchronization.
+- The handoff/README/`.gitignore` maintenance commits were pushed after that screenshot. The local folder therefore needs a normal fast-forward pull of those docs-only updates before the next code edit: `git fetch origin` followed by `git pull --ff-only origin main`.
+- The local app was not yet confirmed relaunched after the sync checkpoint.
 
 **Local recovery copies created before synchronization:**
 
@@ -124,6 +126,10 @@ Runtime files/directories are created locally and should not be committed:
 - Python virtual environment and test caches.
 
 The current .gitignore excludes these local runtime artifacts. Never commit API keys, actual user papers, local checkpoint DBs or caches.
+
+The repository also retains `evaluate.py` and `goldens.json` as legacy optional DeepEval utility files from the original project codebase. They are not the discontinued before/after QA or RAGAS workstream and are not part of the current pipeline-improvement workflow.
+
+The automated `tests/` directory is tracked by Git. The current `.gitignore` no longer ignores the entire `tests/` directory, so new or updated test files can be committed normally.
 
 ## 4. High-level architecture
 
@@ -397,7 +403,7 @@ Use the explicit .venv interpreter. Earlier the system C:\Python313\python.exe w
 
 ### 7.4 Optional vision usage
 
-Vision is disabled by default. Keep it disabled unless visual descriptions or table-crop checks are specifically required and Gemini quota/billing implications are understood. Set PAPEER_ENABLE_VISION=true only when visual descriptions/table crop checking is intended and Gemini quota/billing implications are understood.
+Vision is disabled by default. Set PAPEER_ENABLE_VISION=true only when visual descriptions or table-crop checks are specifically required and Gemini quota/billing implications are understood.
 
 ## 8. Validation performed to date
 
