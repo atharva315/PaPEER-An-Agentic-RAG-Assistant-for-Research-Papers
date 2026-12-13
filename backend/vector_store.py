@@ -731,8 +731,25 @@ def search(
     query: str,
     session_id: str,
     k: int = 4,
+    source_title: str | None = None,
 ) -> list[Document]:
-    return get_vectorstore(session_id).similarity_search(
+    """Search a session collection, optionally scoping results to one document title.
+
+    Existing Qdrant collections may not have a payload index for metadata.title.
+    To avoid requiring a remote collection update, source scoping is applied
+    locally after one bounded similarity search over the active session.
+    """
+    candidate_k = min(max(k * 6, 24), 60) if source_title else k
+    candidates = get_vectorstore(session_id).similarity_search(
         query,
-        k=k,
+        k=candidate_k,
     )
+
+    if not source_title:
+        return candidates
+
+    matching_docs = [
+        doc for doc in candidates
+        if (doc.metadata or {}).get("title") == source_title
+    ]
+    return matching_docs[:k]

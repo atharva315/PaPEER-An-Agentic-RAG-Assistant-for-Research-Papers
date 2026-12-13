@@ -1,0 +1,318 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+import inspect
+
+from langchain_core.documents import Document
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from pydantic import BaseModel
+
+from backend import rag_graph, vector_store
+from backend.models import RelevancyDecision
+
+
+def _doc(content: str, *, title: str = "Policy Manual", page: int = 7, kind: str = "Text"):
+    return Document(
+        page_content=content,
+        metadata={
+            "title": title,
+            "source": "policy.pdf",
+            "page_number": page,
+            "element_type": kind,
+        },
+    )
+
+
+def test_router_receives_original_question_and_uploaded_document_titles(monkeypatch):
+    captured = {}
+
+    class FakeRouter:
+        def invoke(self, values):
+            captured.update(values)
+            from backend.models import RouterDecision
+            return RouterDecision(route="retrieve")
+
+    monkeypatch.setattr(rag_graph, "router_chain", FakeRouter())
+    result = rag_graph.router_node({
+        "messages": [HumanMessage(content="calculate the policy bonus")],
+        "original_query": "calculate the policy bonus",
+        "query": "rewritten search phrase",
+        "available_documents": ["Meridian Arcworks Policy Manual", "Research Paper A"],
+    })
+
+    assert result == {"route": "retrieve"}
+    assert captured["query"] == "calculate the policy bonus"
+    assert "Meridian Arcworks Policy Manual" in captured["available_documents"]
+    assert "Research Paper A" in captured["available_documents"]
+
+
+def test_retrieval_agent_sees_current_turn_evidence_and_not_old_chat_history(monkeypatch):
+    captured = {}
+
+    class FakeAgent:
+        def invoke(self, messages):
+            captured["messages"] = messages
+            return SimpleNamespace(tool_calls=[])
+
+    monkeypatch.setattr(rag_graph, "retrieval_llm", FakeAgent())
+    current_tool_call = AIMessage(
+        content="",
+        tool_calls=[{
+            "name": "retrieve_from_vectorstore",
+            "args": {"query": "bonus target", "k": 4},
+            "id": "call-current",
+            "type": "tool_call",
+        }],
+    )
+    evidence_message = ToolMessage(
+        content="[Result 1] title=Policy Manual; page=14\nL3 bonus target is 10%.",
+        tool_call_id="call-current",
+    )
+    state = {
+        "messages": [
+            HumanMessage(content="old question about annual leave"),
+            AIMessage(content="old answer"),
+            HumanMessage(content="calculate the L3 performance bonus"),
+            current_tool_call,
+            evidence_message,
+        ],
+        "query": "calculate the L3 performance bonus",
+        "available_documents": ["Policy Manual"],
+        "retrieval_attempts": 1,
+    }
+
+    result = rag_graph.agent_node(state)
+    prompt_messages = captured["messages"]
+
+    assert result == {}
+    assert "Policy Manual" in prompt_messages[0]["content"]
+    assert "L3 bonus target is 10%" in prompt_messages[-1].content
+    assert not any(
+        "old question about annual leave" in getattr(message, "content", "")
+        for message in prompt_messages
+    )
+
+
+def test_retrieval_tool_choice_is_automatic_so_agent_can_stop():
+    assert rag_graph.RETRIEVAL_TOOL_CHOICE == "auto"
+
+
+def test_source_title_filter_is_optional_for_retrieval_tool_calls():
+    parameter = inspect.signature(rag_graph.retrieve_from_vectorstore.func).parameters["source_title"]
+    assert parameter.default is None
+
+
+def test_document_preview_includes_source_page_type_and_later_candidates():
+    docs = [
+        _doc(f"Evidence chunk {index}", page=index, kind="Table" if index == 8 else "Text")
+        for index in range(1, 9)
+    ]
+
+    preview = rag_graph._format_document_previews(
+        docs,
+        max_documents=8,
+        max_characters=850,
+    )
+
+    assert "title=Policy Manual" in preview
+    assert "page=8" in preview
+    assert "type=Table" in preview
+    assert "Evidence chunk 8" in preview
+
+
+def test_relevance_check_reviews_more_than_first_three_chunks_and_original_query(monkeypatch):
+    captured = {}
+
+    class FakeRelevance:
+        def invoke(self, messages):
+            captured["prompt"] = messages[-1]["content"]
+            return RelevancyDecision(is_relevant=True, reason="The exact policy rows are present.")
+
+    monkeypatch.setattr(rag_graph, "relevancy_llm", FakeRelevance())
+    docs = [
+        _doc(f"Mostly unrelated background {index}", page=index)
+        for index in range(1, 8)
+    ]
+    docs.append(_doc("The exact requested approval threshold is ₹50,00,000.", page=20, kind="Table"))
+
+    result = rag_graph.relevancy_check_node({
+        "query": "rewritten keywords for procurement",
+        "original_query": "What approval applies at exactly ₹50,00,000?",
+        "retrieved_docs": docs,
+    })
+
+    assert result["is_relevant"] is True
+    assert result["relevance_reason"] == "The exact policy rows are present."
+    assert "What approval applies at exactly ₹50,00,000?" in captured["prompt"]
+    assert "The exact requested approval threshold is ₹50,00,000." in captured["prompt"]
+
+
+def test_query_rewrite_preserves_first_pass_evidence(monkeypatch):
+    class FakeLLM:
+        def invoke(self, messages):
+            return SimpleNamespace(content="targeted search for L3 bonus target and rating multiplier")
+
+    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    existing_docs = [_doc("L3 bonus target equals 10%.", page=6)]
+    result = rag_graph.query_rewrite_node({
+        "original_query": "Calculate the L3 performance bonus.",
+        "query": "performance bonus calculation",
+        "rewrite_count": 0,
+        "retrieved_docs": existing_docs,
+        "retrieval_attempts": 3,
+    })
+
+    assert result["query"].startswith("targeted search")
+    assert "retrieved_docs" not in result
+    assert result["retrieval_attempts"] == 0
+    assert result["rewrite_count"] == 1
+    assert result["messages"][0].name == "internal_retrieval_query"
+
+
+def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch):
+    captured = {}
+
+    class FakeLLM:
+        def invoke(self, messages):
+            captured["prompt"] = messages[-1]["content"]
+            return SimpleNamespace(content="The policy target is 10% [S1].")
+
+    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    result = rag_graph.generate_answer_node({
+        "route": "retrieve",
+        "query": "rewritten retrieval phrase",
+        "original_query": "What is the L3 bonus target?",
+        "is_relevant": True,
+        "rewrite_count": 0,
+        "retrieved_docs": [_doc("L3 performance bonus target: 10% of CTC.", page=6)],
+    })
+
+    assert result["answer"] == "The policy target is 10% [S1]."
+    assert "What is the L3 bonus target?" in captured["prompt"]
+    assert "rewritten retrieval phrase" not in captured["prompt"]
+    assert "[S1] Title: Policy Manual" in captured["prompt"]
+    assert "page 6" in captured["prompt"]
+    assert "required input is absent" in captured["prompt"]
+
+
+def test_vector_search_scopes_source_title_without_qdrant_payload_filter(monkeypatch):
+    captured = {}
+
+    class FakeVectorStore:
+        def similarity_search(self, query, *, k):
+            captured.update({"query": query, "k": k})
+            return [
+                _doc("Policy evidence.", title="Policy Manual", page=4),
+                _doc("Research evidence.", title="Research Paper", page=9),
+                _doc("More policy evidence.", title="Policy Manual", page=5),
+            ]
+
+    monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: FakeVectorStore())
+
+    result = vector_store.search(
+        "expense reimbursement threshold",
+        session_id="session-123",
+        k=2,
+        source_title="Policy Manual",
+    )
+
+    assert len(result) == 2
+    assert all(doc.metadata["title"] == "Policy Manual" for doc in result)
+    assert captured["query"] == "expense reimbursement threshold"
+    assert captured["k"] == 24  # bounded over-fetch for a source-scoped search
+
+
+def test_vector_search_source_scope_returns_empty_when_title_not_in_candidates(monkeypatch):
+    class FakeVectorStore:
+        def similarity_search(self, query, *, k):
+            return [_doc("Research evidence.", title="Research Paper")]
+
+    monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: FakeVectorStore())
+
+    result = vector_store.search(
+        "policy reimbursement",
+        session_id="session-123",
+        k=4,
+        source_title="Policy Manual",
+    )
+
+    assert result == []
+
+
+def test_vector_search_without_source_filter_keeps_original_top_k(monkeypatch):
+    captured = {}
+
+    class FakeVectorStore:
+        def similarity_search(self, query, *, k):
+            captured["k"] = k
+            return []
+
+    monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: FakeVectorStore())
+    vector_store.search("general question", session_id="session-123", k=4)
+
+    assert captured["k"] == 4
+
+
+def test_direct_answer_uses_original_question(monkeypatch):
+    captured = {}
+
+    class FakeLLM:
+        def invoke(self, messages):
+            captured["prompt"] = messages[-1]["content"]
+            return SimpleNamespace(content="Softmax converts logits into probabilities.")
+
+    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    result = rag_graph.generate_answer_node({
+        "route": "direct_answer",
+        "query": "rewritten search phrase",
+        "original_query": "What is softmax?",
+    })
+
+    assert result["answer"] == "Softmax converts logits into probabilities."
+    assert "What is softmax?" in captured["prompt"]
+    assert "rewritten search phrase" not in captured["prompt"]
+
+
+def test_claim_verification_searches_original_claim(monkeypatch):
+    captured = {"queries": []}
+
+    class FakeTavily:
+        def __init__(self, api_key):
+            captured["api_key"] = api_key
+
+        def search(self, query, *, max_results):
+            captured["queries"].append((query, max_results))
+            return {
+                "results": [{
+                    "title": "Search result",
+                    "url": "https://example.com/paper",
+                    "content": "A short research summary.",
+                }]
+            }
+
+    class FakeVerification:
+        def invoke(self, messages):
+            from backend.models import ClaimVerificationResult
+            return ClaimVerificationResult(
+                is_superseded=False,
+                verdict_summary="No superseding work was identified in these results.",
+                superseding_papers=[],
+            )
+
+    monkeypatch.setattr(rag_graph, "TavilyClient", FakeTavily)
+    monkeypatch.setattr(rag_graph, "verification_llm", FakeVerification())
+
+    result = rag_graph.verify_claim_node({
+        "messages": [HumanMessage(content="internal rewritten phrase")],
+        "query": "internal rewritten phrase",
+        "original_query": "Check whether the paper's central claim is still valid.",
+    })
+
+    assert len(captured["queries"]) == 2
+    assert all(
+        "Check whether the paper's central claim is still valid." in query
+        for query, _ in captured["queries"]
+    )
+    assert all(max_results == 5 for _, max_results in captured["queries"])
+    assert result["claim_verdict"].startswith("No superseding work")
+
