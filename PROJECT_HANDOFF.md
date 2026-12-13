@@ -449,11 +449,11 @@ This exercised the live quota-failure/re-upload workflow and confirmed the final
 
 ### Retrieval and answer-generation limitations
 
-- Retrieval tool uses dense Qdrant similarity search only; no hybrid/keyword retrieval or reranker is configured in this path.
-- The relevance evaluator looks at only the first three deduplicated chunks (300 characters each) and is lenient; this can mark weak context as relevant.
+- Retrieval still uses dense Qdrant similarity search only; no hybrid/keyword retrieval or reranker is configured. Exact document-title scoping is a bounded client-side post-filter over one Qdrant candidate search, so it can return fewer than k records if the requested document is not represented in the candidate set.
+- Relevance checking evaluates up to eight bounded evidence previews against the original question. It remains an LLM judgement and should be checked against real examples; the returned reason is retained in graph state.
 - The retrieval agent is bounded to three sequential tool calls; whether this is enough for wide multi-hop questions needs measurement.
 - There is one query rewrite; no iterative multi-query retrieval or explicit section/table expansion is implemented.
-- Final answer generation concatenates retrieved contexts and passes them to Gemini with a simple context instruction. There is no strict per-claim citation format or formal evidence-attribution validator in the current answer node.
+- Final answer generation supplies bounded, source-labelled evidence and requests inline source IDs, exact values, amendment precedence and missing-input handling. There is still no independent citation validator, so citations and factual claims require manual review.
 - Claim verification currently searches external web/arXiv results; it does not first retrieve the source claim's paragraph from Qdrant or compare it to uploaded paper text.
 
 ### Ingestion/data durability
@@ -506,7 +506,7 @@ The owner wants to discuss and improve PaPEER incrementally. For each agreed cha
 - Retrieval tool binding uses automatic tool choice rather than forcing a tool call on every response. The existing maximum of three tool calls per retrieval cycle remains in place.
 - The agent is given only the current user turn and its tool exchanges, not the complete prior conversation history.
 - Qdrant and Tavily tool responses include bounded evidence previews with source/title/page/type metadata. The agent can inspect these previews before choosing another tool.
-- Qdrant retrieval supports an optional exact document-title filter using the existing `metadata.title` payload. If exactly one document is listed in the active session, the retriever scopes to it automatically; multiple-document searches remain session-wide unless the agent selects an exact listed title.
+- Qdrant retrieval supports optional exact document-title scoping without a server-side payload filter. It performs one normal similarity search with a bounded 24–60 candidate over-fetch and filters returned LangChain metadata locally. If no matching candidates are found, the tool instructs the agent to try one session-wide search. No Qdrant payload index or collection change is required.
 - The relevance check reviews up to eight bounded evidence previews, uses the original question, and records its reason in graph state.
 - A single query rewrite preserves evidence from the first retrieval cycle rather than clearing it.
 - Final answer generation uses the original user question, up to twelve deduplicated source-labelled evidence records, inline source IDs, and explicit instructions to preserve exact values, handle dated amendments, identify missing inputs and avoid substituting generic knowledge for paper-specific details.
@@ -522,11 +522,11 @@ The owner wants to discuss and improve PaPEER incrementally. For each agreed cha
 - Claim-verification and `/btw` workflows.
 - No new provider, reranker model, API dependency or additional LLM call was introduced for retrieval feedback.
 
-The source-title filter is a query-time filter on the existing Qdrant payload; it does not rewrite or migrate stored vectors. Searches without a selected title keep the existing session-wide behaviour.
+Source-title scoping is performed after one bounded, unfiltered Qdrant similarity search. It does not add payload indexes or change existing Qdrant collections. Searches without a selected title keep the existing session-wide behaviour.
 
 ### Tests and validation
 
-`tests/test_rag_graph.py` adds mocked tests for document-aware routing inputs, current-turn agent context, automatic tool choice, evidence previews, wider relevance inspection, evidence-preserving rewrite, source-labelled answer context and optional Qdrant title filtering. These tests do not call live Gemini, Tavily or Qdrant services.
+`tests/test_rag_graph.py` adds mocked tests for document-aware routing inputs, current-turn agent context, automatic tool choice, evidence previews, wider relevance inspection, evidence-preserving rewrite, source-labelled answer context and bounded client-side source-title filtering without a Qdrant payload index. These tests do not call live Gemini, Tavily or Qdrant services.
 
 GitHub Actions was updated to run the new tests on this feature branch. A green workflow is evidence for the mocked/unit suite only. The owner must still test the application locally against their configured services and existing session/Qdrant data before merging.
 

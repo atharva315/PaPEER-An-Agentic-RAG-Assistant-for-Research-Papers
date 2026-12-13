@@ -12,7 +12,7 @@ The baseline retrieval workflow had several interacting weaknesses:
 2. The retrieval model was bound with `tool_choice="any"`, forcing a tool call on every agent response. It could not naturally stop after obtaining sufficient evidence.
 3. Qdrant and Tavily tool messages reported only counts, while actual document content was stored in `RAGState.retrieved_docs`. The next agent prompt did not show the evidence it had just collected.
 4. Every invocation of the retrieval agent received the accumulated conversation history rather than only the current user turn.
-5. Qdrant search had no optional filter for a specific uploaded document within the active session.
+5. Qdrant search had no optional source-title scope, and existing collections cannot be assumed to have a payload index on `metadata.title`.
 6. Relevance checking inspected only the first three chunks and only 300 characters from each.
 7. Query rewriting cleared the first retrieval cycle's collected documents.
 8. Final answer generation used a minimal context-and-question prompt and did not explicitly require evidence citations, precise table values, amendment precedence or missing-input handling.
@@ -53,15 +53,20 @@ The preview is limited to five documents and 750 characters per document for the
 
 ## 4. Source-aware Qdrant search
 
-`vector_store.search()` accepts an optional `source_title`. When supplied, Qdrant receives a filter on the existing `metadata.title` payload field.
+`vector_store.search()` accepts an optional `source_title`. The tool validates a selected title against the active chat's loaded-document list, then applies an exact match against returned LangChain document metadata.
 
-The retrieval tool validates a selected title against the titles listed for the active chat. An invalid title is rejected without performing a Qdrant search.
+**Why client-side filtering:** Existing Qdrant collections may not have a payload index on `metadata.title`. The first live test exposed this: a server-side metadata filter returned HTTP 400 because the required keyword payload index was absent. We will not create or migrate payload indexes for this improvement.
 
-When exactly one document is loaded in the chat, that title is automatically used. When multiple documents are loaded, the agent can select an exact title when the question clearly refers to one; otherwise, retrieval remains scoped to the active session's collection across all its documents.
+When a title is supplied, the code performs one ordinary session-wide similarity search with bounded candidate over-fetch: `min(max(k * 6, 24), 60)`. It then retains only records whose `metadata.title` exactly equals the requested title and returns at most `k` records. This avoids a second API request and does not require a collection update.
 
-This is a query-time filter only. It does not change:
+When exactly one document is loaded in the chat, that title is automatically used. When multiple documents are loaded, the agent can select an exact title when the question clearly refers to one; otherwise, retrieval remains session-wide.
+
+If a source-scoped candidate search produces no matches, the tool response tells the agent to try one session-wide search without the title. Because this is bounded over-fetch, source-scoped retrieval can return fewer than `k` records when the requested source is not represented in the candidate set. This trade-off should be evaluated in local multi-document tests.
+
+This approach does not change:
 - Existing Qdrant collection names.
 - Vector dimensions or distance metric.
+- Payload schemas or indexes.
 - Stored vectors or payloads.
 - Deterministic document/point IDs.
 - Session isolation.
@@ -101,7 +106,7 @@ The changes are intentionally bounded:
 - Tool evidence previews have explicit document and character limits.
 - Relevance inspection is bounded to eight previews and remains one existing Gemini call.
 - Final answer context is bounded to twelve records, with 1,800 characters per record.
-- Qdrant title filtering is part of the existing search request, not a second search.
+- Source-title scoping uses one normal Qdrant similarity search with bounded over-fetch (24–60 candidates) and local metadata filtering; no payload index creation, collection update or second Qdrant request is required.
 
 A reranker, hybrid lexical index and a separate question-decomposition model were deliberately deferred. They would add complexity, infrastructure or latency before the current feedback loop has been validated.
 
@@ -123,8 +128,9 @@ The retrieval tool messages contain additional source/page/type details, allowin
 - Relevance assessment considers more than the first three chunks and uses the original question.
 - Query rewrite retains first-pass evidence.
 - Final answer context uses the original question and source/page labels.
-- Qdrant search applies an exact document-title filter when requested.
-- Session-wide retrieval remains unchanged when no title filter is supplied.
+- Source-title scoping performs one Qdrant similarity search and exact client-side metadata filtering without requiring a Qdrant payload index.
+- Session-wide retrieval remains unchanged when no title is requested.
+- A source-scoped request with no title-matching candidate returns an empty result and instructs the agent to try one unscoped session-wide search.
 
 All new tests use mocks. They do not call live Gemini, Tavily or Qdrant services. The GitHub Actions workflow runs these tests alongside the existing parser and indexing tests.
 
@@ -143,6 +149,6 @@ The branch should be pulled as a normal Git fast-forward where possible, with th
 
 ## 11. Validation status and remaining limitations
 
-Automated tests and a successful GitHub Actions run establish mocked/code-path correctness only. They do not prove live model routing quality, Tavily result quality, Qdrant filter behaviour against the owner's existing cluster, citation faithfulness or latency under real usage.
+Automated tests and a successful GitHub Actions run establish mocked/code-path correctness only. They do not prove live model routing quality, Tavily result quality, source-title candidate coverage against the owner's existing multi-document collection, citation faithfulness or latency under real usage.
 
 The owner must perform local Streamlit validation using existing documents and sessions before the feature branch is merged. A future reranker or hybrid lexical retrieval should be considered only after graph-state evidence confirms a remaining candidate-ranking problem.

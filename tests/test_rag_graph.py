@@ -195,42 +195,63 @@ def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch)
     assert "required input is absent" in captured["prompt"]
 
 
-def test_vector_search_can_filter_by_exact_document_title(monkeypatch):
+def test_vector_search_scopes_source_title_without_qdrant_payload_filter(monkeypatch):
     captured = {}
 
     class FakeVectorStore:
-        def similarity_search(self, query, *, k, filter):
-            captured.update({"query": query, "k": k, "filter": filter})
-            return [_doc("Filtered evidence.")]
+        def similarity_search(self, query, *, k):
+            captured.update({"query": query, "k": k})
+            return [
+                _doc("Policy evidence.", title="Policy Manual", page=4),
+                _doc("Research evidence.", title="Research Paper", page=9),
+                _doc("More policy evidence.", title="Policy Manual", page=5),
+            ]
 
     monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: FakeVectorStore())
 
     result = vector_store.search(
         "expense reimbursement threshold",
         session_id="session-123",
-        k=5,
+        k=2,
         source_title="Policy Manual",
     )
 
-    assert len(result) == 1
+    assert len(result) == 2
+    assert all(doc.metadata["title"] == "Policy Manual" for doc in result)
     assert captured["query"] == "expense reimbursement threshold"
-    assert captured["k"] == 5
-    assert captured["filter"].must[0].key == "metadata.title"
-    assert captured["filter"].must[0].match.value == "Policy Manual"
+    assert captured["k"] == 24  # bounded over-fetch for a source-scoped search
 
 
-def test_vector_search_without_source_filter_keeps_session_wide_search(monkeypatch):
+def test_vector_search_source_scope_returns_empty_when_title_not_in_candidates(monkeypatch):
+    class FakeVectorStore:
+        def similarity_search(self, query, *, k):
+            return [_doc("Research evidence.", title="Research Paper")]
+
+    monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: FakeVectorStore())
+
+    result = vector_store.search(
+        "policy reimbursement",
+        session_id="session-123",
+        k=4,
+        source_title="Policy Manual",
+    )
+
+    assert result == []
+
+
+def test_vector_search_without_source_filter_keeps_original_top_k(monkeypatch):
     captured = {}
 
     class FakeVectorStore:
-        def similarity_search(self, query, *, k, filter):
-            captured["filter"] = filter
+        def similarity_search(self, query, *, k):
+            captured["k"] = k
             return []
 
     monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: FakeVectorStore())
     vector_store.search("general question", session_id="session-123", k=4)
 
-    assert captured["filter"] is None
+    assert captured["k"] == 4
+
 
 def test_direct_answer_uses_original_question(monkeypatch):
     captured = {}

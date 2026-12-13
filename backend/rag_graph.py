@@ -191,13 +191,15 @@ def retrieve_from_vectorstore(
         source_title=effective_source,
     )
     if not docs:
-        scope = f" in '{effective_source}'" if effective_source else ""
-        return [
-            ToolMessage(
-                content=f"No relevant document chunks found{scope} for query: {query}",
-                tool_call_id=tool_call_id,
+        if effective_source:
+            message = (
+                f"No matching chunks from '{effective_source}' appeared in the bounded candidate "
+                f"set for query: {query}. Try one session-wide Qdrant search without source_title "
+                "to check whether the relevant passage is ranked outside that document-scoped candidate set."
             )
-        ]
+        else:
+            message = f"No relevant document chunks found in the active chat for query: {query}"
+        return [ToolMessage(content=message, tool_call_id=tool_call_id)]
 
     scope = f" (document: {effective_source})" if effective_source else " (all documents in this chat)"
     summary = (
