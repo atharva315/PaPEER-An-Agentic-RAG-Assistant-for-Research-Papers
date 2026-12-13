@@ -4,6 +4,7 @@ import uuid
 import warnings
 from datetime import datetime, timezone
 from typing import Annotated
+from urllib.parse import urlsplit, urlunsplit
 
 warnings.filterwarnings("ignore", message="The default value of `allowed_objects`")
 
@@ -381,12 +382,93 @@ def agent_node(state: RAGState) -> dict:
         "retrieval_attempts": current_attempts + 1,
     }
 
+def _citation_source_identity(metadata: dict) -> tuple:
+    """Return a stable source-location key without conflating distinct pages/tables."""
+    source = metadata.get("url") or metadata.get("source") or metadata.get("title") or "unknown-source"
+    source = str(source).strip()
+    if source.startswith(("http://", "https://")):
+        parts = urlsplit(source)
+        source = urlunsplit((
+            parts.scheme.lower(),
+            parts.netloc.lower(),
+            parts.path.rstrip("/"),
+            parts.query,
+            "",
+        ))
+    else:
+        source = source.casefold()
+
+    page = metadata.get("page_number", metadata.get("page"))
+    section = metadata.get("section_title")
+    if not section:
+        section = " / ".join(
+            str(metadata.get(key))
+            for key in ("section_h1", "section_h2", "section_h3", "section_h4")
+            if metadata.get(key)
+        )
+    section = str(section or "").strip()
+    section = re.sub(r"^#+\s*", "", section)
+    section = re.sub(r"\*\*(.*?)\*\*", r"\1", section)
+    section = section.strip(" *_`").casefold()
+    element_type = str(metadata.get("element_type") or "Text").casefold()
+
+    if metadata.get("table_index") is not None:
+        return (
+            "table", source, page, section, element_type,
+            metadata.get("table_index"), metadata.get("table_part"),
+            metadata.get("row_start"), metadata.get("row_end"),
+        )
+    if metadata.get("figure_index") is not None:
+        return ("figure", source, page, section, element_type, metadata.get("figure_index"))
+    if page is not None or section:
+        return ("location", source, page, section, element_type)
+    # HTML/ArXiv chunks often have a shared URL but no page/section metadata.
+    # They still refer to one underlying source and should share one citation ID.
+    return ("source", source, element_type)
+
+
+def _table_representation_quality(doc: Document) -> tuple:
+    """Prefer structured Markdown tables over flattened duplicate extractions."""
+    content = doc.page_content or ""
+    separator_rows = len(re.findall(r"(?m)^\s*\|?\s*:?-{3,}[^\n]*\|?\s*$", content))
+    pipe_rows = sum(1 for line in content.splitlines() if line.count("|") >= 2)
+    return (
+        separator_rows,
+        pipe_rows,
+        content.count("**"),
+        content.count("\n"),
+        len(content),
+    )
+
+
 def _dedupe_docs(docs: list[Document]) -> list[Document]:
-    """Remove duplicate chunks while preserving page and element distinctions."""
-    seen: set[tuple] = set()
+    """Remove repeated chunks and duplicate table renderings without dropping distinct rows/pages."""
+    positions: dict[tuple, int] = {}
     unique_docs: list[Document] = []
-    for doc in docs:
+
+    for doc in docs or []:
         metadata = doc.metadata or {}
+        if not (doc.page_content or "").strip():
+            continue
+
+        is_structured_asset = (
+            metadata.get("table_index") is not None
+            or metadata.get("figure_index") is not None
+        )
+        if is_structured_asset:
+            key = ("structured-location", _citation_source_identity(metadata))
+            existing_position = positions.get(key)
+            if existing_position is None:
+                positions[key] = len(unique_docs)
+                unique_docs.append(doc)
+            elif (
+                metadata.get("table_index") is not None
+                and _table_representation_quality(doc)
+                > _table_representation_quality(unique_docs[existing_position])
+            ):
+                unique_docs[existing_position] = doc
+            continue
+
         key = (
             doc.page_content.strip(),
             metadata.get("title"),
@@ -399,9 +481,10 @@ def _dedupe_docs(docs: list[Document]) -> list[Document]:
             metadata.get("figure_index"),
             metadata.get("url"),
         )
-        if key[0] and key not in seen:
-            seen.add(key)
+        if key not in positions:
+            positions[key] = len(unique_docs)
             unique_docs.append(doc)
+
     return unique_docs
 
 def relevancy_check_node(state: RAGState) -> dict:
@@ -606,6 +689,21 @@ def _clean_source_value(value, limit: int = 240) -> str | None:
     return cleaned[:limit] or None
 
 
+def _group_docs_for_citations(docs: list[Document]) -> list[dict]:
+    """Group retrieved chunks by source and precise location for compact citations."""
+    groups: list[dict] = []
+    positions: dict[tuple, int] = {}
+    for index, doc in enumerate(docs or []):
+        key = _citation_source_identity(doc.metadata or {})
+        group_position = positions.get(key)
+        if group_position is None:
+            positions[key] = len(groups)
+            groups.append({"identity": key, "doc_indices": [index]})
+        else:
+            groups[group_position]["doc_indices"].append(index)
+    return groups
+
+
 def _build_document_citation_manifest(
     docs: list[Document],
     *,
@@ -613,7 +711,11 @@ def _build_document_citation_manifest(
     max_sources: int = 12,
 ) -> list[dict]:
     manifest: list[dict] = []
-    for index, doc in enumerate((docs or [])[:max_sources], start=1):
+    groups = _group_docs_for_citations(docs)
+
+    for index, group in enumerate(groups[:max_sources], start=1):
+        grouped_docs = [docs[doc_index] for doc_index in group["doc_indices"]]
+        doc = grouped_docs[0]
         metadata = doc.metadata or {}
         source = _clean_source_value(metadata.get("source"), 500)
         explicit_url = _clean_source_value(metadata.get("url"), 1000)
@@ -643,7 +745,26 @@ def _build_document_citation_manifest(
             "page": page,
             "element_type": element_type,
             "snippet": _clean_source_value(doc.page_content, 320),
+            "evidence_count": len(grouped_docs),
         }
+
+        chunk_indices = []
+        for grouped_doc in grouped_docs:
+            value = (grouped_doc.metadata or {}).get("chunk_index")
+            if value is not None and value not in chunk_indices:
+                chunk_indices.append(value)
+        if chunk_indices:
+            entry["chunk_indices"] = sorted(chunk_indices, key=lambda value: str(value))
+        if len(grouped_docs) > 1:
+            entry["snippet_samples"] = [
+                snippet
+                for snippet in (
+                    _clean_source_value(item.page_content, 240)
+                    for item in grouped_docs[:3]
+                )
+                if snippet
+            ]
+
         for key in ("chunk_index", "table_index", "table_part", "row_start", "row_end", "figure_index"):
             value = metadata.get(key)
             if value is not None and isinstance(value, (str, int, float, bool)):
@@ -658,7 +779,6 @@ def _build_document_citation_manifest(
             entry["search_score"] = float(metadata["search_score"])
         manifest.append(entry)
     return manifest
-
 
 def _format_source_map_entry(entry: dict) -> str:
     citation_id = entry.get("citation_id", "UNKNOWN")
@@ -691,6 +811,15 @@ def _format_source_map_entry(entry: dict) -> str:
                 details.append(f"{label} {entry[key]}")
         if entry.get("caption"):
             details.append(f"caption: {entry['caption']}")
+        if entry.get("row_start") is not None or entry.get("row_end") is not None:
+            start = entry.get("row_start", "?")
+            end = entry.get("row_end", "?")
+            details.append(f"rows {start}–{end}")
+
+    if entry.get("evidence_count", 1) > 1:
+        details.append(f"{entry['evidence_count']} retrieved chunks")
+    if entry.get("chunk_indices"):
+        details.append("chunk indexes " + ", ".join(str(value) for value in entry["chunk_indices"]))
 
     suffix = "; ".join(details) if details else "location metadata unavailable"
     return f"- [{citation_id}] **{title}** — {suffix}."
@@ -739,16 +868,28 @@ def _append_final_citations(
 def _prepare_answer_context(docs: list[Document]) -> tuple[str, list[dict]]:
     unique_docs = _dedupe_docs(docs)
     selected_docs = unique_docs[:12]
+    groups = _group_docs_for_citations(selected_docs)
     manifest = _build_document_citation_manifest(selected_docs)
-    context_parts: list[str] = []
+    citation_by_doc_index: dict[int, dict] = {}
 
-    for doc, source in zip(selected_docs, manifest):
+    for source, group in zip(manifest, groups):
+        for doc_index in group["doc_indices"]:
+            citation_by_doc_index[doc_index] = source
+
+    context_parts: list[str] = []
+    for doc_index, doc in enumerate(selected_docs):
+        source = citation_by_doc_index[doc_index]
         section_text = f", section {source['section']}" if source.get("section") else ""
         page_text = f", page {source['page']}" if source.get("page") is not None else ""
+        chunk_text = (
+            f", chunk {doc.metadata.get('chunk_index')}"
+            if (doc.metadata or {}).get("chunk_index") is not None
+            else ""
+        )
         context_parts.append(
             f"[{source['citation_id']}] Title: {source['title']}\n"
             f"Source: {source.get('source') or source.get('url') or 'unknown source'}"
-            f"{section_text}{page_text}\n"
+            f"{section_text}{page_text}{chunk_text}\n"
             f"Content type: {source['element_type']}\n"
             f"Evidence:\n{doc.page_content[:1800].strip()}"
         )
@@ -759,7 +900,6 @@ def _prepare_answer_context(docs: list[Document]) -> tuple[str, list[dict]]:
             "to keep the answer context bounded."
         )
     return "\n\n---\n\n".join(context_parts), manifest
-
 
 def _format_answer_context(docs: list[Document]) -> str:
     """Backward-compatible context formatter; source IDs match the citation manifest."""
@@ -800,12 +940,89 @@ def _collect_current_turn_tool_trace(messages: list) -> dict:
     return {"tool_calls": calls[-10:], "tool_results": results[-10:]}
 
 
+def _extract_citation_ids(text: str) -> list[str]:
+    return list(dict.fromkeys(re.findall(r"\[([SW]\d+)\]", text or "")))
+
+
+def _normalise_answer_without_citations(text: str) -> str:
+    without_ids = re.sub(r"\[[SW]\d+\]", "", text or "")
+    without_ids = re.sub(r"\s+([.,;:!?])", r"\1", without_ids)
+    return re.sub(r"\s+", " ", without_ids).strip()
+
+
+def _repair_missing_inline_citations(
+    answer: str,
+    manifest: list[dict],
+) -> tuple[str, bool, bool | None]:
+    """Add only valid source labels when the answer omitted or invented citation IDs.
+
+    This repair is conditional: normal answers with valid citations incur no extra LLM call.
+    The original wording must remain byte-for-byte equivalent after whitespace and citation
+    markers are removed, otherwise the proposed repair is rejected.
+    """
+    if not manifest:
+        return answer, False, None
+
+    allowed = {str(entry.get("citation_id")) for entry in manifest}
+    existing_ids = _extract_citation_ids(answer)
+    existing_valid = [item for item in existing_ids if item in allowed]
+    existing_unmapped = [item for item in existing_ids if item not in allowed]
+    if existing_valid and not existing_unmapped:
+        return answer, False, None
+
+    evidence_lines = []
+    for entry in manifest:
+        location = []
+        if entry.get("section"):
+            location.append(f"section {entry['section']}")
+        if entry.get("page") is not None:
+            location.append(f"page {entry['page']}")
+        if entry.get("url"):
+            location.append(f"URL {entry['url']}")
+        evidence = entry.get("snippet_samples") or [entry.get("snippet")]
+        evidence_text = " | ".join(str(item) for item in evidence if item)
+        evidence_lines.append(
+            f"[{entry['citation_id']}] {entry.get('title') or 'Untitled source'}; "
+            f"{'; '.join(location) or 'location not available'}; evidence: {evidence_text}"
+        )
+
+    allowed_labels = ", ".join(f"[{item}]" for item in sorted(allowed))
+    prompt = (
+        "You are performing a citation-only repair on an existing answer.\n"
+        "Do not rewrite, paraphrase, shorten, expand, reorder, or correct the answer. "
+        "Keep every original word, number, formula, code line, heading and punctuation unchanged.\n"
+        "Insert only the provided source labels at the ends of factual sentences or bullets "
+        "that are directly supported by the matching evidence. Remove any citation label that "
+        "is not in the allowed list. Do not add a citation when the evidence does not support it.\n"
+        "Return only the original answer with citation labels inserted; do not add a source list "
+        "or any explanation.\n\n"
+        f"Allowed labels: {allowed_labels}\n\n"
+        f"Evidence records:\n{chr(10).join(evidence_lines)}\n\n"
+        f"Original answer:\n{answer}"
+    )
+    response = llm.invoke([{"role": "user", "content": prompt}])
+    candidate = content_to_text(response.content).strip()
+    candidate_ids = _extract_citation_ids(candidate)
+    candidate_valid = [item for item in candidate_ids if item in allowed]
+    candidate_unmapped = [item for item in candidate_ids if item not in allowed]
+
+    unchanged_body = (
+        _normalise_answer_without_citations(candidate)
+        == _normalise_answer_without_citations(answer)
+    )
+    if unchanged_body and candidate_valid and not candidate_unmapped:
+        return candidate, True, True
+    return answer, True, False
+
+
 def _build_turn_audit_record(
     state: RAGState,
     answer: str,
     manifest: list[dict],
     *,
     citation_body: str | None = None,
+    citation_repair_attempted: bool = False,
+    citation_repair_succeeded: bool | None = None,
 ) -> dict:
     # Do not mistake source IDs printed in PaPEER's appended source map for
     # inline citations emitted by the answer model.
@@ -833,6 +1050,8 @@ def _build_turn_audit_record(
         "citation_ids_in_answer": references,
         "unmapped_citation_ids": [reference for reference in references if reference not in valid_ids],
         "missing_inline_citations": bool(manifest) and not any(reference in valid_ids for reference in references),
+        "citation_repair_attempted": citation_repair_attempted,
+        "citation_repair_succeeded": citation_repair_succeeded,
         "answer_preview": (answer or "")[:1600],
     }
 
@@ -857,13 +1076,18 @@ GROUNDED_ANSWER_SYSTEM = (
     "7. If the evidence is insufficient, say so plainly. Do not fill gaps using unsupported "
     "general model knowledge. Be concise but complete.\n"
     "8. Do not invent document section numbers, page numbers, URLs, publication dates or source "
-    "metadata. Source locations will be appended from the retrieved records."
+    "metadata. Source locations will be appended from the retrieved records.\\n"
+    "9. Avoid redundancy: do not repeat a definition, explanation, example, calculation or "
+    "mechanism under multiple headings. For multi-part conceptual questions, explain each "
+    "distinct idea once and refer back briefly instead of restating it."
 )
 
 def generate_answer_node(state: RAGState) -> dict:
     route = state.get("route")
     query = state.get("original_query") or state["query"]
     manifest: list[dict] = []
+    citation_repair_attempted = False
+    citation_repair_succeeded: bool | None = None
 
     citation_body = ""
 
@@ -895,6 +1119,10 @@ def generate_answer_node(state: RAGState) -> dict:
             if not answer:
                 answer = "I couldn't generate an answer from the retrieved evidence."
 
+        answer, citation_repair_attempted, citation_repair_succeeded = _repair_missing_inline_citations(
+            answer,
+            manifest,
+        )
         citation_body = answer
         answer, _, _ = _append_final_citations(
             answer,
@@ -962,6 +1190,8 @@ def generate_answer_node(state: RAGState) -> dict:
         answer,
         manifest,
         citation_body=citation_body,
+        citation_repair_attempted=citation_repair_attempted,
+        citation_repair_succeeded=citation_repair_succeeded,
     )
     return {
         "answer": answer,

@@ -200,6 +200,8 @@ def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch)
     assert "[S1] Title: Policy Manual" in captured["prompt"]
     assert "page 6" in captured["prompt"]
     assert "required input is absent" in captured["prompt"]
+    assert "Avoid redundancy" in captured["prompt"]
+    assert "explain each distinct idea once" in captured["prompt"]
 
 
 def test_vector_search_scopes_source_title_without_qdrant_payload_filter(monkeypatch):
@@ -360,6 +362,7 @@ def test_document_citation_manifest_maps_title_section_page_and_table_location()
         "page": 6,
         "element_type": "Table",
         "snippet": "L3 bonus target: 10% of CTC.",
+        "evidence_count": 1,
         "table_index": 1,
         "table_part": 0,
         "row_start": 1,
@@ -521,4 +524,158 @@ def test_audit_flags_missing_inline_citation_even_when_source_map_is_appended(mo
     assert "[S1] **Policy Manual**" in result["answer"]
     assert result["turn_audit"][0]["citation_ids_in_answer"] == []
     assert result["turn_audit"][0]["missing_inline_citations"] is True
+    assert result["turn_audit"][0]["citation_repair_attempted"] is True
+    assert result["turn_audit"][0]["citation_repair_succeeded"] is False
+
+
+def test_duplicate_table_renderings_collapse_to_best_structured_representation():
+    flattened = Document(
+        page_content="Document: Policy Manual Page: 6 Table 1 Grade Performancebonustarget L3 10%ofCTC",
+        metadata={
+            "title": "Policy Manual",
+            "source": "policy.pdf",
+            "page_number": 6,
+            "element_type": "Table",
+            "table_index": 1,
+            "table_part": 0,
+            "row_start": 1,
+            "row_end": 4,
+        },
+    )
+    formatted = Document(
+        page_content=(
+            "Document: Policy Manual Page: 6 Table 1\n"
+            "| **Grade** | **Performance bonus target** |\n"
+            "| --- | --- |\n"
+            "| L3 | 10% of CTC |"
+        ),
+        metadata=dict(flattened.metadata),
+    )
+
+    unique = rag_graph._dedupe_docs([flattened, formatted])
+    manifest = rag_graph._build_document_citation_manifest(unique)
+
+    assert len(unique) == 1
+    assert unique[0].page_content == formatted.page_content
+    assert len(manifest) == 1
+    assert manifest[0]["citation_id"] == "S1"
+    assert manifest[0]["page"] == 6
+    assert manifest[0]["table_index"] == 1
+
+
+def test_multiple_arxiv_html_chunks_share_one_source_id_but_keep_chunk_traceability():
+    url = "https://ar5iv.labs.arxiv.org/html/1910.06708"
+    docs = [
+        Document(
+            page_content=f"Paper evidence from chunk {chunk_index}.",
+            metadata={
+                "title": "[1910.06708] Efficiently Embedding Dynamic Knowledge Graphs",
+                "source": url,
+                "url": url,
+                "element_type": "CompositeElement",
+                "chunk_index": chunk_index,
+            },
+        )
+        for chunk_index in [31, 33, 2, 32, 28, 29, 30]
+    ]
+
+    context, manifest = rag_graph._prepare_answer_context(docs)
+
+    assert len(manifest) == 1
+    assert manifest[0]["citation_id"] == "S1"
+    assert manifest[0]["evidence_count"] == 7
+    assert manifest[0]["chunk_indices"] == [2, 28, 29, 30, 31, 32, 33]
+    assert context.count("[S1] Title:") == 7
+    assert "[S2] Title:" not in context
+
+
+def test_same_document_different_pages_keep_separate_citation_ids():
+    docs = [
+        Document(
+            page_content="Evidence from page 8.",
+            metadata={
+                "title": "GPT-4 Technical Report",
+                "source": "https://arxiv.org/abs/2303.08774",
+                "url": "https://arxiv.org/abs/2303.08774",
+                "page_number": 8,
+                "section_title": "4.1 Visual Inputs",
+                "element_type": "Text",
+            },
+        ),
+        Document(
+            page_content="Evidence from page 10.",
+            metadata={
+                "title": "GPT-4 Technical Report",
+                "source": "https://arxiv.org/abs/2303.08774",
+                "url": "https://arxiv.org/abs/2303.08774",
+                "page_number": 10,
+                "section_title": "5 Limitations",
+                "element_type": "Text",
+            },
+        ),
+    ]
+
+    manifest = rag_graph._build_document_citation_manifest(docs)
+
+    assert [item["citation_id"] for item in manifest] == ["S1", "S2"]
+    assert [item["page"] for item in manifest] == [8, 10]
+
+
+def test_citation_repair_adds_valid_inline_label_without_rewriting_answer(monkeypatch):
+    calls = {"count": 0}
+
+    class FakeLLM:
+        def invoke(self, messages):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                return SimpleNamespace(content="The L3 bonus target is 10% of CTC.")
+            return SimpleNamespace(content="The L3 bonus target is 10% of CTC [S1].")
+
+    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    result = rag_graph.generate_answer_node({
+        "route": "retrieve",
+        "query": "What is the L3 bonus target?",
+        "original_query": "What is the L3 bonus target?",
+        "is_relevant": True,
+        "rewrite_count": 0,
+        "retrieved_docs": [_doc("The L3 bonus target is 10% of CTC.", page=6)],
+        "messages": [HumanMessage(content="What is the L3 bonus target?")],
+    })
+
+    assert calls["count"] == 2
+    assert result["answer"].startswith("The L3 bonus target is 10% of CTC [S1].")
+    assert result["turn_audit"][0]["citation_ids_in_answer"] == ["S1"]
+    assert result["turn_audit"][0]["unmapped_citation_ids"] == []
+    assert result["turn_audit"][0]["missing_inline_citations"] is False
+    assert result["turn_audit"][0]["citation_repair_attempted"] is True
+    assert result["turn_audit"][0]["citation_repair_succeeded"] is True
+
+
+def test_citation_repair_rejects_rewritten_answer_and_preserves_original(monkeypatch):
+    calls = {"count": 0}
+
+    class FakeLLM:
+        def invoke(self, messages):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                return SimpleNamespace(content="The L3 bonus target is 10%.")
+            return SimpleNamespace(content="The L3 bonus target equals 10% [S1].")
+
+    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    result = rag_graph.generate_answer_node({
+        "route": "retrieve",
+        "query": "What is the L3 bonus target?",
+        "original_query": "What is the L3 bonus target?",
+        "is_relevant": True,
+        "rewrite_count": 0,
+        "retrieved_docs": [_doc("The L3 bonus target is 10%.", page=6)],
+        "messages": [HumanMessage(content="What is the L3 bonus target?")],
+    })
+
+    assert calls["count"] == 2
+    assert result["answer"].startswith("The L3 bonus target is 10%.")
+    assert result["turn_audit"][0]["citation_ids_in_answer"] == []
+    assert result["turn_audit"][0]["missing_inline_citations"] is True
+    assert result["turn_audit"][0]["citation_repair_attempted"] is True
+    assert result["turn_audit"][0]["citation_repair_succeeded"] is False
 
