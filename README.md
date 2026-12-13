@@ -1,12 +1,12 @@
 # PaPEER — Research Paper Assistant
 
-**Technical continuation:** See [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) for the architecture/current-state handoff and [DOCUMENT_INGESTION.md](DOCUMENT_INGESTION.md) for the ingestion pipeline.
+**Technical continuation:** See [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) for the architecture/current-state handoff, [DOCUMENT_INGESTION.md](DOCUMENT_INGESTION.md) for ingestion, and [RETRIEVAL_ANSWER_QUALITY.md](RETRIEVAL_ANSWER_QUALITY.md) for the retrieval/answer-quality pipeline.
 
 A personal, multi-session research assistant that lets you upload academic papers, ask questions about them, verify claims against recent literature, and use web search through a conversational interface.
 
 PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, and SQLite**.
 
-> **Project status (13 December 2026):** Gemini integration, multi-session chat/graph-state fixes, high-accuracy PDF/web/ArXiv ingestion, no-OCR PDF handling, batched quota-aware Qdrant indexing and resumable/duplicate-safe ingestion are implemented. The parser/index unit suite passes 17 tests locally and in GitHub Actions. The application and document retrieval path have been smoke-tested. Further retrieval and answer-generation improvements remain planned. Docker/hosted deployment is not yet validated.
+> **Project status (13 December 2026):** Gemini integration, multi-session chat/graph-state fixes, high-accuracy PDF/web/ArXiv ingestion, no-OCR PDF handling, batched quota-aware Qdrant indexing and resumable/duplicate-safe ingestion are implemented. The existing parser/index suite and new retrieval/answer-quality unit tests are included in GitHub Actions. The retrieval improvements are isolated on `feature/retrieval-answer-quality` for local functional testing; live Gemini/Tavily/Qdrant behaviour has not yet been independently validated. Docker/hosted deployment is not yet validated.
 
 ---
 
@@ -14,8 +14,8 @@ PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Ta
 
 | Feature | Current behaviour |
 |---|---|
-| Paper Q&A | Ask questions about documents uploaded to the active chat. Retrieved passages are supplied to Gemini for answer generation. |
-| Agentic retrieval | A LangGraph retrieval agent chooses between the session's Qdrant collection and Tavily web search. It can make sequential tool calls, with a bounded attempt limit. |
+| Paper Q&A | Ask questions about documents uploaded to the active chat. Retrieved passages are supplied to Gemini with source/page labels; answers are instructed to cite evidence and identify missing inputs. |
+| Agentic retrieval | A LangGraph retrieval agent chooses between the active session's Qdrant collection and Tavily. Automatic tool choice lets it stop when evidence is sufficient; tool results include bounded previews, and the graph retains a three-call ceiling per retrieval cycle. |
 | Claim verification | Checks a claim against recent literature using separate general-web and ArXiv-targeted Tavily searches, then generates a verdict and paper links. |
 | Direct answers | Stable general-knowledge questions are answered using Gemini without a Qdrant or Tavily retrieval step. |
 | Multi-session chats | Each chat has a unique session/thread ID, its own LangGraph checkpoint thread, and its own Qdrant collection. |
@@ -81,7 +81,10 @@ The router itself does **not** choose between Qdrant and Tavily. That choice bel
 - Tool calls are executed sequentially across agent/tool cycles, not concurrently for the same response.
 - The graph permits up to **three sequential tool calls per retrieval cycle**.
 - Retrieved chunks are deduplicated before relevance evaluation.
-- The current relevance check evaluates the first three retrieved chunks together. If the context is not relevant, the graph may rewrite the query once and retry retrieval.
+- Tool results provide the agent with bounded previews containing document title, source, page, element type and content, so it can inspect evidence before deciding whether another search is needed. The agent receives only the active user turn rather than the entire prior chat history.
+- The retriever can restrict a Qdrant search to one exact uploaded document title; when exactly one document is loaded, that scope is applied automatically. With multiple documents, the agent can request an exact title or search across the active session.
+- The relevance check reviews up to eight evidence previews and records its reason. If evidence is not relevant, the graph may rewrite the query once while preserving useful evidence from the first retrieval cycle.
+- Final answer generation uses the original user question, a bounded set of source-labelled passages, and explicit instructions to cite sources, preserve exact values, resolve dated amendments, and identify missing inputs instead of guessing.
 - `generate_answer_node()` is the only node that produces the final answer for the main chat flow.
 
 The number of chunks retrieved is selected by the agent through the retriever tool schema (default `k=4`, maximum `k=10`).

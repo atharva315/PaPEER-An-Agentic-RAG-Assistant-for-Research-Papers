@@ -21,7 +21,7 @@ from langchain_core.embeddings import Embeddings
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_qdrant import QdrantVectorStore
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, VectorParams
+from qdrant_client.models import Distance, FieldCondition, Filter, MatchValue, VectorParams
 
 from backend.config import (
     PROJECT_ROOT,
@@ -731,8 +731,25 @@ def search(
     query: str,
     session_id: str,
     k: int = 4,
+    source_title: str | None = None,
 ) -> list[Document]:
+    """Search the active session collection, optionally restricting one exact document title."""
+    qdrant_filter = None
+    if source_title:
+        # QdrantVectorStore stores LangChain document metadata under the
+        # default 'metadata' payload key. This filters existing payloads only;
+        # no collection or payload migration is required.
+        qdrant_filter = Filter(
+            must=[
+                FieldCondition(
+                    key="metadata.title",
+                    match=MatchValue(value=source_title),
+                )
+            ]
+        )
+
     return get_vectorstore(session_id).similarity_search(
         query,
         k=k,
+        filter=qdrant_filter,
     )

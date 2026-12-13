@@ -68,7 +68,7 @@ def _serialize_state(values: dict) -> dict:
             for message in (v or []):
                 item = {
                     "type": type(message).__name__,
-                    "content": content_to_text(message.content)[:300],
+                    "content": content_to_text(message.content)[:1200],
                 }
 
                 message_name = getattr(message, "name", None)
@@ -94,7 +94,7 @@ def _serialize_state(values: dict) -> dict:
             out[k] = serialized_messages
         elif k == "retrieved_docs":
             out[k] = [
-                {"content": d.page_content[:300], "metadata": d.metadata}
+                {"content": d.page_content[:1000], "metadata": d.metadata}
                 for d in (v or [])
             ]
         else:
@@ -516,6 +516,8 @@ if prompt := st.chat_input("Ask about your papers, verify a claim, or search the
         input_state = {
             "messages": [HumanMessage(content=prompt)],
             "session_id": active_sid,
+            "available_documents": doc_titles or [],
+            "original_query": prompt,
             "query": prompt,
             "route": None,
             "retrieved_docs": [],
@@ -525,6 +527,7 @@ if prompt := st.chat_input("Ask about your papers, verify a claim, or search the
             "superseding_papers": [],
             "answer": None,
             "is_relevant": None,
+            "relevance_reason": None,
             "rewrite_count": 0,
         }
         config = {"configurable": {"thread_id": active_sid}}
