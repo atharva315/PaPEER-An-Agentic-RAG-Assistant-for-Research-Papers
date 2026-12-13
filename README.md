@@ -1,12 +1,12 @@
 # PaPEER — Research Paper Assistant
 
-**Technical continuation:** See [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) for the architecture/current-state handoff, [DOCUMENT_INGESTION.md](DOCUMENT_INGESTION.md) for ingestion, and [RETRIEVAL_ANSWER_QUALITY.md](RETRIEVAL_ANSWER_QUALITY.md) for the retrieval/answer-quality pipeline.
+**Technical continuation:** See [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) for the architecture/current-state handoff, [DOCUMENT_INGESTION.md](DOCUMENT_INGESTION.md) for ingestion, [RETRIEVAL_ANSWER_QUALITY.md](RETRIEVAL_ANSWER_QUALITY.md) for Part 2, and [CITATION_GRAPH_STATE_TRACEABILITY.md](CITATION_GRAPH_STATE_TRACEABILITY.md) for the current citation/audit milestone.
 
 A personal, multi-session research assistant that lets you upload academic papers, ask questions about them, verify claims against recent literature, and use web search through a conversational interface.
 
 PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, and SQLite**.
 
-> **Project status (14 December 2026):** Part 1 (high-accuracy document ingestion and resumable indexing) and Part 2 (document-aware routing, evidence-aware retrieval feedback, relevance assessment, source-scoped Qdrant search and grounded answer prompting) are merged into `main`. Part 2 was merged through PR #4 at commit `f7b78e52ff5d5e5cfb10f1ca1141389e11f2dfbe`; its feature-branch CI passed 30 tests. The owner also validated a Meridian performance-bonus question locally after correcting a Qdrant payload-index compatibility issue. A 15-question mixed capability test found direct answers and ordinary Qdrant document Q&A generally useful, while claim verification, web-source authority/freshness, citation traceability and retrieval precision still need work. Docker/hosted deployment is not yet validated.
+> **Project status (14 December 2026):** Part 1 (high-accuracy document ingestion and resumable indexing) and Part 2 (document-aware routing, evidence-aware retrieval feedback, relevance assessment, source-scoped Qdrant search and grounded answer prompting) are merged into `main`. Part 2 was merged through PR #4 at commit `f7b78e52ff5d5e5cfb10f1ca1141389e11f2dfbe`; its feature-branch CI passed 30 tests. The owner validated a Meridian performance-bonus question locally after the Qdrant payload-index compatibility fix and completed a 15-question mixed capability test. Citation and graph-state traceability is now being implemented on `feature/citation-graph-state-traceability`; it is not yet merged into `main` or locally validated. Claim verification, web-source authority/freshness and retrieval precision remain future improvements. Docker/hosted deployment is not yet validated.
 
 ---
 
@@ -21,7 +21,7 @@ PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Ta
 | Multi-session chats | Each chat has a unique session/thread ID, its own LangGraph checkpoint thread, and its own Qdrant collection. |
 | Chat naming and restoration | The first user question is used to generate a session title. Session metadata is stored in `sessions.json`; LangGraph conversation state is stored in SQLite. |
 | Document ingestion | Uses page-aware PyMuPDF4LLM/PyMuPDF extraction for PDF and ArXiv, Unstructured for Markdown/HTML, and the existing text loader for TXT. Images and table/figure descriptions are retained as searchable records. Qdrant indexing is batched, resumable and duplicate-safe, with persistent per-session job status. |
-| Latest Graph State | One expandable inspector shows the latest checkpoint snapshot with message/tool-call details and retrieved-document previews. A fuller per-turn audit record and explicit final source mapping are the next planned improvement. |
+| Latest Graph State | The main branch exposes the latest checkpoint snapshot and retrieved-document previews. The current citation feature branch adds a bounded 25-turn audit history and an explicit per-answer source manifest; this branch change is awaiting CI and local validation. |
 | `/btw` side channel | Answers off-topic questions outside the paper-chat workflow. It uses Gemini and may use Tavily for current information; these exchanges are not stored in the active chat history. |
 | Embedding cache | Cached document and query embeddings reduce repeated embedding API calls. |
 

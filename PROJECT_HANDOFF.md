@@ -6,7 +6,7 @@
 **Owner / usage model:** Personal-use project, currently single-user and local-first  
 **Primary stack:** Streamlit, Python 3.12+, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
 **Handoff date:** 14 December 2026  
-**Current milestone:** Part 1 ingestion and Part 2 retrieval/answer-quality foundations are merged into `main`. The next phase is citation and graph-state traceability, followed by Qdrant/Tavily retrieval quality, with claim verification scheduled afterward.
+**Current milestone:** Part 1 and Part 2 are merged into `main`. Task 1 (citation and graph-state traceability) is being implemented on `feature/citation-graph-state-traceability`; it is not yet CI-validated, locally validated or merged. The next phases remain Qdrant/Tavily retrieval quality, followed by claim-verification redesign.
 
 ---
 
@@ -39,32 +39,25 @@ The original ingestion release passed 17 tests. The later Part 2 feature branch 
 **Canonical repository:**  
 https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers
 
-**Current GitHub state (verified 14 December 2026):**
+**Current GitHub state at the start of Task 1 (14 December 2026):**
 - Default branch: `main`.
-- Part 2 merge commit: `f7b78e52ff5d5e5cfb10f1ca1141389e11f2dfbe` — `Merge Part 2 retrieval and answer-quality improvements`.
-- Latest `main` commit after documentation PR #5: `5c8db8d519b67cfef95578a4cb0381f9cd0020ca` — `Update PaPEER handoff and development roadmap`.
-- GitHub Actions on the latest `main` commit: [49149935726](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49149935726) — successful; 30 tests passed.
-- Part 2 was merged through [PR #4](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/4) from `feature/retrieval-answer-quality`.
-- Merged Part 2 head: `84857a10bf89db1205abc6518ce64b47cddbdb94`.
-- Final feature-head GitHub Actions run: [49119799279](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49119799279) — successful; 30 tests passed.
-- The original agreed rollback baseline remains in Git history: `ed8e8fe1633acc6b9aee6e5b15ba417eb1f0b62c`.
-- Next working branch: `feature/citation-graph-state-traceability`. After PR #5, it was fast-forwarded from `f7b78e52ff5d5e5cfb10f1ca1141389e11f2dfbe` to `5c8db8d519b67cfef95578a4cb0381f9cd0020ca`. GitHub comparison confirms it is identical to `main` (zero commits ahead/behind, zero file differences). It contains no Part 1 citation/traceability implementation yet.
+- `main` commit: `710e557ccdd208b71f7a27adc131c1f4b8113f9e`.
+- Part 2 was merged through [PR #4](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/4); the merge commit is `f7b78e52ff5d5e5cfb10f1ca1141389e11f2dfbe`, and later documentation PRs #5 and #6 brought main to `710e557`.
+- Part 2 feature head: `84857a10bf89db1205abc6518ce64b47cddbdb94`; its final feature-head CI run [49119799279](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49119799279) passed 30 tests.
+- Original agreed rollback baseline remains in Git history: `ed8e8fe1633acc6b9aee6e5b15ba417eb1f0b62c`.
+- Task 1 working branch: `feature/citation-graph-state-traceability`, created from `main` at `710e557ccdd208b71f7a27adc131c1f4b8113f9e`.
 
-**Local synchronization status:**
-- Local project folder previously used: `C:\PaPEER\rag-papeer-project-main`.
-- The owner previously checked out and ran the Part 2 feature branch locally, and a Meridian bonus question returned the expected result after the Qdrant filter correction.
-- No PowerShell output has yet verified the local HEAD after PR #4 and PR #5 were merged. Therefore, local synchronization remains unverified.
-- The GitHub next-work branch is ready at the latest `main` commit. The owner must still fetch and switch/fast-forward the local checkout, then share `git rev-parse HEAD` and `git status --short --branch` for final confirmation.
+**Local synchronization checkpoint:**
+- Local project folder: `C:\PaPEER\rag-papeer-project-main`.
+- On 14 December 2026, the owner shared PowerShell output confirming the local branch was `feature/citation-graph-state-traceability`, local HEAD equalled `origin/main` and `origin/feature/citation-graph-state-traceability` at `710e557ccdd208b71f7a27adc131c1f4b8113f9e`, and `git status --short --branch` showed no local changes.
+- Task 1 source edits are being committed to the remote feature branch after this checkpoint. Once pushed, the local branch will be behind the remote feature branch until the owner runs a fast-forward-only pull. Do not claim the local checkout includes Task 1 until its new HEAD is verified.
+- Previous recovery copies: branch `backup/local-main-before-sync-20261213` and folder `C:\PaPEER\papeer-local-state-backup-20261213`. Keep them until no longer needed.
 
-**Previous local recovery copies:** the owner previously created branch `backup/local-main-before-sync-20261213` and folder `C:\PaPEER\papeer-local-state-backup-20261213`. Keep these until the current local/remote synchronization is verified and no recovery is needed.
-
-Git operations update tracked repository files only. The local `.env`, session/checkpoint/job databases, embedding cache, extracted assets and visual cache are ignored runtime files and must remain in place. Qdrant Cloud collections are remote and are not modified by a Git fetch, branch switch or fast-forward pull. Continue using the same configured Qdrant URL/API key and the existing session IDs.
+Git fetch/switch/fast-forward changes tracked repository files only. The local `.env`, `sessions.json`, SQLite databases, embedding cache, extracted assets and visual cache are ignored runtime data and must remain in place. Qdrant Cloud collections are remote and are not modified by Git operations. Continue using the same Qdrant URL/API key and session IDs.
 
 ### Git workflow for continued development
 
-Before editing, verify `git status --short --branch`, `git rev-parse HEAD` and `git rev-parse origin/main`. The owner's preference is to improve incrementally: discuss one focused improvement, inspect its exact implementation, make only that change, run relevant automated checks and local functional tests, update documentation, then merge the accepted work through a PR. Do not merge the preserved backup branch into main without first inspecting its commits and file changes.
-
-If local runtime data or user files are untracked, leave them in place. Never use `git clean`, `git reset --hard` or destructive cleanup commands as a synchronization shortcut.
+The owner prefers incremental work: inspect one focused feature, implement it on a dedicated branch, run automated checks and local functional tests, update documentation, then merge via PR only after the results are accepted. Verify `git status --short --branch`, `git rev-parse HEAD` and `git rev-parse origin/main` before switching branches. Never use `git clean`, `git reset --hard` or destructive cleanup commands as a synchronization shortcut. Do not merge backup branches without inspecting their commits and file changes.
 
 ## 3. Repository map
 
@@ -605,3 +598,56 @@ Do not overwrite or delete:
 - Existing session IDs or LangGraph `thread_id` values
 
 A Git fetch/switch/fast-forward of tracked files does not delete ignored local runtime state or remote Qdrant collections. Use the same Qdrant cluster and preserve current session IDs.
+
+---
+
+## 14. Task 1 — Citation and Graph State Traceability (feature branch, validation pending)
+
+**Working branch:** `feature/citation-graph-state-traceability`  
+**Base / rollback checkpoint for this task:** `710e557ccdd208b71f7a27adc131c1f4b8113f9e`  
+**Status:** Source and mocked tests have been prepared on this feature branch. GitHub Actions and local Streamlit validation are pending. Do not merge into `main` until both are reviewed.
+
+### 14.1 Implemented in the current branch working tree
+
+- The final-answer context and citation manifest are built from the same deduplicated, bounded set of up to 12 retrieved records. The order used for `[S1]`, `[S2]`, etc. is therefore the same order in the evidence context and the source map.
+- Document source mappings include actual document title, source filename or URL, section/page metadata when available, element type and table/figure locator metadata when available.
+- Tavily retrieval records retain title, URL, search query and publication date/score when supplied.
+- Claim-verification searches retain up to 10 URL-deduplicated Tavily result records with title, URL, snippet, published date, score and the search type(s) that returned each result. If a structured superseding-paper URL exactly matches a search result, the answer labels it with the corresponding `[W#]`.
+- PaPEER appends a deterministic source map to the answer after generation. It does not ask Gemini to invent source titles, page numbers, section names or URLs.
+- If the answer model emits an unknown citation label, the source map flags it as unmapped. If it emits no inline citation, the answer states that the list represents evidence supplied to the model rather than claiming all listed records support every sentence.
+- The new `citation_manifest` state field exposes the current turn's exact source mapping.
+- The new `turn_audit` state channel uses a reducer to retain at most the most recent 25 completed turn audit records per session. Each audit includes timestamp/turn ID, route, original question, tool calls and safe arguments, bounded tool-result previews, retrieval/verification queries, retrieval attempts, rewrites, relevance decision/reason, source manifest, answer citation IDs and unmapped/missing citation flags.
+- The existing Streamlit Latest Graph State serializer exposes `citation_manifest`, `verification_results`, `verification_queries` and the recent `turn_audit` list.
+
+### 14.2 Persistence and compatibility constraints
+
+This change adds fields inside the ordinary LangGraph checkpoint state; it does not alter the SQLite schema or tables. The existing `SqliteSaver`, checkpoint database path, thread IDs and session IDs remain unchanged. Existing checkpoints remain readable; old turns are not retroactively assigned citation manifests. Audit records begin with turns executed after this version is deployed.
+
+No Qdrant collection, payload, index, point, vector dimension, embedding model, deterministic indexing ID, ingestion pipeline, uploaded document, local asset or cache is changed. `/btw` remains outside the LangGraph chat flow and is not covered by this audit.
+
+### 14.3 Code and test files
+
+- `backend/rag_graph.py`: deterministic source manifests for document/web/claim sources, appended source maps, tool traces and the bounded turn-audit reducer.
+- `app.py`: includes and displays the new graph-state fields.
+- `tests/test_rag_graph.py`: coverage for document/web manifests, unknown/missing inline citations, bounded audit retention, active-turn tool traces, claim URL-to-source mapping and final answer source maps.
+- `CITATION_GRAPH_STATE_TRACEABILITY.md`: detailed design, metadata mapping, boundaries and validation plan.
+
+### 14.4 Honest limitations
+
+- A mapping proves that a citation ID resolves to a returned record; it does not independently prove that the record entails the sentence. Semantic citation/entailment validation is not included.
+- Page/section data is shown only when present in stored metadata. Markdown/HTML/TXT records may have no page number; PaPEER reports unavailable metadata instead of inventing a location.
+- Source IDs are local to one answer/turn. The same `[S1]` in a later answer has a different per-turn mapping.
+- The manifest is bounded to the same 12 document records supplied to answer generation and up to 10 claim-verification search results.
+- Direct answers have no retrieved sources and therefore no citation appendix, but still receive a route/answer audit entry.
+- The claim-verification algorithm itself is not redesigned in Task 1; only source retention and traceability are added.
+
+### 14.5 Validation to complete before merge
+
+1. Run the automated ingestion, indexing and RAG graph tests in GitHub Actions.
+2. Fast-forward the local feature branch without resetting/cleaning runtime files.
+3. Run Streamlit with the existing `.env`, sessions and Qdrant cluster; do not re-upload existing indexed documents.
+4. Test 4–5 genuine questions across a document, table/policy answer, DKGE paper and a Tavily result where appropriate.
+5. Compare answer citations against the appended source map and compare both with the `citation_manifest` and newest `turn_audit` entry.
+6. Check that existing chat restoration, session isolation, Qdrant access and response latency are not degraded.
+7. Update this handoff with the actual CI result and local test findings. Only then prepare a PR to merge Task 1.
+

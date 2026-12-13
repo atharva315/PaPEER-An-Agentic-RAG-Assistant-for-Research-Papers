@@ -1,5 +1,8 @@
+import re
 import sqlite3
+import uuid
 import warnings
+from datetime import datetime, timezone
 from typing import Annotated
 
 warnings.filterwarnings("ignore", message="The default value of `allowed_objects`")
@@ -49,6 +52,19 @@ agent_llm = build_gemini_model("medium")
 
 # ── State ─────────────────────────────────────────────────────────────────────
 
+MAX_TURN_AUDIT_ENTRIES = 25
+
+
+def _append_turn_audits(existing: list[dict] | None, incoming: list[dict] | dict | None) -> list[dict]:
+    """Append audit records while bounding checkpoint growth to recent turns."""
+    records = list(existing or [])
+    if isinstance(incoming, dict):
+        records.append(incoming)
+    elif incoming:
+        records.extend(incoming)
+    return records[-MAX_TURN_AUDIT_ENTRIES:]
+
+
 class RAGState(MessagesState):
     session_id: str
     available_documents: list[str]
@@ -60,10 +76,15 @@ class RAGState(MessagesState):
     claim_verdict: str | None
     claim_source: str | None
     superseding_papers: list[dict] | None
+    verification_results: list[dict]
+    verification_queries: list[str]
+    citation_manifest: list[dict]
+    turn_audit: Annotated[list[dict], _append_turn_audits]
     answer: str | None
     is_relevant: bool | None
     relevance_reason: str | None
     rewrite_count: int
+
 
 
 # ── Router ────────────────────────────────────────────────────────────────────
@@ -225,18 +246,32 @@ def web_search(
     if not results.get("results"):
         return [ToolMessage(content="No web results found.", tool_call_id=tool_call_id)]
 
-    web_docs = [
-        Document(
-            page_content=r["content"],
-            metadata={
-                "url": r["url"],
-                "source": r["url"],
-                "title": r.get("title", "Web Result"),
-                "element_type": "Web",
-            },
+    web_docs = []
+    for result in results["results"]:
+        url = result.get("url")
+        if not url:
+            continue
+        metadata = {
+            "url": url,
+            "source": url,
+            "title": result.get("title") or "Web Result",
+            "element_type": "Web",
+            "search_query": optimized_query,
+        }
+        if result.get("published_date"):
+            metadata["published_date"] = str(result["published_date"])
+        if isinstance(result.get("score"), (int, float)):
+            metadata["search_score"] = float(result["score"])
+        web_docs.append(
+            Document(
+                page_content=str(result.get("content") or result.get("snippet") or ""),
+                metadata=metadata,
+            )
         )
-        for r in results["results"]
-    ]
+
+    if not web_docs:
+        return [ToolMessage(content="Tavily returned no results with usable URLs.", tool_call_id=tool_call_id)]
+
     summary = (
         f"Found {len(web_docs)} web result(s) for: {optimized_query}. "
         "Inspect the evidence preview before deciding whether another search is needed.\n\n"
@@ -456,78 +491,350 @@ def verify_claim_node(state: RAGState) -> dict:
     claim = state.get("original_query") or content_to_text(state["messages"][-1].content)
     tavily_client = TavilyClient(api_key=TAVILY_API_KEY)
 
-    # General web search for recent work superseding the claim
+    general_query = f"recent research superseding: {claim[:200]}"
+    arxiv_query = f"site:arxiv.org {claim[:200]}"
+
     general_results = tavily_client.search(
-        f"recent research superseding: {claim[:200]}",
+        general_query,
         max_results=5,
     ).get("results", [])
-
-    # arXiv-targeted search via web to get paper titles and links
     arxiv_results = tavily_client.search(
-        f"site:arxiv.org {claim[:200]}",
+        arxiv_query,
         max_results=5,
     ).get("results", [])
 
-    # Build context block
-    lines = ["=== General Web Search Results ==="]
-    for r in general_results:
+    verification_results = _normalise_verification_results(general_results, arxiv_results)
+    verification_manifest = _build_external_citation_manifest(verification_results)
+
+    lines = []
+    for entry in verification_manifest:
         lines.append(
-            f"Title: {r.get('title', '')}\n"
-            f"URL: {r['url']}\n"
-            f"Snippet: {r.get('content', '')[:300]}\n"
+            f"[{entry['citation_id']}] Search types: {', '.join(entry.get('search_types') or [])}\n"
+            f"Title: {entry['title']}\n"
+            f"URL: {entry['url']}\n"
+            f"Published date: {entry.get('published_date') or 'Not provided by search result'}\n"
+            f"Snippet: {entry.get('snippet') or 'No snippet provided'}\n"
         )
 
-    lines.append("=== arXiv Paper Search Results ===")
-    for r in arxiv_results:
-        lines.append(
-            f"Title: {r.get('title', '')}\n"
-            f"URL: {r['url']}\n"
-            f"Snippet: {r.get('content', '')[:300]}\n"
-        )
-
-    context = "\n".join(lines)
-
+    context = "\n".join(lines) if lines else "No usable web results with URLs were returned."
     prompt = (
         f"{CLAIM_ANALYSIS_PROMPT}\n\n"
         f"Claim to verify:\n{claim}\n\n"
-        f"Search Results:\n{context}"
+        f"Search Results (source IDs map to the exact result records):\n{context}"
     )
     result: ClaimVerificationResult = verification_llm.invoke([
         {"role": "user", "content": prompt}
     ])
 
-    papers_dicts = [p.model_dump() for p in result.superseding_papers[:3]]
+    papers_dicts = [paper.model_dump() for paper in result.superseding_papers[:3]]
+    verification_queries = [general_query, arxiv_query]
     return {
         "claim_verdict": result.verdict_summary,
         "claim_source": papers_dicts[0]["url"] if papers_dicts else None,
         "superseding_papers": papers_dicts,
+        "verification_results": verification_results,
+        "verification_queries": verification_queries,
     }
+
+def _normalise_verification_results(
+    general_results: list[dict],
+    arxiv_results: list[dict],
+) -> list[dict]:
+    """Keep a bounded, de-duplicated, auditable record of Tavily evidence."""
+    combined: list[dict] = []
+    by_url: dict[str, dict] = {}
+
+    for search_type, results in (
+        ("general_web", general_results),
+        ("arxiv_targeted", arxiv_results),
+    ):
+        for result in results:
+            url = str(result.get("url") or "").strip()
+            if not url:
+                continue
+
+            existing = by_url.get(url)
+            if existing:
+                if search_type not in existing["search_types"]:
+                    existing["search_types"].append(search_type)
+                continue
+
+            content = str(result.get("content") or result.get("snippet") or "")
+            item = {
+                "title": str(result.get("title") or "Untitled web result")[:300],
+                "url": url[:1000],
+                "snippet": content[:900],
+                "published_date": (
+                    str(result.get("published_date"))[:100]
+                    if result.get("published_date") is not None
+                    else None
+                ),
+                "score": (
+                    float(result["score"])
+                    if isinstance(result.get("score"), (int, float))
+                    else None
+                ),
+                "search_types": [search_type],
+            }
+            by_url[url] = item
+            combined.append(item)
+
+    return combined[:10]
+
+
+def _build_external_citation_manifest(results: list[dict], prefix: str = "W") -> list[dict]:
+    manifest: list[dict] = []
+    for index, result in enumerate((results or [])[:10], start=1):
+        citation_id = f"{prefix}{index}"
+        manifest.append({
+            "citation_id": citation_id,
+            "label": f"[{citation_id}]",
+            "source_kind": "web",
+            "title": str(result.get("title") or "Untitled web result")[:300],
+            "url": str(result.get("url") or "")[:1000],
+            "published_date": result.get("published_date"),
+            "search_types": list(result.get("search_types") or []),
+            "snippet": str(result.get("snippet") or "")[:320],
+        })
+    return manifest
+
+
+def _clean_source_value(value, limit: int = 240) -> str | None:
+    if value is None:
+        return None
+    cleaned = " ".join(str(value).split())
+    return cleaned[:limit] or None
+
+
+def _build_document_citation_manifest(
+    docs: list[Document],
+    *,
+    prefix: str = "S",
+    max_sources: int = 12,
+) -> list[dict]:
+    manifest: list[dict] = []
+    for index, doc in enumerate((docs or [])[:max_sources], start=1):
+        metadata = doc.metadata or {}
+        source = _clean_source_value(metadata.get("source"), 500)
+        explicit_url = _clean_source_value(metadata.get("url"), 1000)
+        source_url = explicit_url or (
+            source if source and source.startswith(("https://", "http://")) else None
+        )
+        heading_parts = [
+            _clean_source_value(metadata.get(key), 180)
+            for key in ("section_h1", "section_h2", "section_h3", "section_h4")
+            if metadata.get(key)
+        ]
+        section = _clean_source_value(metadata.get("section_title"), 240)
+        if not section and heading_parts:
+            section = " / ".join(heading_parts)
+        page = metadata.get("page_number", metadata.get("page"))
+        citation_id = f"{prefix}{index}"
+        element_type = _clean_source_value(metadata.get("element_type"), 80) or "Text"
+
+        entry = {
+            "citation_id": citation_id,
+            "label": f"[{citation_id}]",
+            "source_kind": "web" if source_url else "document",
+            "title": _clean_source_value(metadata.get("title"), 300) or "Untitled source",
+            "source": source,
+            "url": source_url,
+            "section": section,
+            "page": page,
+            "element_type": element_type,
+            "snippet": _clean_source_value(doc.page_content, 320),
+        }
+        for key in ("chunk_index", "table_index", "table_part", "row_start", "row_end", "figure_index"):
+            value = metadata.get(key)
+            if value is not None and isinstance(value, (str, int, float, bool)):
+                entry[key] = value
+        if metadata.get("caption"):
+            entry["caption"] = _clean_source_value(metadata.get("caption"), 220)
+        if metadata.get("published_date"):
+            entry["published_date"] = _clean_source_value(metadata.get("published_date"), 100)
+        if metadata.get("search_query"):
+            entry["search_query"] = _clean_source_value(metadata.get("search_query"), 500)
+        if isinstance(metadata.get("search_score"), (int, float)):
+            entry["search_score"] = float(metadata["search_score"])
+        manifest.append(entry)
+    return manifest
+
+
+def _format_source_map_entry(entry: dict) -> str:
+    citation_id = entry.get("citation_id", "UNKNOWN")
+    title = _clean_source_value(entry.get("title"), 300) or "Untitled source"
+    details: list[str] = []
+
+    if entry.get("section"):
+        details.append(f"section {entry['section']}")
+    if entry.get("page") is not None:
+        details.append(f"page {entry['page']}")
+    if entry.get("element_type"):
+        details.append(str(entry["element_type"]))
+
+    if entry.get("source_kind") == "web" or entry.get("url"):
+        if entry.get("published_date"):
+            details.append(f"published {entry['published_date']}")
+        url = _clean_source_value(entry.get("url"), 1000)
+        if url:
+            details.append(f"URL: {url}")
+    else:
+        source = _clean_source_value(entry.get("source"), 500)
+        if source:
+            details.append(f"file/source: {source}")
+        for key, label in (
+            ("table_index", "table"),
+            ("table_part", "table part"),
+            ("figure_index", "figure"),
+        ):
+            if entry.get(key) is not None:
+                details.append(f"{label} {entry[key]}")
+        if entry.get("caption"):
+            details.append(f"caption: {entry['caption']}")
+
+    suffix = "; ".join(details) if details else "location metadata unavailable"
+    return f"- [{citation_id}] **{title}** — {suffix}."
+
+
+def _append_source_map(
+    answer: str,
+    manifest: list[dict],
+    *,
+    heading: str = "Retrieved source map",
+) -> tuple[str, list[str], list[str]]:
+    """Append deterministic source mappings and report unmapped model citations."""
+    if not manifest:
+        return answer, [], []
+
+    allowed = {str(entry.get("citation_id")) for entry in manifest}
+    references = re.findall(r"\[([SW]\d+)\]", answer or "")
+    cited = list(dict.fromkeys(references))
+    unmapped = [reference for reference in cited if reference not in allowed]
+
+    lines = ["", "---", "", f"### {heading}"]
+    if cited:
+        lines.append("Citation IDs in the answer resolve to these retrieved records:")
+    else:
+        lines.append(
+            "No inline source IDs were emitted. The records below are the retrieved evidence "
+            "provided to answer generation; this list does not imply every record supports every claim."
+        )
+    if unmapped:
+        labels = ", ".join(f"[{item}]" for item in unmapped)
+        lines.append(f"**Unmapped citation labels:** {labels}. These labels could not be matched to retrieved evidence.")
+    lines.extend(_format_source_map_entry(entry) for entry in manifest)
+    return (answer.rstrip() + "\n" + "\n".join(lines)), cited, unmapped
+
+
+def _append_final_citations(
+    answer: str,
+    manifest: list[dict],
+    *,
+    heading: str,
+) -> tuple[str, list[str], list[str]]:
+    """Append the deterministic source map after the generated answer body."""
+    return _append_source_map(answer, manifest, heading=heading)
+
+
+def _prepare_answer_context(docs: list[Document]) -> tuple[str, list[dict]]:
+    unique_docs = _dedupe_docs(docs)
+    selected_docs = unique_docs[:12]
+    manifest = _build_document_citation_manifest(selected_docs)
+    context_parts: list[str] = []
+
+    for doc, source in zip(selected_docs, manifest):
+        section_text = f", section {source['section']}" if source.get("section") else ""
+        page_text = f", page {source['page']}" if source.get("page") is not None else ""
+        context_parts.append(
+            f"[{source['citation_id']}] Title: {source['title']}\n"
+            f"Source: {source.get('source') or source.get('url') or 'unknown source'}"
+            f"{section_text}{page_text}\n"
+            f"Content type: {source['element_type']}\n"
+            f"Evidence:\n{doc.page_content[:1800].strip()}"
+        )
+
+    if len(unique_docs) > len(selected_docs):
+        context_parts.append(
+            f"[Context note] {len(unique_docs) - len(selected_docs)} additional retrieved chunks were omitted "
+            "to keep the answer context bounded."
+        )
+    return "\n\n---\n\n".join(context_parts), manifest
 
 
 def _format_answer_context(docs: list[Document]) -> str:
-    """Format bounded evidence with stable source IDs for answer citations."""
-    unique_docs = _dedupe_docs(docs)
-    context_parts: list[str] = []
-    for index, doc in enumerate(unique_docs[:12], start=1):
-        metadata = doc.metadata or {}
-        title = metadata.get("title") or "Untitled source"
-        source = metadata.get("source") or metadata.get("url") or "unknown source"
-        page = metadata.get("page_number", metadata.get("page"))
-        element_type = metadata.get("element_type", "Text")
-        page_text = f", page {page}" if page is not None else ""
-        context_parts.append(
-            f"[S{index}] Title: {title}\n"
-            f"Source: {source}{page_text}\n"
-            f"Content type: {element_type}\n"
-            f"Evidence:\n{doc.page_content[:1800].strip()}"
-        )
-    if len(unique_docs) > 12:
-        context_parts.append(
-            f"[Context note] {len(unique_docs) - 12} additional retrieved chunks were omitted "
-            "to keep the answer context bounded."
-        )
-    return "\n\n---\n\n".join(context_parts)
+    """Backward-compatible context formatter; source IDs match the citation manifest."""
+    return _prepare_answer_context(docs)[0]
 
+
+def _collect_current_turn_tool_trace(messages: list) -> dict:
+    calls: list[dict] = []
+    results: list[dict] = []
+    names_by_id: dict[str, str] = {}
+
+    for message in _current_turn_messages(messages or []):
+        for call in (getattr(message, "tool_calls", None) or []):
+            call_id = str(call.get("id") or "")
+            tool_name = str(call.get("name") or "unknown_tool")
+            raw_args = call.get("args") or {}
+            safe_args = {}
+            for key in ("query", "optimized_query", "k", "max_results", "source_title"):
+                if key in raw_args:
+                    value = raw_args[key]
+                    safe_args[key] = str(value)[:500] if isinstance(value, str) else value
+            if call_id:
+                names_by_id[call_id] = tool_name
+            calls.append({
+                "tool_call_id": call_id or None,
+                "tool": tool_name,
+                "arguments": safe_args,
+            })
+
+        if isinstance(message, ToolMessage):
+            call_id = str(getattr(message, "tool_call_id", "") or "")
+            results.append({
+                "tool_call_id": call_id or None,
+                "tool": names_by_id.get(call_id, "unknown_tool"),
+                "result_preview": content_to_text(message.content)[:700],
+            })
+
+    return {"tool_calls": calls[-10:], "tool_results": results[-10:]}
+
+
+def _build_turn_audit_record(
+    state: RAGState,
+    answer: str,
+    manifest: list[dict],
+    *,
+    citation_body: str | None = None,
+) -> dict:
+    # Do not mistake source IDs printed in PaPEER's appended source map for
+    # inline citations emitted by the answer model.
+    citation_text = answer if citation_body is None else citation_body
+    references = list(dict.fromkeys(re.findall(r"\[([SW]\d+)\]", citation_text or "")))
+    valid_ids = {str(entry.get("citation_id")) for entry in manifest}
+    tool_trace = _collect_current_turn_tool_trace(state.get("messages", []))
+    return {
+        "turn_id": uuid.uuid4().hex[:12],
+        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "route": state.get("route"),
+        "original_query": _clean_source_value(state.get("original_query") or state.get("query"), 1000),
+        "retrieval_queries": [
+            call["arguments"].get("query") or call["arguments"].get("optimized_query")
+            for call in tool_trace["tool_calls"]
+            if call["arguments"].get("query") or call["arguments"].get("optimized_query")
+        ],
+        "tool_trace": tool_trace,
+        "verification_queries": list(state.get("verification_queries") or []),
+        "retrieval_attempts": int(state.get("retrieval_attempts") or 0),
+        "rewrite_count": int(state.get("rewrite_count") or 0),
+        "is_relevant": state.get("is_relevant"),
+        "relevance_reason": state.get("relevance_reason"),
+        "citation_manifest": manifest,
+        "citation_ids_in_answer": references,
+        "unmapped_citation_ids": [reference for reference in references if reference not in valid_ids],
+        "missing_inline_citations": bool(manifest) and not any(reference in valid_ids for reference in references),
+        "answer_preview": (answer or "")[:1600],
+    }
 
 GROUNDED_ANSWER_SYSTEM = (
     "You are PaPEER, an evidence-grounded research and document assistant. Answer the user's "
@@ -538,8 +845,8 @@ GROUNDED_ANSWER_SYSTEM = (
     "When a required input is absent, explicitly say what is missing instead of guessing.\n"
     "2. Answer every supported part of a multi-part question. Clearly mark any part that the "
     "retrieved evidence does not answer.\n"
-    "3. Cite each document/web-supported factual claim with the supplied source ID, for example "
-    "[S1]. Do not create source IDs or cite a source that does not support the claim.\n"
+    "3. Cite each document/web-supported factual claim with the exact source ID shown beside its "
+    "evidence, for example [S1]. Only use source IDs present in the supplied evidence.\n"
     "4. Preserve exact numbers, units, ranges, table labels, names and technical terminology. "
     "For calculations, show the formula and the supplied inputs.\n"
     "5. When document provisions conflict, prefer an explicit amendment/circular from its "
@@ -548,15 +855,22 @@ GROUNDED_ANSWER_SYSTEM = (
     "6. Do not replace paper-specific methods, equations or architectures with generic textbook "
     "versions. Explain only what the retrieved source supports.\n"
     "7. If the evidence is insufficient, say so plainly. Do not fill gaps using unsupported "
-    "general model knowledge. Be concise but complete."
+    "general model knowledge. Be concise but complete.\n"
+    "8. Do not invent document section numbers, page numbers, URLs, publication dates or source "
+    "metadata. Source locations will be appended from the retrieved records."
 )
-
 
 def generate_answer_node(state: RAGState) -> dict:
     route = state.get("route")
     query = state.get("original_query") or state["query"]
+    manifest: list[dict] = []
+
+    citation_body = ""
 
     if route == "retrieve":
+        docs = _dedupe_docs(state.get("retrieved_docs") or [])
+        context, manifest = _prepare_answer_context(docs)
+
         if state.get("is_relevant") is False and state.get("rewrite_count", 0) >= 1:
             reason = state.get("relevance_reason") or "The retrieved evidence did not support the question."
             answer = (
@@ -564,50 +878,75 @@ def generate_answer_node(state: RAGState) -> dict:
                 "to answer this question reliably.\n\n"
                 f"**Retrieval note:** {reason}"
             )
+        elif not docs:
+            answer = (
+                "I couldn't retrieve supporting evidence from the active chat's documents or web search. "
+                "Please check that the relevant document is loaded or rephrase the question."
+            )
         else:
-            docs = _dedupe_docs(state.get("retrieved_docs") or [])
-            if not docs:
-                answer = (
-                    "I couldn't retrieve supporting evidence from the active chat's documents or web search. "
-                    "Please check that the relevant document is loaded or rephrase the question."
-                )
-            else:
-                context = _format_answer_context(docs)
-                prompt = (
-                    f"{GROUNDED_ANSWER_SYSTEM}\n\n"
-                    f"Original user question:\n{query}\n\n"
-                    f"Retrieved evidence:\n{context}\n\n"
-                    "Write the answer now. Cite source IDs inline."
-                )
-                answer_response = llm.invoke([{"role": "user", "content": prompt}])
-                answer = content_to_text(answer_response.content).strip()
-                if not answer:
-                    answer = "I couldn't generate an answer from the retrieved evidence."
+            prompt = (
+                f"{GROUNDED_ANSWER_SYSTEM}\n\n"
+                f"Original user question:\n{query}\n\n"
+                f"Retrieved evidence:\n{context}\n\n"
+                "Write the answer now. Cite factual claims with the exact source IDs shown in the evidence."
+            )
+            answer_response = llm.invoke([{"role": "user", "content": prompt}])
+            answer = content_to_text(answer_response.content).strip()
+            if not answer:
+                answer = "I couldn't generate an answer from the retrieved evidence."
+
+        citation_body = answer
+        answer, _, _ = _append_final_citations(
+            answer,
+            manifest,
+            heading="Retrieved source map",
+        )
+
     elif route == "verify_claim":
         verdict = state.get("claim_verdict", "")
         papers = state.get("superseding_papers") or []
         claim_text = query
+        manifest = _build_external_citation_manifest(state.get("verification_results") or [])
+        sources_by_url = {
+            entry.get("url"): entry
+            for entry in manifest
+            if entry.get("url")
+        }
+
         if papers:
-            papers_block = "\n\n".join(
-                f"{i + 1}. **{p['title']}**\n   {p['summary']}\n   Link: {p['url']}"
-                for i, p in enumerate(papers)
-            )
+            papers_lines = []
+            for paper in papers:
+                source = sources_by_url.get(paper.get("url"))
+                citation = f" [{source['label']}]" if source else " (search result mapping unavailable)"
+                papers_lines.append(
+                    f"- **{paper.get('title') or 'Untitled paper'}**{citation}\n"
+                    f"  {paper.get('summary') or ''}\n"
+                    f"  URL: {paper.get('url') or 'Not provided'}"
+                )
+            papers_text = "\n\n".join(papers_lines)
             answer = (
                 f"**Claim Verification Result**\n\n"
                 f"> {claim_text}\n\n"
                 f"**Verdict:** {verdict}\n\n"
-                f"**Superseding Papers:**\n\n{papers_block}\n\n"
-                f"---\n"
-                f"*You can load any of these papers into your knowledge base "
-                f"to continue your research with the latest findings.*"
+                f"**Superseding Papers:**\n\n"
+                f"{papers_text}\n\n"
+                f"*Source links are mapped to the search results below.*"
             )
         else:
             answer = (
                 f"**Claim Verification Result**\n\n"
                 f"> {claim_text}\n\n"
                 f"**Verdict:** {verdict}\n\n"
-                f"*No papers directly superseding this claim were found in recent literature.*"
+                f"*No papers directly superseding this claim were identified in the returned search results.*"
             )
+
+        citation_body = answer
+        answer, _, _ = _append_final_citations(
+            answer,
+            manifest,
+            heading="Web search source map",
+        )
+
     else:  # direct_answer
         prompt = (
             "Answer the following stable general-knowledge question clearly and accurately. "
@@ -616,9 +955,18 @@ def generate_answer_node(state: RAGState) -> dict:
         )
         answer_response = llm.invoke([{"role": "user", "content": prompt}])
         answer = content_to_text(answer_response.content).strip()
+        citation_body = answer
 
+    audit_record = _build_turn_audit_record(
+        state,
+        answer,
+        manifest,
+        citation_body=citation_body,
+    )
     return {
         "answer": answer,
+        "citation_manifest": manifest,
+        "turn_audit": [audit_record],
         "messages": [AIMessage(content=answer, name="assistant_final")],
     }
 

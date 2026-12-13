@@ -187,7 +187,14 @@ def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch)
         "retrieved_docs": [_doc("L3 performance bonus target: 10% of CTC.", page=6)],
     })
 
-    assert result["answer"] == "The policy target is 10% [S1]."
+    assert result["answer"].startswith("The policy target is 10% [S1].")
+    assert "### Retrieved source map" in result["answer"]
+    assert "[S1] **Policy Manual**" in result["answer"]
+    assert "page 6" in result["answer"]
+    assert result["citation_manifest"][0]["citation_id"] == "S1"
+    assert result["turn_audit"][0]["route"] == "retrieve"
+    assert result["turn_audit"][0]["citation_ids_in_answer"] == ["S1"]
+    assert result["turn_audit"][0]["missing_inline_citations"] is False
     assert "What is the L3 bonus target?" in captured["prompt"]
     assert "rewritten retrieval phrase" not in captured["prompt"]
     assert "[S1] Title: Policy Manual" in captured["prompt"]
@@ -287,6 +294,8 @@ def test_claim_verification_searches_original_claim(monkeypatch):
                     "title": "Search result",
                     "url": "https://example.com/paper",
                     "content": "A short research summary.",
+                    "published_date": "2026-11-20",
+                    "score": 0.91,
                 }]
             }
 
@@ -315,4 +324,199 @@ def test_claim_verification_searches_original_claim(monkeypatch):
     )
     assert all(max_results == 5 for _, max_results in captured["queries"])
     assert result["claim_verdict"].startswith("No superseding work")
+    assert len(result["verification_results"]) == 1
+    assert result["verification_results"][0]["url"] == "https://example.com/paper"
+    assert result["verification_results"][0]["search_types"] == ["general_web", "arxiv_targeted"]
+    assert result["verification_results"][0]["published_date"] == "2026-11-20"
+    assert result["verification_queries"][0].startswith("recent research superseding")
+
+
+def test_document_citation_manifest_maps_title_section_page_and_table_location():
+    document = Document(
+        page_content="L3 bonus target: 10% of CTC.",
+        metadata={
+            "title": "Meridian_Arcworks_Policy_Manual",
+            "source": "Meridian_Arcworks_Policy_Manual.pdf",
+            "page_number": 6,
+            "section_title": "3.2 Performance Bonus",
+            "element_type": "Table",
+            "table_index": 1,
+            "table_part": 0,
+            "row_start": 1,
+            "row_end": 4,
+        },
+    )
+
+    manifest = rag_graph._build_document_citation_manifest([document])
+
+    assert manifest == [{
+        "citation_id": "S1",
+        "label": "[S1]",
+        "source_kind": "document",
+        "title": "Meridian_Arcworks_Policy_Manual",
+        "source": "Meridian_Arcworks_Policy_Manual.pdf",
+        "url": None,
+        "section": "3.2 Performance Bonus",
+        "page": 6,
+        "element_type": "Table",
+        "snippet": "L3 bonus target: 10% of CTC.",
+        "table_index": 1,
+        "table_part": 0,
+        "row_start": 1,
+        "row_end": 4,
+    }]
+
+
+def test_web_citation_manifest_includes_actual_title_url_and_publication_date():
+    manifest = rag_graph._build_external_citation_manifest([{
+        "title": "Official API Documentation",
+        "url": "https://example.com/docs",
+        "published_date": "2026-12-01",
+        "search_types": ["general_web"],
+        "snippet": "Current API reference.",
+    }])
+
+    assert manifest[0]["citation_id"] == "W1"
+    assert manifest[0]["title"] == "Official API Documentation"
+    assert manifest[0]["url"] == "https://example.com/docs"
+    assert manifest[0]["published_date"] == "2026-12-01"
+
+
+def test_source_map_reports_unknown_ids_and_maps_valid_ids():
+    manifest = [{
+        "citation_id": "S1",
+        "label": "[S1]",
+        "source_kind": "document",
+        "title": "Policy Manual",
+        "source": "policy.pdf",
+        "section": "Section 3.2",
+        "page": 6,
+        "element_type": "Table",
+    }]
+
+    answer, cited, unmapped = rag_graph._append_source_map(
+        "The target is 10% [S1]. An unsupported label [S9] was also emitted.",
+        manifest,
+    )
+
+    assert cited == ["S1", "S9"]
+    assert unmapped == ["S9"]
+    assert "[S1] **Policy Manual**" in answer
+    assert "section Section 3.2" in answer
+    assert "page 6" in answer
+    assert "Unmapped citation labels" in answer
+    assert "[S9]" in answer
+
+
+def test_source_map_is_still_present_when_model_omits_inline_citation():
+    manifest = [{
+        "citation_id": "S1",
+        "label": "[S1]",
+        "source_kind": "document",
+        "title": "Policy Manual",
+        "source": "policy.pdf",
+        "page": 6,
+    }]
+
+    answer, cited, unmapped = rag_graph._append_source_map(
+        "The policy target is 10%.",
+        manifest,
+    )
+
+    assert cited == []
+    assert unmapped == []
+    assert "No inline source IDs were emitted" in answer
+    assert "[S1] **Policy Manual**" in answer
+
+
+def test_turn_audit_reducer_appends_and_bounds_recent_turns():
+    old = [{"turn_id": str(index)} for index in range(25)]
+    result = rag_graph._append_turn_audits(old, [{"turn_id": "new-turn"}])
+
+    assert len(result) == 25
+    assert result[0]["turn_id"] == "1"
+    assert result[-1]["turn_id"] == "new-turn"
+
+
+def test_turn_audit_captures_current_turn_tool_calls_and_results():
+    user = HumanMessage(content="Find the office attendance rule.")
+    call = AIMessage(
+        content="",
+        tool_calls=[{
+            "name": "retrieve_from_vectorstore",
+            "args": {"query": "L5 attendance 2027", "k": 4, "source_title": "Policy Manual"},
+            "id": "call-1",
+            "type": "tool_call",
+        }],
+    )
+    tool_result = ToolMessage(
+        content="Retrieved 2 chunks. [Result 1] page=3",
+        tool_call_id="call-1",
+    )
+
+    trace = rag_graph._collect_current_turn_tool_trace([
+        HumanMessage(content="Old question."),
+        AIMessage(content="Old response"),
+        user,
+        call,
+        tool_result,
+    ])
+
+    assert len(trace["tool_calls"]) == 1
+    assert trace["tool_calls"][0]["tool"] == "retrieve_from_vectorstore"
+    assert trace["tool_calls"][0]["arguments"]["query"] == "L5 attendance 2027"
+    assert trace["tool_results"][0]["tool"] == "retrieve_from_vectorstore"
+    assert "page=3" in trace["tool_results"][0]["result_preview"]
+
+
+def test_claim_answer_maps_superseding_paper_to_matching_tavily_url():
+    result = rag_graph.generate_answer_node({
+        "route": "verify_claim",
+        "query": "Is the claim still valid?",
+        "original_query": "Is the claim still valid?",
+        "claim_verdict": "A later paper qualifies the claim.",
+        "superseding_papers": [{
+            "title": "Later Research",
+            "url": "https://example.com/later-paper",
+            "summary": "The later paper reports a limitation.",
+        }],
+        "verification_results": [{
+            "title": "Later Research",
+            "url": "https://example.com/later-paper",
+            "snippet": "The later paper reports a limitation.",
+            "published_date": "2026-11-20",
+            "search_types": ["general_web"],
+        }],
+        "verification_queries": ["recent research superseding: claim"],
+        "messages": [HumanMessage(content="Is the claim still valid?")],
+    })
+
+    assert "**Later Research** [W1]" in result["answer"]
+    assert "https://example.com/later-paper" in result["answer"]
+    assert "[W1] **Later Research**" in result["answer"]
+    assert result["citation_manifest"][0]["citation_id"] == "W1"
+    assert result["turn_audit"][0]["route"] == "verify_claim"
+    assert result["turn_audit"][0]["verification_queries"] == ["recent research superseding: claim"]
+
+
+def test_audit_flags_missing_inline_citation_even_when_source_map_is_appended(monkeypatch):
+    class FakeLLM:
+        def invoke(self, messages):
+            return SimpleNamespace(content="The policy target is 10%.")
+
+    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    result = rag_graph.generate_answer_node({
+        "route": "retrieve",
+        "query": "What is the L3 bonus target?",
+        "original_query": "What is the L3 bonus target?",
+        "is_relevant": True,
+        "rewrite_count": 0,
+        "retrieved_docs": [_doc("L3 performance bonus target: 10% of CTC.", page=6)],
+        "messages": [HumanMessage(content="What is the L3 bonus target?")],
+    })
+
+    assert "### Retrieved source map" in result["answer"]
+    assert "[S1] **Policy Manual**" in result["answer"]
+    assert result["turn_audit"][0]["citation_ids_in_answer"] == []
+    assert result["turn_audit"][0]["missing_inline_citations"] is True
 
