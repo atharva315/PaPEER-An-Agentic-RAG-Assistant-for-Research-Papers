@@ -1,8 +1,10 @@
 # PaPEER — Retrieval and Answer Quality
 
-**Feature branch:** `feature/retrieval-answer-quality`  
-**Base commit:** `ed8e8fe1633acc6b9aee6e5b15ba417eb1f0b62c`  
-**Scope:** Part 2 of the PaPEER improvement roadmap. This document describes the branch implementation, not a live-service accuracy guarantee.
+**Status:** Merged into `main` through [PR #4](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/4).  
+**Merge commit:** `f7b78e52ff5d5e5cfb10f1ca1141389e11f2dfbe`  
+**Feature head:** `84857a10bf89db1205abc6518ce64b47cddbdb94`  
+**Original baseline:** `ed8e8fe1633acc6b9aee6e5b15ba417eb1f0b62c`  
+**Scope:** Part 2 of the PaPEER improvement roadmap. This document describes the merged implementation and its observed limitations, not a live-service accuracy guarantee.
 
 ## 1. Problem being addressed
 
@@ -151,4 +153,21 @@ The branch should be pulled as a normal Git fast-forward where possible, with th
 
 Automated tests and a successful GitHub Actions run establish mocked/code-path correctness only. They do not prove live model routing quality, Tavily result quality, source-title candidate coverage against the owner's existing multi-document collection, citation faithfulness or latency under real usage.
 
-The owner must perform local Streamlit validation using existing documents and sessions before the feature branch is merged. A future reranker or hybrid lexical retrieval should be considered only after graph-state evidence confirms a remaining candidate-ranking problem.
+The owner performed local Streamlit validation using existing documents and sessions. A Meridian performance-bonus question returned the expected ₹1,72,800 calculation after replacing the unsupported Qdrant server-side title filter with bounded client-side filtering. A subsequent 15-question mixed test showed generally useful direct answers and ordinary Qdrant document Q&A, but exposed the weaknesses recorded below.
+
+## 12. Post-merge functional findings and next work
+
+- **Direct answers:** The five intended direct-answer questions were routed to direct generation and were generally useful. At least one factual terminology issue remained in the SQL isolation explanation.
+- **Qdrant:** Meridian and DKGE questions generally returned relevant passages. The graph trace showed near-duplicate formatted/flattened table chunks and repeat retrieval of the same source/page.
+- **Tavily:** The Gemini embedding-model answer mixed official documentation with outdated/experimental entries. The LangGraph SQLite answer relied on third-party material despite an official reference being preferable.
+- **Claim verification:** The bar-exam question found results but used weak secondary sources. DKGE, Transformer and RAG-hallucination questions received generic conclusions without supporting paper lists. Empty results must not be presented as proof that a claim remains valid.
+- **Citations/graph state:** The `[S#]` scheme is a prompt convention, not yet an independently validated citation map. The next planned change is a per-turn source manifest and clearer document/page/web URL mapping.
+- **Cross-domain scope:** Retrieval is domain-agnostic in principle, but parser support remains PDF/TXT/Markdown/HTML/ArXiv PDF; scanned PDF, OCR, DOCX, PPTX, XLSX, CSV and stand-alone image ingestion are not supported. Gemini Vision is disabled by default and raw image pixels are not Qdrant vectors.
+
+### Agreed next sequence
+
+1. Citation and graph-state traceability, validated with 4–5 genuine questions.
+2. Qdrant/Tavily retrieval quality and efficiency, evaluating hybrid retrieval or reranking only when supported by trace evidence and acceptable latency.
+3. Claim-verification redesign after the first two phases are accepted.
+
+No embedding model/dimension, Qdrant collection schema, stored point, session ID, SQLite format or ingestion pipeline change is part of the next planned citation milestone.
