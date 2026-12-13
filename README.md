@@ -278,7 +278,7 @@ Using `uv run` automatically executes the command in the project's managed envir
 
 ## Current validation status
 
-The original optional DeepEval utility and its input cases remain part of the repository. They are separate from the manual question set and are not part of the current development workflow.
+The original optional DeepEval utility and its input cases remain part of the repository. They are retained as optional utilities from the original project codebase.
 
 ### Verified locally by the project owner
 
