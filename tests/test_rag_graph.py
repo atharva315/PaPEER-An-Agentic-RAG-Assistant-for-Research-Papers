@@ -231,3 +231,67 @@ def test_vector_search_without_source_filter_keeps_session_wide_search(monkeypat
     vector_store.search("general question", session_id="session-123", k=4)
 
     assert captured["filter"] is None
+
+def test_direct_answer_uses_original_question(monkeypatch):
+    captured = {}
+
+    class FakeLLM:
+        def invoke(self, messages):
+            captured["prompt"] = messages[-1]["content"]
+            return SimpleNamespace(content="Softmax converts logits into probabilities.")
+
+    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    result = rag_graph.generate_answer_node({
+        "route": "direct_answer",
+        "query": "rewritten search phrase",
+        "original_query": "What is softmax?",
+    })
+
+    assert result["answer"] == "Softmax converts logits into probabilities."
+    assert "What is softmax?" in captured["prompt"]
+    assert "rewritten search phrase" not in captured["prompt"]
+
+
+def test_claim_verification_searches_original_claim(monkeypatch):
+    captured = {"queries": []}
+
+    class FakeTavily:
+        def __init__(self, api_key):
+            captured["api_key"] = api_key
+
+        def search(self, query, *, max_results):
+            captured["queries"].append((query, max_results))
+            return {
+                "results": [{
+                    "title": "Search result",
+                    "url": "https://example.com/paper",
+                    "content": "A short research summary.",
+                }]
+            }
+
+    class FakeVerification:
+        def invoke(self, messages):
+            from backend.models import ClaimVerificationResult
+            return ClaimVerificationResult(
+                is_superseded=False,
+                verdict_summary="No superseding work was identified in these results.",
+                superseding_papers=[],
+            )
+
+    monkeypatch.setattr(rag_graph, "TavilyClient", FakeTavily)
+    monkeypatch.setattr(rag_graph, "verification_llm", FakeVerification())
+
+    result = rag_graph.verify_claim_node({
+        "messages": [HumanMessage(content="internal rewritten phrase")],
+        "query": "internal rewritten phrase",
+        "original_query": "Check whether the paper's central claim is still valid.",
+    })
+
+    assert len(captured["queries"]) == 2
+    assert all(
+        "Check whether the paper's central claim is still valid." in query
+        for query, _ in captured["queries"]
+    )
+    assert all(max_results == 5 for _, max_results in captured["queries"])
+    assert result["claim_verdict"].startswith("No superseding work")
+
