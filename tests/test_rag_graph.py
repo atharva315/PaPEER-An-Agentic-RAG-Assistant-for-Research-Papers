@@ -491,10 +491,10 @@ def test_claim_answer_maps_superseding_paper_to_matching_tavily_url():
         "messages": [HumanMessage(content="Is the claim still valid?")],
     })
 
-    assert "**Later Research** [W1]" in result["answer"]
     assert "https://example.com/later-paper" in result["answer"]
     assert "[W1] **Later Research**" in result["answer"]
     assert result["citation_manifest"][0]["citation_id"] == "W1"
+    assert result["citation_manifest"][0]["url"] == "https://example.com/later-paper"
     assert result["turn_audit"][0]["route"] == "verify_claim"
     assert result["turn_audit"][0]["verification_queries"] == ["recent research superseding: claim"]
 
