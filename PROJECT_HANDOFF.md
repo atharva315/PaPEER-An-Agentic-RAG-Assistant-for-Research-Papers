@@ -52,7 +52,6 @@ https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-R
 - Default branch: `main`.
 - At the initial local-sync checkpoint, GitHub `main` was at `59dc1181fae2fc5429e4e4e469168c2d110db4bc`.
 - The later handoff/README/`.gitignore` maintenance commits changed documentation and ignore rules only; no application, backend or automated-test source files were changed.
-- The separate before/after QA and RAGAS workstream was discontinued by the owner. `RAG_EVALUATION.md`, `RAG_BASELINE_QA.md` and `MERIDIAN_POLICY_QA_RESULTS.md` are not in the current main tree. Do not recreate this workstream unless the owner explicitly asks.
 - Use the latest `origin/main` as source of truth; do not assume the initial sync SHA remains the current head after these documentation updates.
 
 **Local synchronization (verified from the owner's PowerShell output at the checkpoint):**
@@ -74,7 +73,7 @@ The Git sync did not reset or recreate Qdrant. Qdrant Cloud collections are remo
 
 ### Git workflow for continued development
 
-Before editing, verify `git status --short --branch`, `git rev-parse HEAD` and `git rev-parse origin/main`. The owner's preference is to improve the pipeline incrementally: discuss one focused improvement, inspect the exact implementation, make only that change, run relevant checks, update the documentation to match verified behavior, and keep GitHub current after the change is accepted. Do not merge the preserved backup branch into main; it contains the previous local history including the discontinued evaluation documents.
+Before editing, verify `git status --short --branch`, `git rev-parse HEAD` and `git rev-parse origin/main`. The owner's preference is to improve the pipeline incrementally: discuss one focused improvement, inspect the exact implementation, make only that change, run relevant checks, update the documentation to match verified behavior, and keep GitHub current after the change is accepted. Do not merge the preserved backup branch into main without first inspecting its commits and file changes.
 
 If local runtime data or user files are untracked, leave them in place. Never use `git clean`, `git reset --hard` or destructive cleanup commands as a synchronization shortcut.
 
@@ -127,7 +126,7 @@ Runtime files/directories are created locally and should not be committed:
 
 The current .gitignore excludes these local runtime artifacts. Never commit API keys, actual user papers, local checkpoint DBs or caches.
 
-The repository also retains `evaluate.py` and `goldens.json` as legacy optional DeepEval utility files from the original project codebase. They are not the discontinued before/after QA or RAGAS workstream and are not part of the current pipeline-improvement workflow.
+The repository also retains `evaluate.py` and `goldens.json` as optional utilities from the original project codebase.
 
 The automated `tests/` directory is tracked by Git. The current `.gitignore` no longer ignores the entire `tests/` directory, so new or updated test files can be committed normally.
 
@@ -475,7 +474,7 @@ This exercised the live quota-failure/re-upload workflow and confirmed the final
 
 ## 10. Working convention for continued pipeline improvements
 
-The owner wants to discuss and improve PaPEER incrementally, rather than follow a large pre-written evaluation roadmap. For each agreed change, inspect the current code path and its dependencies first, implement one focused improvement, run the relevant automated checks and an application-level check where appropriate, then update this handoff and the relevant technical documentation to reflect only verified changes. Keep the GitHub main branch current after the owner accepts the change. Do not reintroduce the discontinued before/after QA or RAGAS workflow.
+The owner wants to discuss and improve PaPEER incrementally. For each agreed change, inspect the current code path and its dependencies first, implement one focused improvement, run the relevant automated checks and an application-level check where appropriate, then update this handoff and the relevant technical documentation to reflect only verified changes. Keep the GitHub main branch current after the owner accepts the change.
 
 ## 11. Operational rules for future work
 
