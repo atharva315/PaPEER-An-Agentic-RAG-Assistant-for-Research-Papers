@@ -733,23 +733,23 @@ def search(
     k: int = 4,
     source_title: str | None = None,
 ) -> list[Document]:
-    """Search the active session collection, optionally restricting one exact document title."""
-    qdrant_filter = None
-    if source_title:
-        # QdrantVectorStore stores LangChain document metadata under the
-        # default 'metadata' payload key. This filters existing payloads only;
-        # no collection or payload migration is required.
-        qdrant_filter = Filter(
-            must=[
-                FieldCondition(
-                    key="metadata.title",
-                    match=MatchValue(value=source_title),
-                )
-            ]
-        )
+    """Search a session collection, optionally scoping results to one document title.
 
-    return get_vectorstore(session_id).similarity_search(
+    Existing Qdrant collections may not have a payload index for metadata.title.
+    To avoid requiring a remote collection update, source scoping is applied
+    locally after one bounded similarity search over the active session.
+    """
+    candidate_k = min(max(k * 6, 24), 60) if source_title else k
+    candidates = get_vectorstore(session_id).similarity_search(
         query,
-        k=k,
-        filter=qdrant_filter,
+        k=candidate_k,
     )
+
+    if not source_title:
+        return candidates
+
+    matching_docs = [
+        doc for doc in candidates
+        if (doc.metadata or {}).get("title") == source_title
+    ]
+    return matching_docs[:k]
