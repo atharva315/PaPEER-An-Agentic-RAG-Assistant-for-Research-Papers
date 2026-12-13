@@ -6,6 +6,7 @@ on:
       - main
       - feature/high-accuracy-document-ingestion
       - feature/retrieval-answer-quality
+      - feature/citation-graph-state-traceability
     paths:
       - "backend/**"
       - "app.py"
@@ -16,6 +17,7 @@ on:
       - "DOCUMENT_INGESTION.md"
       - "PROJECT_HANDOFF.md"
       - "RETRIEVAL_ANSWER_QUALITY.md"
+      - "CITATION_GRAPH_STATE_TRACEABILITY.md"
       - "RAG_EVALUATION.md"
       - "DOCKER_GUIDE.md"
       - ".env.example"
@@ -31,6 +33,7 @@ on:
       - "DOCUMENT_INGESTION.md"
       - "PROJECT_HANDOFF.md"
       - "RETRIEVAL_ANSWER_QUALITY.md"
+      - "CITATION_GRAPH_STATE_TRACEABILITY.md"
       - "DOCKER_GUIDE.md"
       - ".env.example"
       - ".github/workflows/document-ingestion.yml"
