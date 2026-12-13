@@ -10,6 +10,12 @@ on:
       - "tests/**"
       - "scripts/**"
       - "requirements-ingestion.txt"
+      - "README.md"
+      - "DOCUMENT_INGESTION.md"
+      - "PROJECT_HANDOFF.md"
+      - "RAG_EVALUATION.md"
+      - "DOCKER_GUIDE.md"
+      - ".env.example"
       - ".github/workflows/document-ingestion.yml"
   pull_request:
     paths:
