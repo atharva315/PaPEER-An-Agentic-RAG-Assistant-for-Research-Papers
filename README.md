@@ -98,7 +98,7 @@ The `/btw` side channel is separate and streams its generated response. It does 
 
 ## High-accuracy document ingestion
 
-The high-accuracy ingestion branch uses:
+The merged high-accuracy ingestion implementation uses:
 - PyMuPDF4LLM for page-aware Markdown extraction, multi-column reading order, tables, embedded images and vector-graphic regions.
 - PyMuPDF table-cell extraction with aligned multiline-row reconstruction and page crops retained for visual verification.
 - Gemini Vision for cached descriptions of figures, charts and diagrams, plus visual checks of extracted table crops.
@@ -288,21 +288,12 @@ The original optional DeepEval utility and its input cases remain part of the re
 - Main chat displays one completed answer and one latest Graph State panel.
 - Direct-answer, retrieval, and web-search paths were tested after the duplicate-answer fix.
 
-### Still pending
+### Not yet validated
 
-- Further retrieval and answer-generation improvements.
-- Validation of the full claim-verification path.
-- Docker build and container runtime validation.
-- Hosted deployment testing on AWS and/or Streamlit Community Cloud.
-- Hosted persistence, restart, resource usage, latency, and operational monitoring checks.
+Docker build/runtime, hosted deployment, hosted persistence across restarts, and production monitoring have not been validated. The full claim-verification path has not been independently validated end-to-end.
 
 ---
 
-## Development roadmap
+## Development approach
 
-1. **Retrieval improvements** — improve document retrieval, relevance decisions, context construction and answer grounding.
-2. **Docker validation** — build and test the existing container definition locally.
-3. **Deployment** — compare Streamlit Community Cloud with Docker on AWS EC2, then validate persistence, secrets, reliability, latency and cost.
-4. **Monitoring and demo readiness** — prepare logs/metrics and a stable interview demonstration.
-
-Only items described under “Features currently implemented” should be treated as existing functionality. Roadmap items are not yet claimed as completed.
+PaPEER is being improved incrementally. Each agreed pipeline change is made and checked as a focused unit, then the README and technical handoff are updated to match the verified implementation. No before/after QA or RAGAS evaluation workflow is currently part of the project.
