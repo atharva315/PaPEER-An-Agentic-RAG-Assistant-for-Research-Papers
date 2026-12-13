@@ -161,11 +161,11 @@ def _format_document_previews(
 def retrieve_from_vectorstore(
     query: str,
     k: int,
-    source_title: str | None,
     session_id: Annotated[str, InjectedState("session_id")],
     current_docs: Annotated[list, InjectedState("retrieved_docs")],
     available_documents: Annotated[list[str], InjectedState("available_documents")],
     tool_call_id: Annotated[str, InjectedToolCallId],
+    source_title: str | None = None,
 ) -> list:
     """Search only the active chat's Qdrant collection, optionally scoped to one document title."""
     documents = available_documents or []

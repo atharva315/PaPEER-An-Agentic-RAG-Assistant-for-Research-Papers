@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+import inspect
 
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -94,6 +95,11 @@ def test_retrieval_agent_sees_current_turn_evidence_and_not_old_chat_history(mon
 
 def test_retrieval_tool_choice_is_automatic_so_agent_can_stop():
     assert rag_graph.RETRIEVAL_TOOL_CHOICE == "auto"
+
+
+def test_source_title_filter_is_optional_for_retrieval_tool_calls():
+    parameter = inspect.signature(rag_graph.retrieve_from_vectorstore.func).parameters["source_title"]
+    assert parameter.default is None
 
 
 def test_document_preview_includes_source_page_type_and_later_candidates():
