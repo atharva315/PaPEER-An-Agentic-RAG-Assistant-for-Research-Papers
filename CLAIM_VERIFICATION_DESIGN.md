@@ -1,6 +1,6 @@
 # PaPEER — Claim Verification Redesign (Task 3)
 
-**Status:** Task 3 redesign and current source/subclaim assessment fix are implemented on this feature branch. GitHub Actions run [#175](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49366780351) passed **111 tests, 2 warnings** at test commit `2a27ec414cd14e844b536c073292b555c7b1dd71`; branch head `d0cb1fb67b72757df5a5a223dca297c76a6442a3` subsequently contains a design-document-only follow-up. The new regression coverage confirms per-subclaim relationships for the same source, conflict rejection and duplicate deduplication. Owner local/live validation is pending.  
+**Status:** Task 3 redesign plus the output-driven source-scoped claim-discovery and Tavily retrieval refinement are implemented on this feature branch. GitHub Actions run [#181](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49378249131) passed **116 tests, 2 warnings** at code/test head `10ce27aa6fbc6c235c6c5d3236798275eb03b893`. This supersedes run #175 (111 tests). New coverage exercises arXiv-title Qdrant scoping, interrogative claim discovery, method/metric/dataset-focused queries, and original-paper mirror removal before the source cap. Owner local/live validation is pending.  
 **Branch:** \`feature/claim-verification-redesign\`  
 **Base:** Task 2 merge commit \`28d7c7006bd1c588cad143c1a75cad101abd98a9\`  
 **Scope:** Claim-verification route only. This design does not replace ordinary RAG retrieval, ingestion, main-chat streaming or persistence.
@@ -245,3 +245,33 @@ Only after the owner accepts these live results should a PR be merged. Until the
 - DOI/arXiv/URL normalization catches common mirrors, but distinct URLs without a shared identifier can still represent the same work.
 - The verdict rules are intentionally conservative and are not a substitute for domain-expert review, especially where study populations, metrics, protocols or model versions differ.
 - This feature is not a medical/legal/financial claim validator and must not be presented as one.
+
+
+## 12. Output-driven retrieval and claim-discovery refinement (15 December 2026)
+
+### Observed failures in the five owner acceptance outputs
+
+The first and third verification requests returned "No testable claim could be extracted" and performed zero Tavily searches, despite the active session containing the referenced research paper. These were interrogative or paper-level discovery questions: the request asked the verifier to identify the paper proposition that should be tested, rather than restating that proposition as a declarative sentence.
+
+The second request extracted the original DKGE efficiency claim and completed four Tavily Basic calls, but the returned external source set was dominated by copies/records of the same original work (arXiv, publisher and institutional portal records). Those records correctly could not count as independent validation. The one distinct later-work result did not provide eligible, quote-verifiable primary-study evidence.
+
+The fourth request extracted a GPT-4 factuality claim, but its evidence matrix contained multiple uploaded chunks/copies of the same original technical report and external mirrors/secondary commentary. The output correctly remained inconclusive because it found zero eligible direct primary-study evidence, but retrieval did not provide enough distinct independent studies to answer the requested comparison.
+
+The fifth Meridian manual question was answered correctly from the uploaded circular and earlier policy section. The ordinary document-retrieval path was not changed in this iteration.
+
+### Focused changes made on the feature branch
+
+1. **Source-scoped original-paper retrieval.** When the verification question explicitly names an arXiv identifier or exact uploaded paper title, the initial Qdrant pass resolves that identifier to one active-session document title and uses the existing `source_title` exact post-filter. The focused second Qdrant pass also resolves the extracted paper title back to the exact uploaded metadata title. Both passes reuse the existing collection; no collection or point writes are introduced.
+2. **Interrogative claim discovery.** The extraction prompt now explicitly treats questions such as independent-reproduction checks, challenges and requests to verify a paper's main findings as valid claim-discovery requests. It must use the matching original-paper passage to formulate a grounded proposition and quote it. For broad "main findings" requests it selects a bounded, central and testable finding relevant to the question, rather than inventing a claim about the entire paper or silently combining unrelated results.
+3. **Anchor-first Tavily queries.** The four existing Basic searches now prioritize the method/model, metric, dataset, baseline/comparator and the topic focus from the user's question. The original paper identifier is included in the original-source search. Long claims no longer lose critical scope merely because the builder truncates the first 125 characters.
+4. **Original-mirror exclusion before the source cap.** External results that match the original paper by canonical DOI/arXiv identity or exact normalized title are removed before `MAX_CLAIM_SOURCES` is applied. The uploaded original paper remains available in the Qdrant document manifest; its web mirrors no longer consume slots intended for independent later research.
+
+The iteration retains four Tavily Basic calls, the existing Gemini extraction and assessment calls, the exact-quotation gate, primary-study eligibility rules, the programmatic verdict logic, source/subclaim conflict handling, and the inconclusive fallback. It does not change ordinary retrieval, ingestion, streaming, citation repair, SQLite, session/thread isolation or Qdrant persistence.
+
+### Automated validation
+
+GitHub Actions run [#181](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49378249131) passed **116 tests, 2 warnings**. This includes the original 111-test suite plus five additional focused cases. The workflow is mocked and does not validate the owner's live Gemini, Tavily or Qdrant service behavior.
+
+### Required next check
+
+The owner should pull this branch and repeat the same five acceptance questions. Compare the answers for: (a) whether Tests 1 and 3 now extract a source-grounded proposition and execute Tavily searches; (b) whether the DKGE and GPT-4 evidence sets contain distinct later studies rather than original-paper mirrors; (c) whether exact quotes are present in those sources; and (d) whether the Meridian answer remains correct. Do not weaken the quote or primary-study gates to force a non-inconclusive verdict. If the five live results do not materially improve, stop Task 3 after this iteration and move to the next planned improvement rather than adding another redesign cycle.
