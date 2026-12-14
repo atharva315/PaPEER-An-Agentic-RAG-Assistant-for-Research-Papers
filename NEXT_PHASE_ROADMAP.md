@@ -5,7 +5,7 @@
 **Local project folder:** C:\PaPEER\rag-papeer-project-main  
 **Historical local/remote checkpoint:** `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`  
 **Main-chat streaming merge commit:** `196e19e6f083fb535d05f6f2f138a36248751f45` (PR #8)  
-**Current status:** Milestone S main-chat streaming is merged into `main`. GitHub Actions PR run [49244988080](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244988080) passed 55 tests, parser smoke checks and compilation. The owner reported completing the preceding local `main` sync. Task 2 is now active on `feature/task-2-retrieval-quality`; it combines Qdrant dense + native BM25 + RRF and lightweight Tavily Basic improvements. This branch is not merged and still requires CI plus owner local testing. Task 3 claim-verification redesign remains separate and untouched.
+**Current status:** Task 2 is complete and merged into `main` through PR #9 at `28d7c7006bd1c588cad143c1a75cad101abd98a9`; feature CI passed 76 tests (2 warnings), post-merge main CI #130 succeeded, and the owner confirmed local main synchronization and passing local tests. Task 3 is active on `feature/claim-verification-redesign`, based on that Task 2 merge. Its last successful CI (#153: 97 passed, 2 warnings) tested `67488301cfe12c0e07f569338e07df3abadaefb4`; the current remote head is `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2`, 15 commits newer. Rerun CI against the exact current head and complete owner local/live acceptance. No Task 3 PR or merge exists; `main` remains the accepted baseline.
 
 ## 1. Purpose and execution order
 
@@ -13,10 +13,10 @@ This document transfers the complete current position of PaPEER into a fresh dev
 
 The next work must follow this order:
 
-1. **Task 2 — combined Qdrant + ordinary Tavily retrieval improvement** — implement the agreed dense + native BM25 + RRF path and lightweight Tavily Basic quality improvements on one feature branch; test and obtain owner acceptance before merging.
-2. **Task 3 — claim-verification redesign** — redesign the verification evidence-gathering and verdict process only after Task 2 is tested and accepted.
+1. **Task 2 — combined Qdrant + ordinary Tavily retrieval improvement:** complete and merged into `main` through PR #9 (`28d7c7006bd1c588cad143c1a75cad101abd98a9`). Do not reapply the Task 2 branch.
+2. **Task 3 — claim-verification redesign:** active on `feature/claim-verification-redesign`; inspect the current branch head, validate its post-CI changes, rerun full CI and complete owner local/live acceptance before any merge.
 
-Task 2 is one implementation milestone and one feature branch. Keep Task 3 separate; do not modify the `verify_claim` path during Task 2.
+Keep Task 3 separate from ordinary retrieval and ingestion. Do not change unrelated retrieval or persistence behavior while validating the claim-verification work.
 
 This ordering is intentional: streaming improves the user-facing interaction without changing the retrieval methodology; retrieval then improves the evidence foundation; claim verification depends on that evidence foundation.
 
@@ -133,7 +133,7 @@ GitHub `main` was verified at merge commit `196e19e6f083fb535d05f6f2f138a3624875
 ## 6. Task 2 — Qdrant and ordinary Tavily retrieval quality
 
 **Branch:** `feature/task-2-retrieval-quality`  
-**Status:** Qdrant hybrid retrieval is locally retested and accepted as sufficient for this phase; further Qdrant tuning is paused. Tavily entity-identity gating is implemented on the feature branch and has passed mocked CI. Live Tavily validation remains pending. Not merged into `main`.
+**Status:** Complete and merged into `main` through [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9), squash commit `28d7c7006bd1c588cad143c1a75cad101abd98a9`. Feature CI passed 76 tests (2 warnings); post-merge main CI run #130 succeeded; owner confirmed local main synchronization and passing local tests.
 
 Task 2 combines the two retrieval workstreams. The branch keeps the existing retrieval agent, three-tool-call ceiling, Gemini model and embedding model. It improves how Qdrant and the ordinary Tavily tool return evidence. It does not modify claim verification.
 
@@ -182,7 +182,7 @@ The feature branch passed CI in run [#127](https://github.com/atharva315/PaPEER-
 - Explicit web-only regression checks: a loaded document must not cause Qdrant retrieval; the model and ToolNode must expose only Tavily; the source mode and three-call budget must survive a rewrite; and a no-evidence answer must not cite or disclose uploaded-document sources.
 - Existing ingestion, retrieval, streaming, graph and citation tests.
 
-The remaining owner validation is to fetch/pull `feature/task-2-retrieval-quality` into the Windows working copy, preserve all local secrets/runtime files and existing Qdrant data, and run the application against existing sessions. At minimum, exercise:
+Task 2 was accepted and merged through PR #9. Its implementation branch is historical; do not reapply it. The live validation cases recorded below are retained as historical test guidance. The next active milestone is Task 3.
 1. Meridian L3 bonus/manual question (tables, percentages, exact rows, document scope and missing numeric inputs).
 2. DKGE paper questions (technical terms, concepts and multi-chunk evidence).
 3. A specific exact-name/identifier/value question.
@@ -193,12 +193,12 @@ The remaining owner validation is to fetch/pull `feature/task-2-retrieval-qualit
 
 Inspect Graph State/audit and actual result metadata, not just polished answers. Confirm the Qdrant cluster accepts the one-time BM25 index creation, retrieved candidates preserve page/table metadata, repeated URLs are suppressed, sources are relevant, citations resolve, and the app still restores existing sessions. Record latency and any one-time first-search index delay.
 
-Do not merge to `main` until the owner confirms local functionality and accepts the results. If a test fails, preserve the branch and runtime data, diagnose the first failing layer, make a focused fix and rerun CI/local tests. Task 3 is blocked until Task 2 is accepted.
+Task 2 has been accepted and merged into `main`. Continue to Task 3 using the accepted main baseline.
 
 ## 7. Task 3 — claim-verification redesign
 
-**Suggested branch:** `feature/claim-verification-redesign`  
-**Status:** Planned; do not begin until combined Task 2 is validated and accepted.
+**Branch:** `feature/claim-verification-redesign`  
+**Status:** Implementation present; last CI passed 97 tests (2 warnings) at `67488301cfe12c0e07f569338e07df3abadaefb4`. Current remote head `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2` includes 15 later commits and must receive fresh CI. Owner local/live acceptance is pending; no PR/merge exists.
 
 ### Existing prototype and observed limitations
 
@@ -244,8 +244,8 @@ The app is personal-use only and has no authentication/per-user authorization bo
 1. Read README.md, PROJECT_HANDOFF.md, this document, RETRIEVAL_ANSWER_QUALITY.md, CITATION_GRAPH_STATE_TRACEABILITY.md, DOCUMENT_INGESTION.md and DOCKER_GUIDE.md.
 2. Inspect the current implementation and tests before any future changes. Main-chat streaming is complete and merged through PR #8; do not recreate or reimplement it.
 3. First complete the remaining safe local Git synchronization to merge commit `196e19e6f083fb535d05f6f2f138a36248751f45`. Inspect status, fast-forward-only pull `origin main`, and verify exact local/remote SHA equality. Preserve all ignored runtime data.
-4. Task 2 is active on `feature/task-2-retrieval-quality`. Review its commits and CI, then fetch the branch into the Windows checkout only after confirming the working tree is clean. Preserve all runtime and Qdrant data.
-5. Run the local tests and live retrieval checks listed in Section 6.4. Do not merge to `main` until the owner confirms the app works against existing sessions and accepts the results. If issues occur, diagnose and fix on this same feature branch. Task 3 must wait until Task 2 is accepted.
+4. Task 2 is complete and merged through PR #9; do not reapply its feature branch.
+5. Task 3 is active on `feature/claim-verification-redesign`. Inspect the current remote head (not just the prior CI commit), fetch it safely after checking the working tree, run the full local suite and perform the live claim/source acceptance cases in Section 7. Do not merge until the owner accepts the latest CI and local evidence.
 6. Use actual graph-state traces, tests and measurable comparisons before modifying retrieval algorithms. Keep documentation synchronized with verified code.
 
 ## 10. New-chat starter prompt
@@ -258,10 +258,20 @@ Use the following prompt in the new chat:
 >
 > First verify the local working tree. The latest verified GitHub main merge commit is 196e19e6f083fb535d05f6f2f138a36248751f45. Safely switch to main and fast-forward-only pull origin main, then verify local HEAD equals origin/main. If local tracked/untracked changes exist, stop and inspect rather than discarding them.
 >
-> Task 2 is being developed on `feature/task-2-retrieval-quality`. Read the full current branch code and tests. The agreed Qdrant design is dense Gemini vectors + native BM25 on existing `page_content` payloads + Qdrant RRF fusion, followed by existing deduplication/evidence selection; no ColBERT/cross-encoder/LLM reranker. The agreed Tavily design keeps Basic search and improves query guidance, domain/date/score visibility and canonical URL deduplication within/across follow-up searches, without new providers or model calls. Preserve all existing local runtime files and Qdrant data. Fetch this feature branch into the Windows checkout only after checking for a clean working tree. Test Meridian L3 policy/table coverage, DKGE technical questions, exact-value lookups, named-source retrieval and ordinary Tavily questions. Do not merge to `main` until the owner accepts the local results. Task 3 claim-verification redesign must remain completely separate; do not change `verify_claim`.
+> Task 2 is complete and merged into main through PR #9 at `28d7c7006bd1c588cad143c1a75cad101abd98a9`; do not reapply it. Task 3 is active on `feature/claim-verification-redesign`. Its latest remote head is `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2`. CI run #153 (97 passed, 2 warnings) is for the earlier commit `67488301cfe12c0e07f569338e07df3abadaefb4`; run fresh CI on the current head. Inspect post-CI code and test changes. Preserve all local runtime files, existing session/thread IDs and all Qdrant data. Check `git status --short --branch` before switching or pulling. Run the full test suite and test known supporting, contradictory, qualifying and inconclusive claims against existing sessions without re-uploading documents. Inspect exact source-page quotes, paper identity, date/version/status, study design and comparability. Do not merge until the owner accepts current-head CI and live local results. Never interpret quote occurrence as proof of semantic entailment.
 >
 > Use graph-state traces and test results rather than guessing, keep milestones separate, and update documentation only with verified implementation/results.
 
 ---
 
 **End of roadmap.** The planned milestones above are not implementation claims. The live repository code and tests remain the source of truth.
+
+
+## 11. Current Task 3 branch checkpoint (14 December 2026)
+
+- Repository `main`: `28d7c7006bd1c588cad143c1a75cad101abd98a9` (Task 2 PR #9 merge).
+- Feature branch: `feature/claim-verification-redesign`, current head `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2`.
+- Comparison: 53 commits ahead of `main`, 0 behind.
+- Last successful CI: run #153, 97 tests passed, 2 warnings, at `67488301cfe12c0e07f569338e07df3abadaefb4`.
+- The current branch has 15 commits after that tested SHA; the last commit labels relationship, directness and study design as model-assessed in the answer presentation. CI must be rerun on the current head.
+- The latest code is documented in `CLAIM_VERIFICATION_DESIGN.md`. It requires owner local/live validation with existing sessions before a PR is opened or merged.
