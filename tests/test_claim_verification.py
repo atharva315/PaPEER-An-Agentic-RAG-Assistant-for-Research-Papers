@@ -202,6 +202,7 @@ def _model_evidence(
     quote=SUPPORT_PASSAGE,
     subclaim_ids=None,
     directness="direct",
+    study_design="experimental",
 ):
     return {
         "evidence_id": evidence_id,
@@ -210,7 +211,7 @@ def _model_evidence(
         "subclaim_ids": ["C1", "C2"] if subclaim_ids is None else subclaim_ids,
         "evidence_excerpt": quote,
         "assessment": f"This source {relationship} the claim under the reported conditions.",
-        "study_design": "experimental",
+        "study_design": study_design,
     }
 
 
@@ -242,8 +243,10 @@ def test_claim_verification_retrieves_original_passage_and_focused_claim_from_sa
     assert result["claim_document_manifest"][0]["citation_id"] == "S1"
     assert result["claim_external_manifest"][0]["citation_id"] == "W1"
     assert result["claim_evidence_matrix"][0]["relationship"] == "original_source"
+    assert result["claim_evidence_matrix"][0]["verdict_eligible"] is False
     assert result["claim_evidence_matrix"][1]["relationship"] == "supports"
     assert result["claim_evidence_matrix"][1]["quote_verified"] is True
+    assert result["claim_evidence_matrix"][1]["verdict_eligible"] is True
     assert result["claim_coverage"]["qdrant_status"] == "success"
     assert result["claim_coverage"]["tavily_queries_attempted"] == 4
     assert result["claim_coverage"]["sources_with_raw_content"] == 1
@@ -310,6 +313,7 @@ def test_non_verbatim_quote_cannot_change_verdict_or_display_unverified_model_su
 
     web_row = next(item for item in result["claim_evidence_matrix"] if item["evidence_id"] == "W1")
     assert web_row["quote_verified"] is False
+    assert web_row["verdict_eligible"] is False
     assert web_row["relationship"] == "unverified"
     assert web_row["evidence_excerpt"] is None
     assert "not accepted" in web_row["assessment"]
@@ -445,6 +449,90 @@ def test_original_paper_search_mirror_is_never_counted_as_independent_confirmati
     assert result["claim_verdict_code"] == "inconclusive"
 
 
+def test_secondary_or_unknown_study_design_cannot_determine_the_verdict():
+    for study_design in ("survey_or_review", "secondary_summary", "documentation", "other", "unknown"):
+        result, _ = _run(
+            assessments=[_model_evidence(study_design=study_design)],
+        )
+        web_row = next(
+            item for item in result["claim_evidence_matrix"]
+            if item["evidence_id"] == "W1"
+        )
+        assert web_row["quote_verified"] is True
+        assert web_row["verdict_eligible"] is False
+        assert "cannot determine the verdict" in web_row["verdict_eligibility_reason"]
+        assert result["claim_verdict_code"] == "inconclusive"
+        assert all(
+            item["verdict"] == "inconclusive"
+            for item in result["claim_subclaim_outcomes"]
+        )
+
+
+def test_indirect_evidence_is_retained_but_not_counted_in_the_verdict():
+    result, _ = _run(
+        assessments=[_model_evidence(directness="indirect")],
+    )
+    web_row = next(
+        item for item in result["claim_evidence_matrix"]
+        if item["evidence_id"] == "W1"
+    )
+    assert web_row["quote_verified"] is True
+    assert web_row["verdict_eligible"] is False
+    assert result["claim_verdict_code"] == "inconclusive"
+
+
+def test_document_title_metadata_and_identifier_variants_can_ground_original_paper_identity():
+    document = _document()
+    document.page_content = ORIGINAL_PASSAGE
+    document.metadata["title"] = "Paper X"
+    payload = _scope_payload()
+    payload["paper_identifiers"] = ["https://arxiv.org/abs/2601.00001v3"]
+    validated = _validate_scope(
+        payload,
+        "Check the claim in the uploaded paper.",
+        [{
+            "evidence_id": "S1",
+            "title": "Paper X",
+            "source": "paper-x.pdf",
+            "identifiers": ["arXiv:2601.00001"],
+            "content": document.page_content,
+        }],
+    )
+    assert validated["claim_found"] is True
+    assert validated["paper_title"] == "Paper X"
+    assert validated["paper_identifiers"] == ["https://arxiv.org/abs/2601.00001v3"]
+
+
+def test_scope_fields_are_cleared_when_parent_claim_is_not_validated():
+    payload = _scope_payload()
+    payload["claim_text"] = "The paper is great."
+    validated = _validate_scope(
+        payload,
+        "Check whether the paper is correct.",
+        [],
+    )
+    assert validated["claim_found"] is False
+    assert validated["claim_text"] == ""
+    assert validated["paper_title"] is None
+    assert validated["paper_identifiers"] == []
+    assert validated["original_source_excerpt"] is None
+
+
+def test_search_queries_preserve_scope_anchors_beyond_the_claim_prefix():
+    scope = _scope_payload()
+    scope["claim_text"] = (
+        "This is a deliberately long proposition whose metric and dataset occur much later "
+        "and would be dropped by a simple left-truncated query builder."
+    )
+    queries = _build_search_queries(scope, scope["claim_text"])
+    joined = " ".join(query for _, query in queries)
+    assert "Dataset Y" in joined
+    assert "Model X" in joined
+    assert "version 2" in joined
+    assert "92% accuracy" in joined
+    assert "Baseline Z" in joined
+
+
 def test_source_identity_deduplicates_arxiv_and_doi_mirrors_without_using_cited_dois():
     arxiv = _normalise_search_batches([
         ("one", [{
@@ -526,25 +614,34 @@ def test_search_source_budget_round_robins_all_four_search_categories():
     assert all(count >= 2 for count in counts.values())
 
 
-def test_subclaim_ids_are_reassigned_sequentially_and_duplicate_text_is_removed():
+def test_subclaim_ids_are_reassigned_after_parent_grounding_and_duplicates_are_removed():
     scope = _scope_payload()
     scope["subclaims"] = [
-        {"id": "C2", "text": "First distinct testable proposition."},
-        {"id": "C2", "text": "Second distinct testable proposition."},
-        {"id": "C9", "text": "First distinct testable proposition."},
-        {"id": "C1", "text": "Third distinct testable proposition."},
+        {"id": "C2", "text": "Model X version 2 achieved 92% accuracy on Dataset Y."},
+        {"id": "C2", "text": "Model X version 2 exceeded Baseline Z under protocol P."},
+        {"id": "C9", "text": "Model X version 2 achieved 92% accuracy on Dataset Y."},
     ]
 
     result, _ = _run(scope=scope, search_results=[], assessments=[])
 
     subclaims = result["claim_scope"]["subclaims"]
-    assert [item["id"] for item in subclaims] == ["C1", "C2", "C3"]
+    assert [item["id"] for item in subclaims] == ["C1", "C2"]
     assert [item["text"] for item in subclaims] == [
-        "First distinct testable proposition.",
-        "Second distinct testable proposition.",
-        "Third distinct testable proposition.",
+        "Model X version 2 achieved 92% accuracy on Dataset Y.",
+        "Model X version 2 exceeded Baseline Z under protocol P.",
     ]
-    assert len({item["id"] for item in subclaims}) == len(subclaims)
+
+
+def test_ungrounded_or_scope_changing_subclaim_decomposition_falls_back_to_parent_claim():
+    scope = _scope_payload()
+    scope["subclaims"] = [
+        {"id": "C1", "text": "First distinct testable proposition."},
+        {"id": "C2", "text": "Model X version 2 achieved 99% accuracy on Dataset Y."},
+    ]
+
+    result, _ = _run(scope=scope, search_results=[], assessments=[])
+
+    assert result["claim_scope"]["subclaims"] == [{"id": "C1", "text": CLAIM}]
 
 
 def test_secondary_document_with_original_quote_is_not_confirmed_as_original_paper():

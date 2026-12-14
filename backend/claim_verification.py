@@ -36,6 +36,13 @@ _ALLOWED_RELATIONS = {
 _ALLOWED_DIRECTNESS = {"direct", "indirect", "background"}
 _SUPPORTED_RELATIONS = {"supports", "reproduces"}
 _CONTRADICTING_RELATIONS = {"contradicts", "fails_to_reproduce"}
+_VERDICT_ELIGIBLE_STUDY_DESIGNS = {
+    "experimental",
+    "observational",
+    "theoretical",
+    "benchmark",
+    "replication",
+}
 
 
 def _model_dict(value: Any) -> dict:
@@ -142,6 +149,76 @@ def _canonical_identifier(value: str) -> str:
     if arxiv_match and ("arxiv" in raw.casefold() or raw.strip() == arxiv_match.group(0)):
         return f"arxiv:{arxiv_match.group(1)}"
     return _normalise_text(raw)
+
+
+def _identifier_is_grounded(value: str, source_text: str) -> bool:
+    """Match DOI/arXiv spelling variants without trusting unrelated page references."""
+    candidate = _canonical_identifier(value)
+    text = str(source_text or "")
+    if candidate.startswith("doi:"):
+        found = {
+            "doi:" + match.group(1).rstrip(".,;:)]}").casefold()
+            for match in re.finditer(
+                r"(10\.\d{4,9}/[^\s\"<>?#]+)", text, flags=re.IGNORECASE
+            )
+        }
+        return candidate in found
+    if candidate.startswith("arxiv:"):
+        found = {
+            "arxiv:" + match.group(1)
+            for match in re.finditer(
+                r"\b(\d{4}\.\d{4,5})(?:v\d+)?\b", text, flags=re.IGNORECASE
+            )
+        }
+        return candidate in found
+    return bool(candidate and _normalise_text(value) in _normalise_text(text))
+
+
+def _subclaim_is_grounded_in_claim(subclaim_text: str, claim_text: str) -> bool:
+    """Accept a decomposition only when its key anchors and direction are in the parent claim."""
+    child = _normalise_text(subclaim_text)
+    parent = _normalise_text(claim_text)
+    if not child or not parent:
+        return False
+    if child in parent:
+        return True
+
+    child_terms = {
+        token for token in re.findall(r"[a-z0-9]+", child)
+        if token not in _CLAIM_STOP_WORDS
+    }
+    parent_terms = {
+        token for token in re.findall(r"[a-z0-9]+", parent)
+        if token not in _CLAIM_STOP_WORDS
+    }
+    if len(child_terms) < 3:
+        return False
+
+    child_numbers = set(re.findall(r"(?<![a-z])\d+(?:\.\d+)?%?", child))
+    parent_numbers = set(re.findall(r"(?<![a-z])\d+(?:\.\d+)?%?", parent))
+    if not child_numbers.issubset(parent_numbers):
+        return False
+
+    # A subclaim must not silently add or remove a negation or reverse the
+    # parent claim's comparison direction.
+    polarity_pattern = (
+        r"\b(?:not|no|never|without|cannot|can't|couldn't|doesn't|didn't|"
+        r"isn't|wasn't|fails?|failed|failure)\b"
+    )
+    comparison_pattern = (
+        r"\b(?:above|below|higher|lower|greater|less|exceed\w*|outperform\w*|"
+        r"better|worse|increase\w*|decrease\w*|improv\w*|declin\w*|"
+        r"reduc\w*|more|fewer|same|equal|equivalent)\b"
+    )
+    if set(re.findall(polarity_pattern, child)) != set(re.findall(polarity_pattern, parent)):
+        return False
+    if not set(re.findall(comparison_pattern, child)).issubset(
+        set(re.findall(comparison_pattern, parent))
+    ):
+        return False
+
+    overlap = len(child_terms & parent_terms) / len(child_terms)
+    return overlap >= 0.8
 
 
 def _normalise_paper_title(value: str) -> str:
@@ -339,18 +416,53 @@ def _normalise_search_batches(batches: list[tuple[str, list[dict]]]) -> list[dic
 
 
 def _build_search_queries(scope: dict, user_query: str) -> list[tuple[str, str]]:
-    claim = " ".join(str(scope.get("claim_text") or user_query).split())[:170]
-    title = " ".join(str(scope.get("paper_title") or "").split())[:120]
-    anchor = f'"{title}"' if title else f'"{claim[:100]}"'
-    quoted_claim = f'"{claim[:145]}"'
+    claim = " ".join(str(scope.get("claim_text") or user_query).split())[:125]
+    title = " ".join(str(scope.get("paper_title") or "").split())[:105]
+    title_anchor = f'"{title}"' if title else f'"{claim[:85]}"'
+    quoted_claim = f'"{claim}"'
+
+    # Retain the attributes that make a paper result comparable. A long claim
+    # must not lose its dataset, model/version, metric or comparator merely
+    # because those details occur near the end of the original sentence.
+    scope_fields = (
+        "dataset",
+        "model_or_method",
+        "model_version",
+        "metric",
+        "baseline_or_comparator",
+        "conditions",
+        "time_scope",
+    )
+    anchors = []
+    seen = set()
+    for key in scope_fields:
+        value = " ".join(str(scope.get(key) or "").split()).strip()
+        normalized = _normalise_text(value)
+        if value and normalized not in seen:
+            anchors.append(value[:55])
+            seen.add(normalized)
+    scope_anchor = " ".join(anchors)[:155]
+
     queries = [
-        ("original_paper_and_exact_claim", f"{anchor} {quoted_claim} original paper finding"),
-        ("independent_reproduction", f"{quoted_claim} replication reproduction independent evaluation"),
-        ("contradictory_or_qualifying_evidence", f"{quoted_claim} limitations counterexample contradictory evidence failure to reproduce"),
-        ("subsequent_work", f"{anchor} later work follow-up extension benchmark evaluation"),
+        (
+            "original_paper_and_exact_claim",
+            f"{title_anchor} {quoted_claim} {scope_anchor} original publication paper result",
+        ),
+        (
+            "independent_reproduction",
+            f"{quoted_claim} {scope_anchor} independent replication reproduction evaluation",
+        ),
+        (
+            "contradictory_or_qualifying_evidence",
+            f"{quoted_claim} {scope_anchor} limitations counterexample conflicting findings failed replication",
+        ),
+        (
+            "subsequent_work",
+            f"{title_anchor} {scope_anchor} later follow-up independent evaluation benchmark",
+        ),
     ]
     return [
-        (kind, query[:390].strip())
+        (kind, " ".join(query.split())[:390].strip())
         for kind, query in queries
     ]
 
@@ -387,9 +499,17 @@ def _validate_scope(
     user_query: str,
     document_records: list[dict],
 ) -> dict:
-    combined_source_text = "\n".join(
-        [user_query] + [str(item.get("content") or "") for item in document_records]
-    )
+    grounding_parts = [user_query]
+    for item in document_records:
+        grounding_parts.extend(
+            str(item.get(key) or "")
+            for key in ("title", "source", "url", "content")
+        )
+        grounding_parts.extend(
+            str(value) for value in (item.get("identifiers") or [])
+        )
+    combined_source_text = "\n".join(grounding_parts)
+
     claim_text = " ".join(str(raw_scope.get("claim_text") or "").split()).strip()[:1_200]
     source_excerpt = str(raw_scope.get("original_source_excerpt") or "").strip()[:600]
     source_excerpt_found = any(
@@ -420,47 +540,94 @@ def _validate_scope(
         and not _is_instruction_only_claim(claim_text, user_query)
     )
 
-    subclaims = []
-    seen_ids = set()
-    seen_statements = set()
-    for item in raw_scope.get("subclaims") or []:
-        subclaim = _model_dict(item)
-        statement = " ".join(str(subclaim.get("text") or "").split()).strip()[:800]
-        statement_key = _normalise_text(statement)
-        if not statement or statement_key in seen_statements:
-            continue
-        # Model-provided identifiers may be duplicated or malformed. Reassign
-        # stable, unique IDs after validation so evidence mappings are unambiguous.
-        identifier = f"C{len(subclaims) + 1}"
-        seen_ids.add(identifier)
-        seen_statements.add(statement_key)
-        subclaims.append({"id": identifier, "text": statement})
-        if len(subclaims) >= 6:
-            break
-    if claim_found and not subclaims:
-        subclaims = [{"id": "C1", "text": claim_text}]
+    # If there is no validated parent proposition, discard every dependent
+    # scope field. This prevents a failed extraction from leaking a plausible-
+    # looking paper identity or excerpt into the displayed answer.
+    if not claim_found:
+        claim_text = ""
+        source_excerpt = ""
+        source_excerpt_found = False
+
+    candidates: list[str] = []
+    seen_statements: set[str] = set()
+    invalid_decomposition = False
+    raw_subclaims = list(raw_scope.get("subclaims") or [])
+    if claim_found:
+        for item in raw_subclaims:
+            subclaim = _model_dict(item)
+            statement = " ".join(str(subclaim.get("text") or "").split()).strip()[:800]
+            statement_key = _normalise_text(statement)
+            if not statement or statement_key in seen_statements:
+                continue
+            if not _subclaim_is_grounded_in_claim(statement, claim_text):
+                invalid_decomposition = True
+                break
+            seen_statements.add(statement_key)
+            candidates.append(statement)
+            if len(candidates) > 6:
+                invalid_decomposition = True
+                break
+
+    # Never silently drop an ungrounded component from a compound proposition.
+    # Fall back to one parent subclaim so unsupported model decomposition cannot
+    # redirect the evidence assessment or conceal an untested part of the claim.
+    if claim_found:
+        if invalid_decomposition or not candidates:
+            subclaims = [{"id": "C1", "text": claim_text}]
+        else:
+            subclaims = [
+                {"id": f"C{index}", "text": statement}
+                for index, statement in enumerate(candidates, start=1)
+            ]
+    else:
+        subclaims = []
+
+    paper_identifiers = [
+        " ".join(str(item).split()).strip()[:160]
+        for item in (raw_scope.get("paper_identifiers") or [])
+    ]
+    paper_identifiers = [
+        value for value in paper_identifiers
+        if value and _identifier_is_grounded(value, combined_source_text)
+    ][:8]
 
     return {
         "claim_found": claim_found,
-        "claim_text": claim_text if claim_found else "",
-        "paper_title": _valid_source_field(raw_scope.get("paper_title"), combined_source_text),
-        "paper_identifiers": [
-            value for value in [
-                " ".join(str(item).split()).strip()[:100]
-                for item in (raw_scope.get("paper_identifiers") or [])
-            ]
-            if value and _normalise_text(value) in _normalise_text(combined_source_text)
-        ][:8],
-        "dataset": _valid_source_field(raw_scope.get("dataset"), combined_source_text),
-        "model_or_method": _valid_source_field(raw_scope.get("model_or_method"), combined_source_text),
-        "model_version": _valid_source_field(raw_scope.get("model_version"), combined_source_text),
-        "metric": _valid_source_field(raw_scope.get("metric"), combined_source_text),
-        "baseline_or_comparator": _valid_source_field(
-            raw_scope.get("baseline_or_comparator"), combined_source_text
+        "claim_text": claim_text,
+        "paper_title": (
+            _valid_source_field(raw_scope.get("paper_title"), combined_source_text)
+            if claim_found else None
         ),
-        "conditions": _valid_source_field(raw_scope.get("conditions"), combined_source_text),
-        "time_scope": _valid_source_field(raw_scope.get("time_scope"), combined_source_text),
-        "subclaims": subclaims if claim_found else [],
+        "paper_identifiers": paper_identifiers if claim_found else [],
+        "dataset": (
+            _valid_source_field(raw_scope.get("dataset"), combined_source_text)
+            if claim_found else None
+        ),
+        "model_or_method": (
+            _valid_source_field(raw_scope.get("model_or_method"), combined_source_text)
+            if claim_found else None
+        ),
+        "model_version": (
+            _valid_source_field(raw_scope.get("model_version"), combined_source_text)
+            if claim_found else None
+        ),
+        "metric": (
+            _valid_source_field(raw_scope.get("metric"), combined_source_text)
+            if claim_found else None
+        ),
+        "baseline_or_comparator": (
+            _valid_source_field(raw_scope.get("baseline_or_comparator"), combined_source_text)
+            if claim_found else None
+        ),
+        "conditions": (
+            _valid_source_field(raw_scope.get("conditions"), combined_source_text)
+            if claim_found else None
+        ),
+        "time_scope": (
+            _valid_source_field(raw_scope.get("time_scope"), combined_source_text)
+            if claim_found else None
+        ),
+        "subclaims": subclaims,
         "original_source_excerpt": source_excerpt if source_excerpt_found else None,
         # An exact quote in an uploaded file is only a candidate until the
         # document identity is matched to the extracted original paper.
@@ -485,6 +652,19 @@ def _build_document_evidence(
         text_parts = [doc.page_content.strip() for doc in grouped_docs if doc.page_content.strip()]
         metadata = grouped_docs[0].metadata or {} if grouped_docs else {}
         full_text = "\n\n".join(text_parts)[:MAX_SOURCE_TEXT_CHARS]
+        identifiers = [
+            str(metadata.get(key)).strip()
+            for key in ("doi", "arxiv_id")
+            if metadata.get(key)
+        ]
+        stable_identifier = next(
+            (
+                canonical
+                for canonical in (_canonical_identifier(value) for value in identifiers)
+                if canonical.startswith(("doi:", "arxiv:"))
+            ),
+            None,
+        )
         evidence.append({
             "evidence_id": entry["citation_id"],
             "source_kind": "active_session_document",
@@ -496,7 +676,10 @@ def _build_document_evidence(
             "published_date": entry.get("published_date") or metadata.get("published_date"),
             "publication_source_type": "uploaded document; original publication status not independently verified",
             "content": full_text,
-            "source_identity": _source_identity(entry.get("url") or entry.get("source") or "", entry.get("title") or ""),
+            "identifiers": identifiers,
+            "source_identity": stable_identifier or _source_identity(
+                entry.get("url") or entry.get("source") or "", entry.get("title") or ""
+            ),
             "quote_verification_available": True,
             "manifest_entry": entry,
         })
@@ -592,7 +775,11 @@ def _assessment_prompt(scope: dict, evidence_records: list[dict]) -> str:
         "A search snippet without extracted source-page content can be used only as discovery/context "
         "and must not be described as direct quote-verified evidence. Do not label a paper as peer-reviewed unless the supplied record itself "
         "explicitly establishes that status. Study design must be unknown unless it is evident "
-        "from the supplied passage.\n"
+        "from the supplied passage. Mark a review, survey, meta-analysis or second-hand summary as "
+        "survey_or_review or secondary_summary rather than as the study design of research it cites. "
+        "Only an identifiable primary empirical, observational, theoretical, benchmark or replication "
+        "study may be eligible to determine the verdict. Reviews, secondary summaries, documentation, "
+        "other and unknown study designs may provide context but must not determine the verdict.\n"
         "CRITICAL QUOTE RULE: evidence_excerpt must be a verbatim, contiguous quotation copied "
         "from that source's supplied passage. Use a short 8-35 word excerpt. If no exact passage "
         "supports your assessment, leave evidence_excerpt empty and do not make a direct claim.\n"
@@ -640,35 +827,35 @@ def _subclaim_outcomes(
     matrix: list[dict],
     model_subclaims: list[dict],
 ) -> list[dict]:
-    # The model-proposed subclaim summaries are intentionally not displayed.
-    # A valid source quote proves provenance, not that arbitrary explanatory
-    # prose semantically follows from it. Keep the summary deterministic.
+    # Model-proposed subclaim summaries are intentionally not displayed.
+    # A valid source quote proves provenance, not semantic entailment.
     outcomes = []
     for subclaim in scope.get("subclaims") or []:
         subclaim_id = subclaim["id"]
         related = [
             item for item in matrix
             if subclaim_id in (item.get("subclaim_ids") or [])
-            and item.get("quote_verified")
-            and item.get("directness") == "direct"
-            and item.get("relationship") in _ALLOWED_RELATIONS - {"original_source", "unrelated"}
+            and item.get("verdict_eligible") is True
         ]
         relations = {item["relationship"] for item in related}
         verdict = _relationship_verdict([item["relationship"] for item in related])
         evidence_ids = sorted({item["evidence_id"] for item in related})
 
         if not related:
-            summary = "No direct quote-verified evidence was found for this subclaim."
+            summary = (
+                "No direct, quote-verified primary-study evidence eligible for the verdict "
+                "was found for this subclaim."
+            )
         elif relations & _SUPPORTED_RELATIONS and relations & _CONTRADICTING_RELATIONS:
             summary = "Direct quote-verified evidence both supports and contradicts this subclaim."
         elif "qualifies" in relations:
-            summary = "Direct quote-verified evidence qualifies this subclaim or limits its scope."
+            summary = "Direct quote-verified primary-study evidence qualifies this subclaim or limits its scope."
         elif relations & _SUPPORTED_RELATIONS:
-            summary = "Direct quote-verified supporting evidence was found for this subclaim."
+            summary = "Direct quote-verified supporting primary-study evidence was found for this subclaim."
         elif relations & _CONTRADICTING_RELATIONS:
-            summary = "Direct quote-verified contradicting evidence was found for this subclaim."
+            summary = "Direct quote-verified contradicting primary-study evidence was found for this subclaim."
         else:
-            summary = "No direct quote-verified evidence was found for this subclaim."
+            summary = "No direct, quote-verified primary-study evidence eligible for the verdict was found."
 
         outcomes.append({
             "subclaim_id": subclaim_id,
@@ -679,13 +866,12 @@ def _subclaim_outcomes(
         })
     return outcomes
 
+
 def _overall_verdict(subclaim_outcomes: list[dict], matrix: list[dict]) -> str:
     direct_relations = [
         item["relationship"]
         for item in matrix
-        if item.get("quote_verified")
-        and item.get("directness") == "direct"
-        and item.get("relationship") in _ALLOWED_RELATIONS - {"original_source", "unrelated"}
+        if item.get("verdict_eligible") is True
     ]
     if not direct_relations:
         return "inconclusive"
@@ -1079,6 +1265,43 @@ def run_claim_verification(
         directness = str(assessment.get("directness") or "background")
         if directness not in _ALLOWED_DIRECTNESS:
             directness = "background"
+        study_design = str(assessment.get("study_design") or "unknown")
+        if study_design not in {
+            "experimental", "observational", "theoretical", "benchmark",
+            "replication", "survey_or_review", "secondary_summary",
+            "documentation", "other", "unknown",
+        }:
+            study_design = "unknown"
+
+        eligibility_reason = None
+        if not quote_verified:
+            eligibility_reason = (
+                "The source did not provide an exact, quote-verifiable passage mapped to a valid subclaim."
+            )
+        elif relationship not in (_SUPPORTED_RELATIONS | _CONTRADICTING_RELATIONS | {"qualifies"}):
+            eligibility_reason = (
+                "This source relationship is contextual or unrelated and cannot determine the verdict."
+            )
+        elif directness != "direct":
+            eligibility_reason = (
+                "The model classified this passage as indirect or background evidence; it cannot determine the verdict."
+            )
+        elif study_design not in _VERDICT_ELIGIBLE_STUDY_DESIGNS:
+            eligibility_reason = (
+                f"The source study design is '{study_design}', which is secondary, non-primary, or unknown; "
+                "it is retained for context but cannot determine the verdict."
+            )
+
+        verdict_eligible = eligibility_reason is None
+        if not quote_verified:
+            accepted_assessment = (
+                "The proposed relationship was not accepted because its quotation could not be verified verbatim in this source."
+            )
+        elif not verdict_eligible:
+            accepted_assessment = eligibility_reason
+        else:
+            accepted_assessment = str(assessment.get("assessment") or "").strip()[:800]
+
         validated_by_id[evidence_id] = {
             "evidence_id": evidence_id,
             "relationship": relationship if quote_verified else "unverified",
@@ -1086,12 +1309,10 @@ def run_claim_verification(
             "subclaim_ids": list(dict.fromkeys(subclaim_ids)),
             "evidence_excerpt": excerpt if quote_verified else None,
             "quote_verified": quote_verified,
-            "assessment": (
-                str(assessment.get("assessment") or "").strip()[:800]
-                if quote_verified else
-                "The proposed relationship was not accepted because its quotation could not be verified verbatim in this source."
-            ),
-            "study_design": str(assessment.get("study_design") or "unknown")[:80],
+            "verdict_eligible": verdict_eligible,
+            "verdict_eligibility_reason": eligibility_reason,
+            "assessment": accepted_assessment,
+            "study_design": study_design,
         }
 
     matrix: list[dict] = []
@@ -1107,6 +1328,8 @@ def run_claim_verification(
                 "subclaim_ids": [],
                 "evidence_excerpt": None,
                 "quote_verified": False,
+                "verdict_eligible": False,
+                "verdict_eligibility_reason": "No validated direct primary-study assessment was returned for this source.",
                 "assessment": (
                     "The assessment model did not return a verifiable quotation for this source."
                 ),
@@ -1126,6 +1349,8 @@ def run_claim_verification(
                     scope["original_source_excerpt"] if exact_original_excerpt else None
                 ),
                 "quote_verified": exact_original_excerpt,
+                "verdict_eligible": False,
+                "verdict_eligibility_reason": "The original paper establishes the reported claim; it is not independent validation.",
                 "assessment": (
                     "This is a verbatim passage from the identity-matched original source; it records what the paper claimed, not independent validation."
                     if exact_original_excerpt else
@@ -1143,6 +1368,8 @@ def run_claim_verification(
                 "subclaim_ids": [],
                 "evidence_excerpt": scope.get("original_source_excerpt"),
                 "quote_verified": True,
+                "verdict_eligible": False,
+                "verdict_eligibility_reason": "The document identity as the original paper is unconfirmed; this passage is retained as a candidate only.",
                 "assessment": (
                     "A matching passage exists in this uploaded document, but its identity as the "
                     "original paper could not be confirmed from the title or DOI/arXiv identifier. "
@@ -1171,10 +1398,7 @@ def run_claim_verification(
         if scope["claim_found"] else "inconclusive"
     )
     direct_evidence_count = sum(
-        1 for item in matrix
-        if item.get("quote_verified")
-        and item.get("directness") == "direct"
-        and item.get("relationship") in _ALLOWED_RELATIONS - {"original_source", "unrelated"}
+        1 for item in matrix if item.get("verdict_eligible") is True
     )
     verdict_summary = _verdict_summary(verdict_code, direct_evidence_count)
 
@@ -1187,6 +1411,7 @@ def run_claim_verification(
         "tavily_raw_result_count": raw_result_count,
         "unique_web_sources": len(verification_results),
         "sources_with_raw_content": sum(1 for item in verification_results if item.get("raw_content")),
+        "verdict_eligible_evidence_count": direct_evidence_count,
         "assessment_status": "failed" if assessment_error else (
             "completed" if model_assessments else "no_assessments"
         ),

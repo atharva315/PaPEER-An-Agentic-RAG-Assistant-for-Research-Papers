@@ -1632,6 +1632,7 @@ def _build_turn_audit_record(
                 for key in (
                     "evidence_id", "title", "url", "source_kind", "relationship",
                     "directness", "subclaim_ids", "evidence_excerpt", "quote_verified",
+                    "verdict_eligible", "verdict_eligibility_reason", "study_design",
                     "published_date", "publication_source_type",
                 )
             }
@@ -1847,8 +1848,15 @@ def generate_answer_node(state: RAGState) -> dict:
                 date_text = f"; Tavily-reported date: {date}" if date else ""
                 subclaims = ", ".join(item.get("subclaim_ids") or [])
                 scope_text = f"; subclaims: {subclaims}" if subclaims else ""
+                if item.get("verdict_eligible") is True:
+                    eligibility_text = "; counted in verdict"
+                elif item.get("quote_verified"):
+                    eligibility_text = "; context only, not counted in verdict"
+                else:
+                    eligibility_text = "; not verdict-eligible"
                 answer_parts.append(
-                    f"- **{title}**{citation} — **{relation}** ({directness}; {source_type}{date_text}{scope_text})."
+                    f"- **{title}**{citation} — **{relation}** "
+                    f"({directness}; {source_type}{date_text}{scope_text}{eligibility_text})."
                 )
                 excerpt = item.get("evidence_excerpt")
                 if item.get("quote_verified") and excerpt:
@@ -1892,6 +1900,7 @@ def generate_answer_node(state: RAGState) -> dict:
             f"{coverage.get('unique_web_sources', 0)} unique web source(s) were retained.",
             f"- Tavily Basic searches: {succeeded} of {attempts} query attempts succeeded; "
             f"{coverage.get('sources_with_raw_content', 0)} source(s) supplied extracted page content.",
+            f"- Direct primary-study evidence eligible for the verdict: {coverage.get('verdict_eligible_evidence_count', 0)} source(s).",
             "- Search results are not exhaustive. A missing result, unavailable source or failed query "
             "does not prove that the original claim is true or false.",
         ])
