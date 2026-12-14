@@ -895,3 +895,138 @@ def test_duplicate_source_evidence_count_is_not_limited_by_snippet_preview_cap()
     assert len(results[0]["snippet_samples"]) == 3
     assert results[0]["search_types"] == [f"query_{i}" for i in range(5)]
 
+
+
+
+def test_one_source_can_assess_different_subclaims_with_different_relationships():
+    support_quote = (
+        "On Dataset Y, Model X version 2 achieved 92% accuracy under protocol P."
+    )
+    contradiction_quote = (
+        "In a separate comparison, Model X version 2 exceeded Baseline Z by one percentage point under protocol P."
+    )
+    source_text = support_quote + "\n\n" + contradiction_quote
+    result, _ = _run(
+        search_results=[{
+            "title": "Independent mixed evaluation",
+            "url": "https://example.org/independent-mixed-evaluation",
+            "content": "The study reports separate metric and baseline comparisons.",
+            "raw_content": source_text,
+            "published_date": "2026-11-04",
+        }],
+        assessments=[
+            _model_evidence(
+                "W1",
+                relationship="supports",
+                quote=support_quote,
+                subclaim_ids=["C1"],
+            ),
+            _model_evidence(
+                "W1",
+                relationship="contradicts",
+                quote=contradiction_quote,
+                subclaim_ids=["C2"],
+            ),
+        ],
+    )
+
+    source_rows = [
+        item for item in result["claim_evidence_matrix"]
+        if item["evidence_id"] == "W1"
+    ]
+    by_subclaim = {
+        item["subclaim_ids"][0]: item for item in source_rows
+    }
+    outcomes = {
+        item["subclaim_id"]: item["verdict"]
+        for item in result["claim_subclaim_outcomes"]
+    }
+
+    assert len(source_rows) == 2
+    assert by_subclaim["C1"]["relationship"] == "supports"
+    assert by_subclaim["C2"]["relationship"] == "contradicts"
+    assert by_subclaim["C1"]["verdict_eligible"] is True
+    assert by_subclaim["C2"]["verdict_eligible"] is True
+    assert outcomes == {"C1": "supported", "C2": "contradicted"}
+    assert result["claim_verdict_code"] == "partially_supported"
+    # Two source/subclaim rows refer to one unique paper, not two independent sources.
+    assert result["claim_coverage"]["verdict_eligible_evidence_count"] == 1
+    assert result["claim_coverage"]["verdict_eligible_source_subclaim_assessment_count"] == 2
+    assert result["claim_coverage"]["ambiguous_source_subclaim_assessment_count"] == 0
+
+
+def test_conflicting_assessments_for_same_source_and_subclaim_are_excluded():
+    support_quote = (
+        "On Dataset Y, Model X version 2 achieved 92% accuracy under protocol P."
+    )
+    contradiction_quote = (
+        "In a separate comparison, Model X version 2 exceeded Baseline Z by one percentage point under protocol P."
+    )
+    result, _ = _run(
+        scope={
+            **_scope_payload(),
+            "subclaims": [
+                {"id": "C1", "text": CLAIM},
+            ],
+        },
+        search_results=[{
+            "title": "Independent mixed evaluation",
+            "url": "https://example.org/conflicting-evaluation",
+            "content": "The study reports two comparisons.",
+            "raw_content": support_quote + "\n\n" + contradiction_quote,
+            "published_date": "2026-11-04",
+        }],
+        assessments=[
+            _model_evidence(
+                "W1",
+                relationship="supports",
+                quote=support_quote,
+                subclaim_ids=["C1"],
+            ),
+            _model_evidence(
+                "W1",
+                relationship="contradicts",
+                quote=contradiction_quote,
+                subclaim_ids=["C1"],
+            ),
+        ],
+    )
+
+    row = next(
+        item for item in result["claim_evidence_matrix"]
+        if item["evidence_id"] == "W1"
+    )
+    assert row["relationship"] == "ambiguous"
+    assert row["quote_verified"] is True
+    assert row["verdict_eligible"] is False
+    assert "Conflicting model-assessed relationships" in row["assessment"]
+    assert result["claim_subclaim_outcomes"][0]["verdict"] == "inconclusive"
+    assert result["claim_verdict_code"] == "inconclusive"
+    assert result["claim_coverage"]["verdict_eligible_evidence_count"] == 0
+    assert result["claim_coverage"]["ambiguous_source_subclaim_assessment_count"] == 1
+
+
+def test_identical_duplicate_source_subclaim_assessments_are_deduplicated():
+    scope = {
+        **_scope_payload(),
+        "subclaims": [
+            {"id": "C1", "text": "Model X version 2 achieved 92% accuracy on Dataset Y."},
+        ],
+    }
+    result, _ = _run(
+        scope=scope,
+        assessments=[
+            _model_evidence("W1", relationship="supports", quote=SUPPORT_PASSAGE, subclaim_ids=["C1"]),
+            _model_evidence("W1", relationship="supports", quote=SUPPORT_PASSAGE, subclaim_ids=["C1"]),
+        ],
+    )
+
+    source_rows = [
+        item for item in result["claim_evidence_matrix"]
+        if item["evidence_id"] == "W1"
+    ]
+    assert len(source_rows) == 1
+    assert source_rows[0]["verdict_eligible"] is True
+    assert result["claim_verdict_code"] == "supported"
+    assert result["claim_coverage"]["verdict_eligible_evidence_count"] == 1
+    assert result["claim_coverage"]["ambiguous_source_subclaim_assessment_count"] == 0
