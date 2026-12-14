@@ -124,7 +124,7 @@ The owner confirmed that progressive output appeared in the local app and suppli
 - The uploaded-manual source map included three records: formula/section plus the page-6 and page-14 tables.
 - The three returned Tavily records were described as a Facebook post about Meridian Health Services and SEC exhibits for unrelated agreements. These are not evidence of an update to the Meridian Arcworks manual.
 
-This confirms visible streaming for a mixed retrieval turn; it is not a broad accuracy benchmark. The result is a baseline for Task 2A (retrieved policy/table evidence coverage, candidate redundancy and calculation-input completeness) and Task 2B (irrelevant web candidates, source authority and topicality). An irrelevant/empty result set must not be interpreted as proof that no official update exists.
+This confirms visible streaming for a mixed retrieval turn; it is not a broad accuracy benchmark. The result is a combined Task 2 baseline: inspect policy/table evidence coverage, candidate redundancy, calculation-input completeness, and why unrelated web candidates appeared. An irrelevant/empty result set must not be interpreted as proof that no official update exists.
 
 ### Local synchronization pending
 
@@ -152,7 +152,7 @@ Task 2 combines the two retrieval workstreams. The branch keeps the existing ret
 
 - The BM25 index is created lazily, once per active Qdrant session collection, on the first retrieval.
 - Existing `page_content` payloads are indexed in place. Do not recreate collections, re-upload documents, regenerate dense vectors, change point IDs, or change the ingestion pipeline.
-- The branch checks the Qdrant server version before creating the index. Native text-query/BM25 support requires server API 1.20.0 or newer. If the connected cluster is older or the payload field has an incompatible existing index, retrieval fails with an explicit compatibility error rather than deleting/replacing data or silently falling back to dense-only results.
+- The branch checks the Qdrant server version before creating the index. Native text-query/BM25 support requires server API 1.20.0 or newer. If the connected cluster is older or the payload field has an incompatible existing index, retrieval fails with an explicit compatibility error rather than deleting/replacing data or silently falling back to dense-only results. If a text index already exists without BM25 scoring, its tokenizer and other settings are preserved while BM25 scoring is enabled; if those settings cannot be read safely, the index is not rebuilt with guessed defaults.
 - The first retrieval against a previously unindexed session collection includes the one-time index-build operation and additional text-index storage. Subsequent searches reuse it; no second embedding model is invoked.
 - Qdrant server version and actual existing payload schema still need confirmation during the owner's local test. Do not assume the owner's Cloud cluster version from the Python client version.
 
