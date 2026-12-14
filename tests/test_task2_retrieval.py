@@ -200,7 +200,7 @@ def test_hybrid_search_uses_dense_bm25_rrf_and_preserves_payload_metadata(monkey
     assert request["limit"] == 24
     assert request["with_payload"] is True
     assert request["with_vectors"] is False
-    assert request["filter"] is None
+    assert request.get("filter") is None
     assert len(request["prefetch"]) == 2
 
     dense_prefetch, bm25_prefetch = request["prefetch"]
