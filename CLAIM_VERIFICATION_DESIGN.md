@@ -1,6 +1,6 @@
 # PaPEER — Claim Verification Redesign (Task 3)
 
-**Status:** Feature-branch implementation complete for the current scope; GitHub Actions run [#153](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49342504201) passed **97 tests, 2 warnings** at code/test commit `67488301cfe12c0e07f569338e07df3abadaefb4`. Owner local/live validation is pending.  
+**Status:** Task 3 redesign and current source/subclaim assessment fix are implemented on this feature branch. GitHub Actions run [#175](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49366780351) passed **111 tests, 2 warnings** at test commit `2a27ec414cd14e844b536c073292b555c7b1dd71`; branch head `d0cb1fb67b72757df5a5a223dca297c76a6442a3` subsequently contains a design-document-only follow-up. The new regression coverage confirms per-subclaim relationships for the same source, conflict rejection and duplicate deduplication. Owner local/live validation is pending.  
 **Branch:** \`feature/claim-verification-redesign\`  
 **Base:** Task 2 merge commit \`28d7c7006bd1c588cad143c1a75cad101abd98a9\`  
 **Scope:** Claim-verification route only. This design does not replace ordinary RAG retrieval, ingestion, main-chat streaming or persistence.
@@ -214,7 +214,7 @@ New \`tests/test_claim_verification.py\` is intended to cover:
 
 Existing \`tests/test_rag_graph.py\` and \`tests/test_main_chat_streaming.py\` also cover the graph wrapper, citations/source-map mapping, graph audit and the unchanged claim-verification display path.
 
-GitHub Actions run [#153](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49342504201) passed **97 tests, 2 warnings**, including Python compilation, parser import smoke checks and the full mocked suite. The test suite does not exercise the owner's live Gemini/Tavily/Qdrant accounts. Owner local and live validation is still required before merge.
+GitHub Actions run [#175](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49366780351) passed **111 tests, 2 warnings**, including the three new source/subclaim-assessment regressions, Python compilation, parser import smoke checks and the full mocked suite. This supersedes the earlier 97-test run #153. The test suite does not exercise the owner's live Gemini/Tavily/Qdrant accounts. Owner local and live validation is still required before merge.
 
 ## 10. Owner local acceptance plan
 
