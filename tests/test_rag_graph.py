@@ -822,3 +822,43 @@ def test_claim_answer_matches_superseding_paper_across_arxiv_url_variants():
     assert result["turn_audit"][0]["citation_ids_in_answer"] == ["W1"]
     assert result["turn_audit"][0]["unmapped_citation_ids"] == []
     assert result["turn_audit"][0]["missing_inline_citations"] is False
+
+
+
+def test_citation_id_extraction_handles_comma_separated_groups():
+    answer = "The target is 10% [S1, S3]. The multiplier is 1.2 [S2]."
+    assert rag_graph._extract_citation_ids(answer) == ["S1", "S3", "S2"]
+    assert rag_graph._normalise_answer_without_citations(answer) == (
+        "The target is 10%. The multiplier is 1.2."
+    )
+
+
+def test_grouped_citations_are_validated_in_source_map_repair_and_turn_audit():
+    manifest = [
+        {"citation_id": "S1", "label": "[S1]", "source_kind": "document", "title": "Policy A"},
+        {"citation_id": "S2", "label": "[S2]", "source_kind": "document", "title": "Policy B"},
+        {"citation_id": "W1", "label": "[W1]", "source_kind": "web", "title": "Web source"},
+    ]
+    answer = "The formula is supported by both policies [S1, S2]. The search confirms context [W1]."
+
+    repaired, attempted, succeeded = rag_graph._repair_missing_inline_citations(answer, manifest)
+    mapped, cited, unmapped = rag_graph._append_source_map(answer, manifest)
+    audit = rag_graph._build_turn_audit_record(
+        {
+            "route": "retrieve",
+            "original_query": "Check the combined citations.",
+            "messages": [HumanMessage(content="Check the combined citations.")],
+        },
+        answer,
+        manifest,
+    )
+
+    assert repaired == answer
+    assert attempted is False
+    assert succeeded is None
+    assert cited == ["S1", "S2", "W1"]
+    assert unmapped == []
+    assert "Citation IDs in the answer resolve" in mapped
+    assert audit["citation_ids_in_answer"] == ["S1", "S2", "W1"]
+    assert audit["unmapped_citation_ids"] == []
+    assert audit["missing_inline_citations"] is False
