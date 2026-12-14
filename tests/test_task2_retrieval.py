@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from langchain_core.documents import Document
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from qdrant_client.http import models
 
 from backend import rag_graph, vector_store
@@ -309,6 +311,122 @@ def test_tavily_basic_search_deduplicates_tracking_variants_and_exposes_source_m
     assert "published=2026-12-12" in result[0].content
     assert "tavily_score=0.940" in result[0].content
 
+
+
+def test_tavily_rejects_previous_meridian_entity_mismatch_results(monkeypatch):
+    fixture_path = Path(__file__).parent / "fixtures" / "tavily_entity_mismatch_results.json"
+    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+
+    class FakeTavily:
+        def __init__(self, api_key):
+            pass
+
+        def search(self, query, *, max_results, search_depth):
+            assert query == fixture["optimized_query"]
+            assert max_results == 3
+            assert search_depth == "basic"
+            return {"results": fixture["results"]}
+
+    monkeypatch.setattr(rag_graph, "TavilyClient", FakeTavily)
+
+    result = rag_graph.web_search.func(
+        optimized_query=fixture["optimized_query"],
+        max_results=3,
+        current_docs=[],
+        tool_call_id="call-meridian-mismatch",
+        entity_name=fixture["entity_name"],
+    )
+
+    assert len(result) == 1
+    assert isinstance(result[0], ToolMessage)
+    message = result[0].content
+    assert "**0 matched the requested entity 'Meridian Arcworks'**" in message
+    assert "3 mismatched result(s) were excluded" in message
+    assert "NOT added to answer evidence" in message
+    assert "facebook.com" in message
+    assert "sec.gov" in message
+    assert "Meridian Health Services" in message
+    assert "Meridian Arcworks" in message
+    assert fixture["expected"]["accepted_results"] == 0
+    assert fixture["expected"]["excluded_results"] == 3
+
+
+def test_tavily_keeps_exact_entity_match_and_marks_match_provenance(monkeypatch):
+    class FakeTavily:
+        def __init__(self, api_key):
+            pass
+
+        def search(self, query, *, max_results, search_depth):
+            return {
+                "results": [
+                    {
+                        "title": "FY26 performance bonus update",
+                        "url": "https://www.meridianarcworks.com/news/bonus-update",
+                        "content": "The FY26 performance bonus programme was updated.",
+                        "published_date": "2026-12-12",
+                        "score": 0.91,
+                    },
+                    {
+                        "title": "Meridian Health Services bonus news",
+                        "url": "https://example.org/meridian-health",
+                        "content": "A separate health-services organization's bonus news.",
+                        "score": 0.99,
+                    },
+                ]
+            }
+
+    monkeypatch.setattr(rag_graph, "TavilyClient", FakeTavily)
+
+    result = rag_graph.web_search.func(
+        optimized_query="Meridian Arcworks FY26 performance bonus update",
+        max_results=3,
+        current_docs=[],
+        tool_call_id="call-meridian-match",
+        entity_name="Meridian Arcworks",
+    )
+
+    assert len(result) == 2
+    assert isinstance(result[0], ToolMessage)
+    assert "kept 1 result(s) matching 'Meridian Arcworks'" in result[0].content
+    assert "excluded 1 mismatched result(s)" in result[0].content
+
+    docs = result[1].update["retrieved_docs"]
+    assert len(docs) == 1
+    assert docs[0].metadata["entity_name"] == "Meridian Arcworks"
+    assert docs[0].metadata["entity_match"] is True
+    assert docs[0].metadata["entity_match_method"] == "url_compact"
+    manifest = rag_graph._build_document_citation_manifest(docs)
+    assert manifest[0]["domain"] == "meridianarcworks.com"
+    assert manifest[0]["entity_name"] == "Meridian Arcworks"
+    assert manifest[0]["entity_match"] is True
+    assert manifest[0]["entity_match_method"] == "url_compact"
+
+
+def test_web_search_trace_records_the_named_entity_argument():
+    user = HumanMessage(content="Find official updates for Meridian Arcworks.")
+    call = AIMessage(
+        content="",
+        tool_calls=[{
+            "name": "web_search",
+            "args": {
+                "optimized_query": "Meridian Arcworks official bonus update",
+                "max_results": 3,
+                "entity_name": "Meridian Arcworks",
+            },
+            "id": "call-web-entity",
+            "type": "tool_call",
+        }],
+    )
+    result = ToolMessage(
+        content="Tavily returned 3 results; 0 matched the named entity.",
+        tool_call_id="call-web-entity",
+    )
+
+    trace = rag_graph._collect_current_turn_tool_trace([user, call, result])
+
+    assert trace["tool_calls"][0]["tool"] == "web_search"
+    assert trace["tool_calls"][0]["arguments"]["entity_name"] == "Meridian Arcworks"
+    assert "0 matched" in trace["tool_results"][0]["result_preview"]
 
 
 def test_tavily_search_skips_pages_already_retrieved_in_the_same_turn(monkeypatch):
