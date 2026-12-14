@@ -173,9 +173,10 @@ def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch)
     captured = {}
 
     class FakeLLM:
-        def invoke(self, messages):
+        def stream(self, messages):
             captured["prompt"] = messages[-1]["content"]
-            return SimpleNamespace(content="The policy target is 10% [S1].")
+            yield SimpleNamespace(content="The policy target is ")
+            yield SimpleNamespace(content="10% [S1].")
 
     monkeypatch.setattr(rag_graph, "llm", FakeLLM())
     result = rag_graph.generate_answer_node({
@@ -268,9 +269,10 @@ def test_direct_answer_uses_original_question(monkeypatch):
     captured = {}
 
     class FakeLLM:
-        def invoke(self, messages):
+        def stream(self, messages):
             captured["prompt"] = messages[-1]["content"]
-            return SimpleNamespace(content="Softmax converts logits into probabilities.")
+            yield SimpleNamespace(content="Softmax converts logits ")
+            yield SimpleNamespace(content="into probabilities.")
 
     monkeypatch.setattr(rag_graph, "llm", FakeLLM())
     result = rag_graph.generate_answer_node({
@@ -524,6 +526,8 @@ def test_claim_answer_maps_superseding_paper_to_matching_tavily_url():
 
 def test_audit_flags_missing_inline_citation_even_when_source_map_is_appended(monkeypatch):
     class FakeLLM:
+        def stream(self, messages):
+            yield SimpleNamespace(content="The policy target is 10%.")
         def invoke(self, messages):
             return SimpleNamespace(content="The policy target is 10%.")
 
@@ -643,10 +647,11 @@ def test_citation_repair_adds_valid_inline_label_without_rewriting_answer(monkey
     calls = {"count": 0}
 
     class FakeLLM:
+        def stream(self, messages):
+            calls["count"] += 1
+            yield SimpleNamespace(content="The L3 bonus target is 10% of CTC.")
         def invoke(self, messages):
             calls["count"] += 1
-            if calls["count"] == 1:
-                return SimpleNamespace(content="The L3 bonus target is 10% of CTC.")
             return SimpleNamespace(content="The L3 bonus target is 10% of CTC [S1].")
 
     monkeypatch.setattr(rag_graph, "llm", FakeLLM())
@@ -673,10 +678,11 @@ def test_citation_repair_rejects_rewritten_answer_and_preserves_original(monkeyp
     calls = {"count": 0}
 
     class FakeLLM:
+        def stream(self, messages):
+            calls["count"] += 1
+            yield SimpleNamespace(content="The L3 bonus target is 10%.")
         def invoke(self, messages):
             calls["count"] += 1
-            if calls["count"] == 1:
-                return SimpleNamespace(content="The L3 bonus target is 10%.")
             return SimpleNamespace(content="The L3 bonus target equals 10% [S1].")
 
     monkeypatch.setattr(rag_graph, "llm", FakeLLM())

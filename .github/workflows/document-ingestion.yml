@@ -7,6 +7,7 @@ on:
       - feature/high-accuracy-document-ingestion
       - feature/retrieval-answer-quality
       - feature/citation-graph-state-traceability
+      - feature/main-chat-streaming
     paths:
       - "backend/**"
       - "app.py"
@@ -75,4 +76,4 @@ jobs:
         run: python -m compileall -q backend app.py tests scripts
 
       - name: Run ingestion and retrieval unit tests
-        run: python -m pytest tests/test_document_ingestion.py tests/test_vector_store_indexing.py tests/test_rag_graph.py -q
+        run: python -m pytest tests -q

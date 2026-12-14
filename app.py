@@ -20,6 +20,7 @@ from backend.config import (
 from backend.llm_utils import content_to_text, user_facing_error
 
 from backend.btw_handler import handle_btw
+from backend.streaming import stream_graph_response
 from backend.paper_loader import build_asset_dir, load_arxiv, load_document, load_webpage
 from backend.rag_graph import build_graph
 from backend.vector_store import (
@@ -540,31 +541,68 @@ if prompt := st.chat_input("Ask about your papers, verify a claim, or search the
         }
         config = {"configurable": {"thread_id": active_sid}}
 
-        with st.chat_message("assistant"):
-            try:
-                # generate_answer_node currently uses model.invoke(), not a
-                # token-streaming API. Read the completed graph result once
-                # instead of concatenating messages-mode callback events.
-                with st.spinner("Researching and generating your answer..."):
-                    graph_result = graph.invoke(input_state, config)
+        response_text: str | None = None
+        streamed_parts: list[str] = []
+        first_answer_chunk_seconds: list[float | None] = [None]
+        request_started_at = time.perf_counter()
 
-                response_text = (
-                    content_to_text(graph_result.get("answer"))
-                    or "No response generated."
+        with st.chat_message("assistant"):
+            answer_placeholder = st.empty()
+            status_placeholder = st.empty()
+
+            def render_answer_delta(delta: str) -> None:
+                if first_answer_chunk_seconds[0] is None:
+                    first_answer_chunk_seconds[0] = (
+                        time.perf_counter() - request_started_at
+                    )
+                streamed_parts.append(delta)
+                status_placeholder.empty()
+                answer_placeholder.markdown("".join(streamed_parts) + "▌")
+
+            def render_status(status: str) -> None:
+                status_placeholder.caption(status)
+
+            try:
+                status_placeholder.caption("Starting your request…")
+                response_text = stream_graph_response(
+                    graph,
+                    input_state,
+                    config,
+                    on_delta=render_answer_delta,
+                    on_status=render_status,
                 )
-                st.markdown(response_text)
+                total_elapsed_seconds = time.perf_counter() - request_started_at
+                first_chunk_label = (
+                    f"First answer chunk: {first_answer_chunk_seconds[0]:.2f}s"
+                    if first_answer_chunk_seconds[0] is not None
+                    else "No progressive answer text was emitted"
+                )
+                status_placeholder.caption(
+                    f"{first_chunk_label} · Total: {total_elapsed_seconds:.2f}s"
+                )
+                # Replace the transient stream with the exact answer recovered
+                # from the completed LangGraph checkpoint (including citations).
+                answer_placeholder.markdown(response_text)
 
             except Exception as exc:
-                logger.exception("PaPEER LangGraph execution failed")
-                response_text = user_facing_error(exc)
-                st.error(response_text)
+                logger.exception("PaPEER LangGraph streaming execution failed")
+                if streamed_parts:
+                    answer_placeholder.markdown("".join(streamed_parts))
+                status_placeholder.warning(
+                    "Generation was interrupted. This partial output was not saved "
+                    "as a completed assistant answer. Please retry."
+                )
+                st.error(user_facing_error(exc))
 
-        st.session_state.chats[active_sid].append(
-            {"role": "assistant", "content": response_text}
-        )
+        # Only a successfully checkpointed final answer enters chat history.
+        # A partial stream or failed run must never be stored as a completed turn.
+        if response_text is not None:
+            st.session_state.chats[active_sid].append(
+                {"role": "assistant", "content": response_text}
+            )
 
-        if is_first_message:
-            st.rerun()
+            if is_first_message:
+                st.rerun()
 
 # ── Latest graph state for the active chat ─────────────────────────────────────
 try:
