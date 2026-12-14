@@ -99,6 +99,39 @@ def _is_instruction_only_claim(claim_text: str, user_query: str) -> bool:
     return any(re.fullmatch(pattern, candidate) for pattern in patterns)
 
 
+_CLAIM_STOP_WORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from",
+    "in", "is", "it", "of", "on", "or", "the", "this", "that", "to",
+    "under", "was", "were", "with",
+}
+
+
+def _claim_matches_original_excerpt(claim_text: str, source_excerpt: str) -> bool:
+    """Conservatively link a paraphrased extracted claim to its quoted source."""
+    claim = _normalise_text(claim_text)
+    excerpt = _normalise_text(source_excerpt)
+    if not claim or not excerpt:
+        return False
+    if claim in excerpt:
+        return True
+
+    # Numerical values are high-salience scope anchors; never accept a paraphrase
+    # that silently changes them.
+    claim_numbers = re.findall(r"(?<![a-z])\d+(?:\.\d+)?%?", claim)
+    if any(number not in excerpt for number in claim_numbers):
+        return False
+
+    claim_terms = {
+        token for token in re.findall(r"[a-z0-9]+", claim)
+        if token not in _CLAIM_STOP_WORDS
+    }
+    excerpt_terms = set(re.findall(r"[a-z0-9]+", excerpt))
+    if len(claim_terms) < 3:
+        return False
+    overlap = len(claim_terms & excerpt_terms) / len(claim_terms)
+    return overlap >= 0.7
+
+
 def _canonical_identifier(value: str) -> str:
     """Normalize an explicit DOI or arXiv identifier for original-work matching."""
     raw = str(value or "").strip()
@@ -346,12 +379,21 @@ def _validate_scope(
         for item in document_records
     ) if source_excerpt else False
 
+    claim_text_appears_in_query = bool(
+        claim_text and _normalise_text(claim_text) in _normalise_text(user_query)
+    )
+    claim_text_appears_in_source = bool(
+        claim_text and any(
+            _normalise_text(claim_text) in _normalise_text(item.get("content") or "")
+            for item in document_records
+        )
+    )
     claim_text_found = bool(
-        claim_text
-        and (
-            _normalise_text(claim_text) in _normalise_text(user_query)
-            or _normalise_text(claim_text) in _normalise_text(combined_source_text)
-            or source_excerpt_found
+        claim_text_appears_in_query
+        or claim_text_appears_in_source
+        or (
+            source_excerpt_found
+            and _claim_matches_original_excerpt(claim_text, source_excerpt)
         )
     )
     claim_found = (
