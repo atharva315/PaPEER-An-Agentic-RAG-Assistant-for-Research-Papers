@@ -200,6 +200,40 @@ def _index_has_bm25_scoring(index_info: Any) -> bool:
     return str(scoring_type).lower() == "bm25"
 
 
+def _bm25_index_schema(existing_index: Any | None) -> models.TextIndexParams:
+    """Build a BM25 text-index schema without changing an existing text tokenizer."""
+    if existing_index is None:
+        return models.TextIndexParams(
+            type=models.TextIndexType.TEXT,
+            tokenizer=models.TokenizerType.WORD,
+            lowercase=True,
+            scoring=True,
+        )
+
+    params = getattr(existing_index, "params", None)
+    if isinstance(existing_index, dict):
+        params = existing_index.get("params", params)
+
+    if params is None:
+        raise QdrantBM25CompatibilityError(
+            "The existing page_content text index does not expose its settings. "
+            "PaPEER will not rebuild it with guessed tokenizer options."
+        )
+
+    if hasattr(params, "model_copy"):
+        return params.model_copy(update={"scoring": True})
+
+    if isinstance(params, dict):
+        preserved_params = dict(params)
+        preserved_params["scoring"] = True
+        return models.TextIndexParams.model_validate(preserved_params)
+
+    raise QdrantBM25CompatibilityError(
+        "Could not safely preserve the existing page_content text-index settings. "
+        "PaPEER will not replace the index automatically."
+    )
+
+
 def ensure_bm25_index(collection_name: str) -> None:
     """Create the native BM25 index once, using text already stored in Qdrant payloads.
 
@@ -236,12 +270,7 @@ def ensure_bm25_index(collection_name: str) -> None:
             qdrant_client.create_payload_index(
                 collection_name=collection_name,
                 field_name=BM25_PAYLOAD_FIELD,
-                field_schema=models.TextIndexParams(
-                    type=models.TextIndexType.TEXT,
-                    tokenizer=models.TokenizerType.WORD,
-                    lowercase=True,
-                    scoring=True,
-                ),
+                field_schema=_bm25_index_schema(existing_index),
                 wait=True,
             )
 
