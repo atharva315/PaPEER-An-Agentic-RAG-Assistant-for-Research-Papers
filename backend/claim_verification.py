@@ -85,6 +85,43 @@ def _canonical_identifier(value: str) -> str:
     return _normalise_text(raw)
 
 
+def _normalise_paper_title(value: str) -> str:
+    """Normalize common search-engine wrappers without fuzzy title matching."""
+    title = _normalise_text(value)
+    title = re.sub(
+        r"^\\s*\\[(?:pdf|arxiv[^]]*|\\d{4}\\.\\d{4,5}(?:v\\d+)?)\\]\\s*",
+        "",
+        title,
+        flags=re.IGNORECASE,
+    )
+    title = re.sub(r"^\\s*(?:pdf|preprint)\\s*[:\\-]\\s*", "", title)
+    title = re.sub(
+        r"\\s*(?:\\||[-–—])\\s*(?:arxiv|semantic scholar|google scholar|researchgate|"
+        r"acm digital library|ieee xplore|springer link|crossref|pubmed)\\s*$",
+        "",
+        title,
+        flags=re.IGNORECASE,
+    )
+    title = re.sub(r"\\s*\\[pdf\\]\\s*$", "", title, flags=re.IGNORECASE)
+    title = re.sub(r"\\.pdf\\s*$", "", title, flags=re.IGNORECASE)
+    return " ".join(re.findall(r"[a-z0-9]+", title))
+
+
+def _matches_original_paper(source: dict, scope: dict) -> bool:
+    """Require an exact normalized title or explicit DOI/arXiv identity match."""
+    original_title = _normalise_paper_title(scope.get("paper_title") or "")
+    source_title = _normalise_paper_title(source.get("title") or "")
+    if original_title and source_title and original_title == source_title:
+        return True
+
+    original_identifiers = {
+        _canonical_identifier(value)
+        for value in (scope.get("paper_identifiers") or [])
+    }
+    source_identity = _canonical_identifier(source.get("source_identity") or "")
+    return bool(source_identity and source_identity in original_identifiers)
+
+
 def _source_identity(url: str, title: str = "", content: str = "") -> str:
     # Canonical identifiers must come from the result URL itself. A DOI or
     # arXiv reference mentioned in a result's body may refer to a cited paper,
@@ -159,8 +196,14 @@ def _normalise_search_batches(batches: list[tuple[str, list[dict]]]) -> list[dic
     combined: list[dict] = []
     by_identity: dict[str, dict] = {}
 
-    for search_type, results in batches:
-        for result in results or []:
+    # Interleave result ranks across search types before applying the source cap.
+    # This prevents the first query category from consuming the whole assessment budget.
+    max_rank = max((len(results or []) for _, results in batches), default=0)
+    for result_rank in range(max_rank):
+        for search_type, results in batches:
+            if result_rank >= len(results or []):
+                continue
+            result = results[result_rank]
             url = str(result.get("url") or "").strip()
             if not url:
                 continue
@@ -290,15 +333,18 @@ def _validate_scope(
 
     subclaims = []
     seen_ids = set()
-    for index, item in enumerate(raw_scope.get("subclaims") or [], start=1):
+    seen_statements = set()
+    for item in raw_scope.get("subclaims") or []:
         subclaim = _model_dict(item)
         statement = " ".join(str(subclaim.get("text") or "").split()).strip()[:800]
-        if not statement:
+        statement_key = _normalise_text(statement)
+        if not statement or statement_key in seen_statements:
             continue
-        identifier = str(subclaim.get("id") or f"C{index}").strip()[:20]
-        if identifier in seen_ids:
-            identifier = f"C{index}"
+        # Model-provided identifiers may be duplicated or malformed. Reassign
+        # stable, unique IDs after validation so evidence mappings are unambiguous.
+        identifier = f"C{len(subclaims) + 1}"
         seen_ids.add(identifier)
+        seen_statements.add(statement_key)
         subclaims.append({"id": identifier, "text": statement})
         if len(subclaims) >= 6:
             break
@@ -327,7 +373,10 @@ def _validate_scope(
         "time_scope": _valid_source_field(raw_scope.get("time_scope"), combined_source_text),
         "subclaims": subclaims if claim_found else [],
         "original_source_excerpt": source_excerpt if source_excerpt_found else None,
-        "original_source_found": source_excerpt_found,
+        # An exact quote in an uploaded file is only a candidate until the
+        # document identity is matched to the extracted original paper.
+        "original_source_candidate_found": source_excerpt_found,
+        "original_source_found": False,
     }
 
 
@@ -782,13 +831,22 @@ def run_claim_verification(
     else:
         qdrant_status = qdrant_attempts[0]["status"] if qdrant_attempts else "skipped"
 
-    scope["original_source_evidence_ids"] = [
+    original_source_candidate_ids = [
         item["evidence_id"]
         for item in document_evidence
         if scope.get("original_source_excerpt")
         and _contains_passage(item.get("content", ""), scope["original_source_excerpt"])
     ]
-    scope["original_source_found"] = bool(scope["original_source_evidence_ids"])
+    original_source_evidence_ids = [
+        item["evidence_id"]
+        for item in document_evidence
+        if item["evidence_id"] in original_source_candidate_ids
+        and _matches_original_paper(item, scope)
+    ]
+    scope["original_source_candidate_ids"] = original_source_candidate_ids
+    scope["original_source_candidate_found"] = bool(original_source_candidate_ids)
+    scope["original_source_evidence_ids"] = original_source_evidence_ids
+    scope["original_source_found"] = bool(original_source_evidence_ids)
     trace.extend(qdrant_attempts)
 
     search_batches: list[tuple[str, list[dict]]] = []
@@ -933,11 +991,7 @@ def run_claim_verification(
 
     matrix: list[dict] = []
     original_source_ids = set(scope.get("original_source_evidence_ids") or [])
-    original_identifiers = {
-        _canonical_identifier(value)
-        for value in (scope.get("paper_identifiers") or [])
-    }
-    original_title = _normalise_text(scope.get("paper_title") or "")
+    original_source_candidate_ids = set(scope.get("original_source_candidate_ids") or [])
     for source in evidence_records:
         item = validated_by_id.get(source["evidence_id"])
         if item is None:
@@ -954,17 +1008,10 @@ def run_claim_verification(
                 "study_design": "unknown",
             }
 
-        source_identity = _canonical_identifier(source.get("source_identity") or "")
-        same_original_paper = bool(
-            (original_title and _normalise_text(source.get("title") or "") == original_title)
-            or (source_identity and source_identity in original_identifiers)
-            or source["evidence_id"] in original_source_ids
-        )
+        same_original_paper = _matches_original_paper(source, scope)
+        is_original_passage_candidate = source["evidence_id"] in original_source_candidate_ids
         if same_original_paper:
-            exact_original_excerpt = (
-                source["evidence_id"] in original_source_ids
-                and bool(scope.get("original_source_excerpt"))
-            )
+            exact_original_excerpt = source["evidence_id"] in original_source_ids
             item = {
                 **item,
                 "relationship": "original_source",
@@ -975,9 +1022,26 @@ def run_claim_verification(
                 ),
                 "quote_verified": exact_original_excerpt,
                 "assessment": (
-                    "This is a verbatim passage from the original source; it records what the paper claimed, not independent validation."
+                    "This is a verbatim passage from the identity-matched original source; it records what the paper claimed, not independent validation."
                     if exact_original_excerpt else
-                    "This record appears to be the original paper. It establishes source identity but is not independent confirmation of the claim."
+                    "This record matches the identified original paper, but the exact claim passage was not verified in this record. It is not independent confirmation."
+                ),
+            }
+        elif is_original_passage_candidate:
+            # The exact text exists in this chat's uploaded material, but the
+            # source metadata does not identify it as the original paper.
+            # Keep it visible for review without allowing it into the verdict.
+            item = {
+                **item,
+                "relationship": "original_source_candidate",
+                "directness": "unknown",
+                "subclaim_ids": [],
+                "evidence_excerpt": scope.get("original_source_excerpt"),
+                "quote_verified": True,
+                "assessment": (
+                    "A matching passage exists in this uploaded document, but its identity as the "
+                    "original paper could not be confirmed from the title or DOI/arXiv identifier. "
+                    "It is not counted as independent supporting or contradicting evidence."
                 ),
             }
 
