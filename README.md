@@ -1,12 +1,12 @@
 # PaPEER — Research Paper Assistant
 
-**Technical continuation:** See [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) for the architecture/current-state handoff, [DOCUMENT_INGESTION.md](DOCUMENT_INGESTION.md) for ingestion, [RETRIEVAL_ANSWER_QUALITY.md](RETRIEVAL_ANSWER_QUALITY.md) for Part 2, and [CITATION_GRAPH_STATE_TRACEABILITY.md](CITATION_GRAPH_STATE_TRACEABILITY.md) for the current citation/audit milestone.
+**Technical continuation:** See [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) for the architecture/current-state handoff, [DOCUMENT_INGESTION.md](DOCUMENT_INGESTION.md) for ingestion, [RETRIEVAL_ANSWER_QUALITY.md](RETRIEVAL_ANSWER_QUALITY.md) for the merged Part 2 implementation, [CITATION_GRAPH_STATE_TRACEABILITY.md](CITATION_GRAPH_STATE_TRACEABILITY.md) for Task 1, and [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md) for the next-chat handoff and ordered improvement plan.
 
 A personal, multi-session research assistant that lets you upload academic papers, ask questions about them, verify claims against recent literature, and use web search through a conversational interface.
 
 PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, and SQLite**.
 
-> **Project status (14 December 2026):** Part 1 (document ingestion and resumable indexing), Part 2 (document-aware routing and retrieval feedback), and Task 1 (citation and graph-state traceability) are merged into `main`. Task 1 was merged through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7) as merge commit `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e`. Its live mixed validation covered Qdrant retrieval, Tavily retrieval, claim verification and direct answer; the claim-verification URL variants and source IDs are traceable, and grouped citation IDs are covered in the graph audit. The PR CI passed 48 tests, including parser imports and Python compilation (run [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661)). Next work is retrieval precision/source authority and repeated-search efficiency; claim-verification methodology follows after retrieval quality is accepted. Docker/hosted deployment is not yet validated.
+> **Project status (14 December 2026):** Part 1 (document ingestion/resumable indexing), Part 2 (document-aware routing/retrieval feedback) and Task 1 (citation/graph-state traceability) are merged into `main`. Task 1 was merged through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7), merge commit `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e`. The final PR and post-merge main CI runs passed 48 tests ([PR run](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661), [main run](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49236072242)). The owner confirmed local `main` and `origin/main` were clean and equal at `${mainBeforeDocs}` immediately before this documentation-only update. **Next order:** main-chat streaming first; Task 2A Qdrant precision; Task 2B Tavily source quality/freshness and search efficiency; Task 3 claim-verification redesign. These are planned, not implemented. See [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md). Docker/hosted deployment remains unvalidated.
 
 ---
 
@@ -21,7 +21,7 @@ PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Ta
 | Multi-session chats | Each chat has a unique session/thread ID, its own LangGraph checkpoint thread, and its own Qdrant collection. |
 | Chat naming and restoration | The first user question is used to generate a session title. Session metadata is stored in `sessions.json`; LangGraph conversation state is stored in SQLite. |
 | Document ingestion | Uses page-aware PyMuPDF4LLM/PyMuPDF extraction for PDF and ArXiv, Unstructured for Markdown/HTML, and the existing text loader for TXT. Images and table/figure descriptions are retained as searchable records. Qdrant indexing is batched, resumable and duplicate-safe, with persistent per-session job status. |
-| Latest Graph State | The feature branch adds a bounded 25-turn audit history, source manifests grouped by source/location, guarded citation repair on retrieval and claim-verification routes, explicit Tavily verification-search traces, and citation/audit flags. Direct answers record their route without adding document/web citations. |
+| Latest Graph State | Merged in `main`: a bounded 25-turn audit history, source manifests grouped by source/location, guarded citation repair on retrieval and claim-verification routes, explicit Tavily verification-search traces, and citation/audit flags. Direct answers record their route without adding document/web citations. |
 | `/btw` side channel | Answers off-topic questions outside the paper-chat workflow. It uses Gemini and may use Tavily for current information; these exchanges are not stored in the active chat history. |
 | Embedding cache | Cached document and query embeddings reduce repeated embedding API calls. |
 
@@ -281,67 +281,39 @@ Using `uv run` automatically executes the command in the project's managed envir
 
 ## Recent owner testing and current findings (14 December 2026)
 
-The owner ran a mixed 15-question test in one existing session, covering direct-answer prompts, document/web retrieval prompts, and research-claim verification prompts. It supplements the earlier Meridian policy and DKGE paper tests. This is a qualitative functional test set, not a statistically representative accuracy benchmark.
+The owner reviewed the latest five mixed questions together with their answer output and full Graph State/audit export. The test covered Qdrant retrieval, Tavily retrieval, claim verification and direct answering. It is a qualitative functional retest, not a statistically representative benchmark.
 
-### Observed strengths
-- Direct-answer routing was selected for the five intended general-knowledge questions. The explanations were generally useful, although the SQL isolation answer contained a terminology error (it described a dirty read as phantom data).
-- Meridian policy retrieval handled office-attendance amendments, security incident classification, and previously tested bonus/travel/retention questions well.
-- DKGE document retrieval produced paper-specific context and accurate explanations for entity/relation context construction, attention scoring and gated embedding fusion.
-- The owner confirmed that existing sessions/documents remained visible after switching to the Part 2 branch and that a Meridian performance-bonus question returned the expected ₹1,72,800 result after the Qdrant filter compatibility correction.
+| Test | Result | Remaining interpretation |
+|---|---|---|
+| Meridian performance bonus | Qdrant returned the correct ₹1,72,800 result. The duplicate page-6 bonus table source entry was collapsed in the final manifest. | Task 1 source grouping worked. Candidate-level retrieval redundancy remains a Task 2A investigation. |
+| DKGE entity/relation contexts and paths | One source ID, [S1], represented the ArXiv HTML paper and retained seven contributing chunk indexes. | Source traceability worked; the answer still had some explanatory repetition. |
+| LangGraph SQLite/checkpointer/thread_id | Two Tavily searches were recorded, including a targeted official-documentation query. Source IDs mapped, but weak/tertiary sources and a questionable constructor assertion remained. | Task 2B: improve authoritative source selection, freshness and answer-source alignment. |
+| DKGE relation-path claim verification | Four unique source records were retained; arXiv URL variants were grouped and all emitted IDs mapped. The verdict was appropriately inconclusive. | Task 3: improve verification research coverage and evidence comparison. |
+| Softmax explanation | Direct-answer route; no retrieval calls or source manifest. The explanation and numerical example were appropriate. | Direct-answer path works as a no-retrieval path; main-chat streaming remains absent. |
 
-### Observed weaknesses
-- Claim verification sometimes returns broad conclusions such as "no papers directly superseding this claim were found" without presenting searched evidence. Lack of returned papers is not proof that a claim remains valid.
-- The bar-exam answer found results but relied on weak secondary sources and did not clearly distinguish the original comparison cohort from later independent re-analysis.
-- DKGE and Transformer verification questions returned unsupported "claim remains valid" conclusions without relevant papers, and the RAG-hallucination verification answer supplied no concrete studies.
-- Tavily's answer about Gemini embedding models mixed current official documentation with outdated or experimental model names. The LangGraph SQLite answer used third-party material where official documentation should have been preferred.
-- The GPT-4 visual-evaluation answer used useful external evidence but mixed model versions and benchmark results without sufficiently clear attribution.
-- Qdrant retrieval can return near-duplicate table representations (formatted and flattened versions) and can repeat searches for the same source/page.
-- Numerical and conditional answer reasoning is not infallible: the earlier procurement-threshold test showed over-abstention at an exact boundary.
-- Generated `[S#]` citations are not yet independently validated against a stable source manifest. The latest Graph State exposes previews but is not yet a complete per-turn evidence audit record.
+### Previously demonstrated strengths
 
-### Route coverage observed
-- Direct-answer route: selected for the five intended general-knowledge questions.
-- Qdrant retrieval: selected for Meridian policy and DKGE document questions.
-- Web retrieval: selected for Gemini embedding-model and LangGraph API questions.
-- Combined Qdrant + web retrieval: used for the GPT-4 visual-evaluation question.
-- Claim-verification route: used for the bar-exam, DKGE-update, Transformer and RAG-hallucination questions.
+- Meridian policy retrieval and DKGE paper retrieval generally returned useful, document-specific evidence in the broader earlier mixed test.
+- Direct-answer, Qdrant, Tavily, combined Qdrant+Tavily and claim-verification routes have all been exercised locally.
+- The resumable ingestion path handled a live Gemini daily quota failure, then completed after the unchanged source was re-uploaded in the same session.
+- Part 2 already provides current-turn retrieval-agent context, bounded evidence previews, optional exact source-title scoping, a relevance check and one evidence-preserving rewrite.
 
-This small test set does not prove universal route accuracy or cross-domain reliability. Claim verification remains the weakest workflow and is intentionally scheduled after citation traceability and retrieval improvements.
+### Remaining quality issues
 
-### Domain and input-format boundaries
-PaPEER's retrieval design is domain-agnostic in principle: it embeds extracted text rather than relying on a fixed business or research taxonomy. It is not a universal file parser. Current supported ingestion paths are text-based PDF, TXT, Markdown, HTML webpages and ArXiv papers (downloaded as PDFs). Scanned/image-only PDFs are rejected; OCR, DOCX, PPTX, XLSX, CSV and standalone image ingestion are not implemented. Gemini Vision is disabled by default, and raw image pixels are not embedded into Qdrant. Cross-domain reliability must be validated with representative documents, layouts, tables and questions.
+- Qdrant candidate selection can still return overlapping/repeated passages from the same source/page. Task 1's manifest deduplication improves traceability but is not a complete retrieval-ranking solution.
+- Tavily can surface weak tertiary sources even when official documentation is available. Freshness and exact version/API attribution also need improvement.
+- Some generated answers remain repetitive or make a specific technical assertion that is not sufficiently supported by the returned evidence.
+- Claim verification still needs a stronger research method; a failed/empty search must never be presented as proof that the original claim remains valid.
+- Citation IDs map to returned records, but Task 1 does not independently prove semantic entailment between a cited record and every adjacent sentence.
 
-### Agreed next development sequence
-1. **Citation and graph-state traceability:** map every displayed source ID to the exact document title/source, section and page (or web title/URL). Improve per-turn graph diagnostics to retain route, tool calls/queries, retrieved sources and metadata, relevance reason, and final source mapping. Use inline citations or a clear sources list, as appropriate to readability.
-2. **Validate citation work with 4–5 genuine questions** before changing retrieval algorithms.
-3. **Improve Qdrant and Tavily retrieval:** diagnose duplicate/noisy candidates, source authority and freshness; then evaluate bounded hybrid retrieval and/or a lightweight reranker only where measured gains justify additional latency and complexity.
-4. **Improve claim verification last:** once retrieval evidence and citations are auditable, redesign its searches, evidence assessment and verdict states to avoid unsupported "no papers found" conclusions.
+### Next development sequence
 
-Do not change embedding models/dimensions, Qdrant collection schemas, session IDs or SQLite persistence without a separately agreed migration plan.
+1. **Main-chat streaming output (prerequisite):** make the normal LangGraph chat progressively display final user-facing answers for direct_answer, retrieve and verify_claim. Preserve final source maps, citation repair, per-turn audit, checkpoint state and saved session history. The separate /btw side channel already streams and is not the same feature.
+2. **Task 2A — Qdrant retrieval precision:** inspect candidate traces, relevance, repeated/overlapping chunks, source-title filtering and evidence coverage. Compare possible improvements only after establishing measurable baselines.
+3. **Task 2B — Tavily web-retrieval quality and efficiency:** improve source authority/primary-source preference, freshness/date handling, URL/result deduplication, query targeting and repeated-search stopping.
+4. **Task 3 — claim-verification redesign:** improve original-claim extraction, source-paper discovery, later-study search, evidence comparison and calibrated verdicts after Task 2A and 2B are accepted.
 
----
-
-## Current validation status
-
-The original optional DeepEval utility and its input cases remain part of the repository. They are retained as optional utilities from the original project codebase.
-
-### Verified locally by the project owner
-
-- Streamlit application starts locally with the Gemini/Qdrant/Tavily configuration.
-- File ingestion and retrieval were exercised in the application.
-- Existing multi-session chat selection, prior messages and loaded-document visibility were checked after switching to the Part 2 feature branch.
-- The main chat displays one completed answer and one latest Graph State panel.
-- A Meridian performance-bonus question successfully retrieved the policy values and returned the expected ₹1,72,800 calculation after the Qdrant source-filter compatibility fix.
-- A 15-question mixed test exercised direct-answer, Qdrant retrieval, Tavily retrieval, combined Qdrant+Tavily retrieval and claim-verification routing. The results and limitations are summarised above and in PROJECT_HANDOFF.md.
-
-### Not yet validated
-
-- Citation IDs have not yet been validated against a deterministic source manifest or full per-turn graph-state audit record.
-- Claim verification executed for several test prompts, but source coverage and verdict reliability were inadequate; it is not accepted as a reliable capability yet.
-- Docker build/runtime, hosted deployment, hosted persistence across restarts and production monitoring have not been validated.
-- The 15-question functional set is a small qualitative test, not a cross-domain benchmark or a production accuracy measurement.
-
----
+The detailed scope, guardrails, validation requirements and new-chat prompt are in [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md). Part 1, Part 2 and Task 1 remain the current merged implementation baseline.
 
 ## Development approach
 
