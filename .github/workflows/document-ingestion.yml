@@ -8,6 +8,7 @@ on:
       - feature/retrieval-answer-quality
       - feature/citation-graph-state-traceability
       - feature/main-chat-streaming
+      - feature/task-2-retrieval-quality
     paths:
       - "backend/**"
       - "app.py"
