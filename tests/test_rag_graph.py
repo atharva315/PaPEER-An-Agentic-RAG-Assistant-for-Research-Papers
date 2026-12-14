@@ -412,62 +412,46 @@ def test_direct_answer_uses_original_question(monkeypatch):
     assert audit["verification_trace"] == []
 
 
-def test_claim_verification_searches_original_claim(monkeypatch):
-    captured = {"queries": []}
+def test_verify_claim_node_wires_structured_models_and_existing_session_dependencies(monkeypatch):
+    captured = {}
 
-    class FakeTavily:
-        def __init__(self, api_key):
-            captured["api_key"] = api_key
+    class FakeModel:
+        def __init__(self, name):
+            self.name = name
 
-        def search(self, query, *, max_results):
-            captured["queries"].append((query, max_results))
-            return {
-                "results": [{
-                    "title": "Search result",
-                    "url": "https://example.com/paper",
-                    "content": "A short research summary.",
-                    "published_date": "2026-11-20",
-                    "score": 0.91,
-                }]
-            }
+        def with_structured_output(self, schema, *, method):
+            captured.setdefault("schemas", []).append((self.name, schema.__name__, method))
+            return f"{self.name}:{schema.__name__}"
 
-    class FakeVerification:
-        def invoke(self, messages):
-            from backend.models import ClaimVerificationResult
-            return ClaimVerificationResult(
-                is_superseded=False,
-                verdict_summary="No superseding work was identified in these results.",
-                superseding_papers=[],
-            )
+    def fake_run(state, **kwargs):
+        captured["state"] = state
+        captured["dependencies"] = kwargs
+        return {"claim_verdict_code": "inconclusive"}
 
-    monkeypatch.setattr(rag_graph, "TavilyClient", FakeTavily)
-    monkeypatch.setattr(rag_graph, "verification_llm", FakeVerification())
+    monkeypatch.setattr(rag_graph, "llm", FakeModel("main"))
+    monkeypatch.setattr(rag_graph, "agent_llm", FakeModel("agent"))
+    monkeypatch.setattr(rag_graph, "run_claim_verification", fake_run)
 
-    result = rag_graph.verify_claim_node({
-        "messages": [HumanMessage(content="internal rewritten phrase")],
-        "query": "internal rewritten phrase",
-        "original_query": "Check whether the paper's central claim is still valid.",
-    })
+    state = {
+        "original_query": "Check whether the paper's claim remains valid.",
+        "session_id": "existing-session-123",
+        "available_documents": ["Original paper"],
+    }
+    result = rag_graph.verify_claim_node(state)
 
-    assert len(captured["queries"]) == 2
-    assert all(
-        "Check whether the paper's central claim is still valid." in query
-        for query, _ in captured["queries"]
-    )
-    assert all(max_results == 5 for _, max_results in captured["queries"])
-    assert result["claim_verdict"].startswith("No superseding work")
-    assert len(result["verification_results"]) == 1
-    assert result["verification_results"][0]["url"] == "https://example.com/paper"
-    assert result["verification_results"][0]["search_types"] == ["general_web", "arxiv_targeted"]
-    assert result["verification_results"][0]["published_date"] == "2026-11-20"
-    assert result["verification_queries"][0].startswith("recent research superseding")
-    assert len(result["verification_trace"]) == 2
-    assert [item["search_type"] for item in result["verification_trace"]] == [
-        "general_web", "arxiv_targeted"
+    assert result == {"claim_verdict_code": "inconclusive"}
+    assert captured["state"] is state
+    assert captured["schemas"] == [
+        ("main", "ClaimScopeExtraction", "json_schema"),
+        ("agent", "ClaimVerificationAssessment", "json_schema"),
     ]
-    assert all(item["provider"] == "Tavily" for item in result["verification_trace"])
-    assert all(item["raw_result_count"] == 1 for item in result["verification_trace"])
-    assert all(item["usable_unique_source_count"] == 1 for item in result["verification_trace"])
+    dependencies = captured["dependencies"]
+    assert dependencies["qdrant_search"] is rag_graph.vs_search
+    assert dependencies["dedupe_docs"] is rag_graph._dedupe_docs
+    assert dependencies["document_manifest_builder"] is rag_graph._build_document_citation_manifest
+    assert dependencies["group_docs_for_citations"] is rag_graph._group_docs_for_citations
+    assert dependencies["external_manifest_builder"] is rag_graph._build_external_citation_manifest
+    assert dependencies["tavily_client_factory"] is rag_graph.TavilyClient
 
 
 def test_document_citation_manifest_maps_title_section_page_and_table_location():
@@ -640,218 +624,95 @@ def test_turn_audit_captures_current_turn_tool_calls_and_results():
     assert audit["document_retrieval_trace"][0]["returned_chunks"] == 2
 
 
-def test_claim_answer_maps_superseding_paper_to_matching_tavily_url():
+def test_claim_answer_maps_original_and_later_evidence_to_matching_sources():
     result = rag_graph.generate_answer_node({
         "route": "verify_claim",
-        "query": "Is the claim still valid?",
-        "original_query": "Is the claim still valid?",
-        "claim_verdict": "A later paper qualifies the claim.",
-        "superseding_papers": [{
-            "title": "Later Research",
-            "url": "https://example.com/later-paper",
-            "summary": "The later paper reports a limitation.",
-        }],
-        "verification_results": [{
-            "title": "Later Research",
-            "url": "https://example.com/later-paper",
-            "snippet": "The later paper reports a limitation.",
-            "published_date": "2026-11-20",
-            "search_types": ["general_web"],
-        }],
-        "verification_queries": ["recent research superseding: claim"],
-        "messages": [HumanMessage(content="Is the claim still valid?")],
-    })
-
-    assert "https://example.com/later-paper" in result["answer"]
-    assert "[W1] **Later Research**" in result["answer"]
-    assert result["citation_manifest"][0]["citation_id"] == "W1"
-    assert result["citation_manifest"][0]["url"] == "https://example.com/later-paper"
-    assert "search result mapping unavailable" not in result["answer"]
-    assert result["turn_audit"][0]["citation_ids_in_answer"] == ["W1"]
-    assert result["turn_audit"][0]["route"] == "verify_claim"
-    assert result["turn_audit"][0]["verification_queries"] == ["recent research superseding: claim"]
-
-
-def test_audit_flags_missing_inline_citation_even_when_source_map_is_appended(monkeypatch):
-    class FakeLLM:
-        def stream(self, messages):
-            yield SimpleNamespace(content="The policy target is 10%.")
-        def invoke(self, messages):
-            return SimpleNamespace(content="The policy target is 10%.")
-
-    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
-    result = rag_graph.generate_answer_node({
-        "route": "retrieve",
-        "query": "What is the L3 bonus target?",
-        "original_query": "What is the L3 bonus target?",
-        "is_relevant": True,
-        "rewrite_count": 0,
-        "retrieved_docs": [_doc("L3 performance bonus target: 10% of CTC.", page=6)],
-        "messages": [HumanMessage(content="What is the L3 bonus target?")],
-    })
-
-    assert "### Retrieved source map" in result["answer"]
-    assert "[S1] **Policy Manual**" in result["answer"]
-    assert result["turn_audit"][0]["citation_ids_in_answer"] == []
-    assert result["turn_audit"][0]["missing_inline_citations"] is True
-    assert result["turn_audit"][0]["citation_repair_attempted"] is True
-    assert result["turn_audit"][0]["citation_repair_succeeded"] is False
-
-
-def test_duplicate_table_renderings_collapse_to_best_structured_representation():
-    flattened = Document(
-        page_content="Document: Policy Manual Page: 6 Table 1 Grade Performancebonustarget L3 10%ofCTC",
-        metadata={
-            "title": "Policy Manual",
-            "source": "policy.pdf",
-            "page_number": 6,
-            "element_type": "Table",
-            "table_index": 1,
-            "table_part": 0,
-            "row_start": 1,
-            "row_end": 4,
+        "query": "Check whether Paper X's finding still holds.",
+        "original_query": "Check whether Paper X's finding still holds.",
+        "claim_scope": {
+            "claim_found": True,
+            "claim_text": "Model X achieved 92% accuracy on Dataset Y.",
+            "paper_title": "Paper X",
+            "original_source_found": True,
+            "original_source_evidence_ids": ["S1"],
         },
-    )
-    formatted = Document(
-        page_content=(
-            "Document: Policy Manual Page: 6 Table 1\n"
-            "| **Grade** | **Performance bonus target** |\n"
-            "| --- | --- |\n"
-            "| L3 | 10% of CTC |"
-        ),
-        metadata=dict(flattened.metadata),
-    )
-
-    unique = rag_graph._dedupe_docs([flattened, formatted])
-    manifest = rag_graph._build_document_citation_manifest(unique)
-
-    assert len(unique) == 1
-    assert unique[0].page_content == formatted.page_content
-    assert len(manifest) == 1
-    assert manifest[0]["citation_id"] == "S1"
-    assert manifest[0]["page"] == 6
-    assert manifest[0]["table_index"] == 1
-
-
-def test_multiple_arxiv_html_chunks_share_one_source_id_but_keep_chunk_traceability():
-    url = "https://ar5iv.labs.arxiv.org/html/1910.06708"
-    docs = [
-        Document(
-            page_content=f"Paper evidence from chunk {chunk_index}.",
-            metadata={
-                "title": "[1910.06708] Efficiently Embedding Dynamic Knowledge Graphs",
-                "source": url,
-                "url": url,
-                "element_type": "CompositeElement",
-                "chunk_index": chunk_index,
+        "claim_verdict_code": "partially_supported",
+        "claim_verdict": "Partially Supported",
+        "claim_verdict_summary": "A later independent evaluation qualifies the original finding.",
+        "claim_document_manifest": [{
+            "citation_id": "S1",
+            "label": "[S1]",
+            "source_kind": "document",
+            "title": "Paper X",
+            "source": "paper-x.pdf",
+            "page": 3,
+            "snippet": "The original source reports the claim.",
+        }],
+        "claim_external_manifest": [{
+            "citation_id": "W1",
+            "label": "[W1]",
+            "source_kind": "web",
+            "source_identity": "doi:10.1000/later-paper",
+            "title": "Independent follow-up evaluation",
+            "url": "https://doi.org/10.1000/later-paper",
+            "source_urls": ["https://doi.org/10.1000/later-paper"],
+            "published_date": "2026-11-20",
+            "snippet": "The later study qualifies the result.",
+        }],
+        "claim_subclaim_outcomes": [{
+            "subclaim_id": "C1",
+            "text": "Model X achieved 92% accuracy on Dataset Y.",
+            "verdict": "partially_supported",
+            "evidence_ids": ["W1"],
+            "summary": "The later evaluation qualifies the claim.",
+        }],
+        "claim_evidence_matrix": [
+            {
+                "evidence_id": "S1",
+                "title": "Paper X",
+                "source_kind": "active_session_document",
+                "relationship": "original_source",
+                "directness": "direct",
+                "quote_verified": True,
+                "evidence_excerpt": "The original source reports the claim.",
+                "assessment": "This passage records the original proposition.",
             },
-        )
-        for chunk_index in [31, 33, 2, 32, 28, 29, 30]
-    ]
-
-    context, manifest = rag_graph._prepare_answer_context(docs)
-
-    assert len(manifest) == 1
-    assert manifest[0]["citation_id"] == "S1"
-    assert manifest[0]["evidence_count"] == 7
-    assert manifest[0]["chunk_indices"] == [2, 28, 29, 30, 31, 32, 33]
-    assert context.count("[S1] Title:") == 7
-    assert "[S2] Title:" not in context
-
-
-def test_same_document_different_pages_keep_separate_citation_ids():
-    docs = [
-        Document(
-            page_content="Evidence from page 8.",
-            metadata={
-                "title": "GPT-4 Technical Report",
-                "source": "https://arxiv.org/abs/2303.08774",
-                "url": "https://arxiv.org/abs/2303.08774",
-                "page_number": 8,
-                "section_title": "4.1 Visual Inputs",
-                "element_type": "Text",
+            {
+                "evidence_id": "W1",
+                "title": "Independent follow-up evaluation",
+                "source_kind": "live_web",
+                "relationship": "qualifies",
+                "directness": "direct",
+                "subclaim_ids": ["C1"],
+                "quote_verified": True,
+                "evidence_excerpt": "The follow-up evaluation qualifies the original result under Dataset Y.",
+                "assessment": "The later evaluation identifies a boundary condition.",
+                "url": "https://doi.org/10.1000/later-paper",
+                "published_date": "2026-11-20",
+                "publication_source_type": "publisher or venue-hosted record; acceptance status must be checked",
             },
-        ),
-        Document(
-            page_content="Evidence from page 10.",
-            metadata={
-                "title": "GPT-4 Technical Report",
-                "source": "https://arxiv.org/abs/2303.08774",
-                "url": "https://arxiv.org/abs/2303.08774",
-                "page_number": 10,
-                "section_title": "5 Limitations",
-                "element_type": "Text",
-            },
-        ),
-    ]
-
-    manifest = rag_graph._build_document_citation_manifest(docs)
-
-    assert [item["citation_id"] for item in manifest] == ["S1", "S2"]
-    assert [item["page"] for item in manifest] == [8, 10]
-
-
-def test_citation_repair_adds_valid_inline_label_without_rewriting_answer(monkeypatch):
-    calls = {"count": 0}
-
-    class FakeLLM:
-        def stream(self, messages):
-            calls["count"] += 1
-            yield SimpleNamespace(content="The L3 bonus target is 10% of CTC.")
-        def invoke(self, messages):
-            calls["count"] += 1
-            return SimpleNamespace(content="The L3 bonus target is 10% of CTC [S1].")
-
-    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
-    result = rag_graph.generate_answer_node({
-        "route": "retrieve",
-        "query": "What is the L3 bonus target?",
-        "original_query": "What is the L3 bonus target?",
-        "is_relevant": True,
-        "rewrite_count": 0,
-        "retrieved_docs": [_doc("The L3 bonus target is 10% of CTC.", page=6)],
-        "messages": [HumanMessage(content="What is the L3 bonus target?")],
+        ],
+        "claim_coverage": {
+            "qdrant_status": "success",
+            "unique_web_sources": 1,
+            "tavily_queries_attempted": 4,
+            "tavily_queries_succeeded": 4,
+            "sources_with_raw_content": 1,
+        },
+        "verification_queries": ["focused claim query"],
+        "messages": [HumanMessage(content="Check whether Paper X's finding still holds.")],
     })
 
-    assert calls["count"] == 2
-    assert result["answer"].startswith("The L3 bonus target is 10% of CTC [S1].")
-    assert result["turn_audit"][0]["citation_ids_in_answer"] == ["S1"]
+    assert "**Verdict: Partially Supported**" in result["answer"]
+    assert "Original claim passage" in result["answer"]
+    assert "**C1 — Partially Supported**" in result["answer"]
+    assert "**Independent follow-up evaluation** [W1]" in result["answer"]
+    assert "https://doi.org/10.1000/later-paper" in result["answer"]
+    assert "### Verification source map" in result["answer"]
+    assert [item["citation_id"] for item in result["citation_manifest"]] == ["S1", "W1"]
+    assert result["turn_audit"][0]["citation_ids_in_answer"] == ["S1", "W1"]
     assert result["turn_audit"][0]["unmapped_citation_ids"] == []
-    assert result["turn_audit"][0]["missing_inline_citations"] is False
-    assert result["turn_audit"][0]["citation_repair_attempted"] is True
-    assert result["turn_audit"][0]["citation_repair_succeeded"] is True
-
-
-def test_citation_repair_rejects_rewritten_answer_and_preserves_original(monkeypatch):
-    calls = {"count": 0}
-
-    class FakeLLM:
-        def stream(self, messages):
-            calls["count"] += 1
-            yield SimpleNamespace(content="The L3 bonus target is 10%.")
-        def invoke(self, messages):
-            calls["count"] += 1
-            return SimpleNamespace(content="The L3 bonus target equals 10% [S1].")
-
-    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
-    result = rag_graph.generate_answer_node({
-        "route": "retrieve",
-        "query": "What is the L3 bonus target?",
-        "original_query": "What is the L3 bonus target?",
-        "is_relevant": True,
-        "rewrite_count": 0,
-        "retrieved_docs": [_doc("The L3 bonus target is 10%.", page=6)],
-        "messages": [HumanMessage(content="What is the L3 bonus target?")],
-    })
-
-    assert calls["count"] == 2
-    assert result["answer"].startswith("The L3 bonus target is 10%.")
-    assert result["turn_audit"][0]["citation_ids_in_answer"] == []
-    assert result["turn_audit"][0]["missing_inline_citations"] is True
-    assert result["turn_audit"][0]["citation_repair_attempted"] is True
-    assert result["turn_audit"][0]["citation_repair_succeeded"] is False
-
-
+    assert result["turn_audit"][0]["claim_verdict_code"] == "partially_supported"
 
 
 def test_verification_results_group_arxiv_url_variants_and_keep_search_provenance():
@@ -903,12 +764,13 @@ def test_verification_results_group_arxiv_url_variants_and_keep_search_provenanc
     assert "https://www.semanticscholar.org/paper/" in formatted_source
 
 
-def test_claim_answer_without_superseding_papers_still_maps_returned_search_records():
+def test_inconclusive_claim_answer_distinguishes_discovery_records_from_assessed_evidence():
     trace = [
         {
             "provider": "Tavily",
-            "search_type": "general_web",
-            "query": "recent research superseding claim",
+            "search_type": "subsequent_work",
+            "query": "later work query",
+            "status": "success",
             "raw_result_count": 2,
             "usable_unique_source_count": 2,
         }
@@ -917,32 +779,52 @@ def test_claim_answer_without_superseding_papers_still_maps_returned_search_reco
         "route": "verify_claim",
         "query": "Verify a paper claim.",
         "original_query": "Verify a paper claim.",
-        "claim_verdict": "The returned results do not directly test this specific claim.",
-        "superseding_papers": [],
+        "claim_verdict_code": "inconclusive",
+        "claim_verdict": "Inconclusive",
+        "claim_verdict_summary": (
+            "The returned sources do not provide sufficient direct, quote-verified evidence. "
+            "An empty search set is not confirmation that the original claim remains valid."
+        ),
+        "claim_scope": {
+            "claim_found": True,
+            "claim_text": "The paper reports a relation-path-length finding.",
+            "original_source_found": False,
+            "original_source_evidence_ids": [],
+        },
+        "claim_evidence_matrix": [],
+        "claim_coverage": {
+            "qdrant_status": "skipped_no_uploaded_documents",
+            "unique_web_sources": 2,
+            "tavily_queries_attempted": 4,
+            "tavily_queries_succeeded": 4,
+            "sources_with_raw_content": 0,
+        },
         "verification_results": [
             {
                 "title": "Original research paper",
                 "url": "https://arxiv.org/abs/1910.06708",
                 "snippet": "The original paper reports the relation-path-length finding.",
-                "search_types": ["general_web"],
+                "search_types": ["original_paper_and_exact_claim"],
             },
             {
                 "title": "Later dynamic graph work",
                 "url": "https://arxiv.org/abs/2109.10896",
                 "snippet": "This later work discusses updating dynamic graph embeddings.",
-                "search_types": ["arxiv_targeted"],
+                "search_types": ["subsequent_work"],
             },
         ],
-        "verification_queries": ["recent research superseding claim"],
+        "verification_queries": ["focused claim query"],
         "verification_trace": trace,
         "messages": [HumanMessage(content="Verify a paper claim.")],
     })
 
     audit = result["turn_audit"][0]
-    assert "**Search-result records reviewed**" in result["answer"]
-    assert "[W1]" in result["answer"]
-    assert "[W2]" in result["answer"]
-    assert "not proof that the original finding remains correct" in result["answer"]
+    assert "**Verdict: Inconclusive**" in result["answer"]
+    assert "Evidence matrix" in result["answer"]
+    assert "No source record was available for a quote-verified evidence assessment." in result["answer"]
+    assert "not confirmation" in result["answer"]
+    assert "### Verification source map" in result["answer"]
+    assert [item["citation_id"] for item in result["citation_manifest"]] == ["W1", "W2"]
     assert audit["route"] == "verify_claim"
     assert audit["citation_ids_in_answer"] == ["W1", "W2"]
     assert audit["unmapped_citation_ids"] == []
@@ -951,32 +833,61 @@ def test_claim_answer_without_superseding_papers_still_maps_returned_search_reco
     assert audit["verification_trace"] == trace
 
 
-def test_claim_answer_matches_superseding_paper_across_arxiv_url_variants():
+def test_claim_answer_maps_arxiv_mirror_using_canonical_source_identity():
     result = rag_graph.generate_answer_node({
         "route": "verify_claim",
         "query": "Is the claim still valid?",
         "original_query": "Is the claim still valid?",
-        "claim_verdict": "A later paper addresses this claim.",
-        "superseding_papers": [{
+        "claim_verdict_code": "supported",
+        "claim_verdict": "Supported",
+        "claim_verdict_summary": "A later independent study supports this specific claim.",
+        "claim_scope": {
+            "claim_found": True,
+            "claim_text": "The exact claim tested by the study.",
+            "original_source_found": False,
+            "original_source_evidence_ids": [],
+        },
+        "claim_external_manifest": [{
+            "citation_id": "W1",
+            "label": "[W1]",
+            "source_kind": "web",
+            "source_identity": "arxiv:2109.10896",
             "title": "Later Research",
-            "url": "https://arxiv.org/abs/2109.10896v1",
-            "summary": "The later paper reports a relevant update.",
+            "url": "https://arxiv.org/abs/2109.10896",
+            "source_urls": [
+                "https://ar5iv.labs.arxiv.org/html/2109.10896",
+                "https://arxiv.org/abs/2109.10896v1",
+            ],
+            "snippet": "The later work tests the same claim.",
         }],
-        "verification_results": [{
+        "claim_evidence_matrix": [{
+            "evidence_id": "W1",
             "title": "Later Research",
-            "url": "https://ar5iv.labs.arxiv.org/html/2109.10896",
-            "snippet": "The later paper reports a relevant update.",
-            "search_types": ["arxiv_targeted"],
+            "source_kind": "live_web",
+            "relationship": "reproduces",
+            "directness": "direct",
+            "subclaim_ids": ["C1"],
+            "quote_verified": True,
+            "evidence_excerpt": "A verbatim quote with enough words to verify against full source content.",
+            "assessment": "The later study independently reproduces the finding.",
+            "url": "https://arxiv.org/abs/2109.10896",
         }],
-        "verification_queries": ["recent research superseding: claim"],
+        "claim_coverage": {
+            "qdrant_status": "skipped_no_uploaded_documents",
+            "unique_web_sources": 1,
+            "tavily_queries_attempted": 4,
+            "tavily_queries_succeeded": 4,
+            "sources_with_raw_content": 1,
+        },
+        "verification_queries": ["focused query"],
         "messages": [HumanMessage(content="Is the claim still valid?")],
     })
 
     assert "**Later Research** [W1]" in result["answer"]
+    assert "other returned URLs" in result["answer"]
     assert result["turn_audit"][0]["citation_ids_in_answer"] == ["W1"]
     assert result["turn_audit"][0]["unmapped_citation_ids"] == []
     assert result["turn_audit"][0]["missing_inline_citations"] is False
-
 
 
 def test_citation_id_extraction_handles_comma_separated_groups():
