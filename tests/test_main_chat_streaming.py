@@ -226,8 +226,10 @@ def test_claim_verification_emits_preformatted_result_without_changing_structure
     deltas = [text for kind, text in emitted if kind == "answer_delta"]
     assert "".join(deltas) == result["answer"]
     assert "**Claim Verification Result**" in result["answer"]
-    assert "**Verdict:** Inconclusive from the returned search results." in result["answer"]
-    assert "### Web search source map" in result["answer"]
+    assert "**Verdict: Inconclusive from the returned search results.**" in result["answer"]
+    assert "### Verification source map" in result["answer"]
+    assert "discovery records only" in result["answer"]
+    assert result["turn_audit"][0]["citation_ids_in_answer"] == ["W1"]
     assert result["messages"][0].content == result["answer"]
     assert result["citation_manifest"][0]["citation_id"] == "W1"
     assert result["turn_audit"][0]["route"] == "verify_claim"

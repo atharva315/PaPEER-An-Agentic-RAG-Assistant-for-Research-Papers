@@ -821,7 +821,9 @@ def test_inconclusive_claim_answer_distinguishes_discovery_records_from_assessed
     audit = result["turn_audit"][0]
     assert "**Verdict: Inconclusive**" in result["answer"]
     assert "Evidence matrix" in result["answer"]
-    assert "No source record was available for a quote-verified evidence assessment." in result["answer"]
+    assert "discovery records only" in result["answer"].lower()
+    assert "**Original research paper** [W1]" in result["answer"]
+    assert "**Later dynamic graph work** [W2]" in result["answer"]
     assert "not confirmation" in result["answer"]
     assert "### Verification source map" in result["answer"]
     assert [item["citation_id"] for item in result["citation_manifest"]] == ["W1", "W2"]
