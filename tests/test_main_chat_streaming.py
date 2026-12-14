@@ -231,3 +231,81 @@ def test_claim_verification_emits_preformatted_result_without_changing_structure
     assert result["messages"][0].content == result["answer"]
     assert result["citation_manifest"][0]["citation_id"] == "W1"
     assert result["turn_audit"][0]["route"] == "verify_claim"
+
+
+
+def test_compiled_graph_streams_and_persists_final_answer_in_the_same_session_checkpoint(
+    monkeypatch,
+    tmp_path,
+):
+    emitted = []
+    model_calls = {"stream": 0}
+
+    def record_event(kind, text):
+        emitted.append((kind, text))
+
+    monkeypatch.setattr(rag_graph, "_emit_chat_event", record_event)
+    monkeypatch.setattr(
+        rag_graph,
+        "router_node",
+        lambda state: {"route": "direct_answer"},
+    )
+
+    class FakeLLM:
+        def stream(self, messages):
+            model_calls["stream"] += 1
+            yield SimpleNamespace(content="A checkpointed ")
+            yield SimpleNamespace(content="streamed answer.")
+
+        def invoke(self, messages):
+            raise AssertionError("The graph must not make a second answer-generation call.")
+
+    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    graph = rag_graph.build_graph(db_path=str(tmp_path / "stream-checkpoints.db"))
+    config = {"configurable": {"thread_id": "session-stream-checkpoint-1"}}
+    input_state = {
+        "messages": [HumanMessage(content="Give a short direct answer.")],
+        "session_id": "session-stream-checkpoint-1",
+        "available_documents": [],
+        "original_query": "Give a short direct answer.",
+        "query": "Give a short direct answer.",
+        "route": None,
+        "retrieved_docs": [],
+        "retrieval_attempts": 0,
+        "claim_verdict": None,
+        "claim_source": None,
+        "superseding_papers": [],
+        "verification_results": [],
+        "verification_queries": [],
+        "verification_trace": [],
+        "citation_manifest": [],
+        "answer": None,
+        "is_relevant": None,
+        "relevance_reason": None,
+        "rewrite_count": 0,
+    }
+    deltas = []
+
+    final_answer = stream_graph_response(
+        graph,
+        input_state,
+        config,
+        on_delta=deltas.append,
+    )
+
+    snapshot = graph.get_state(config)
+    saved_messages = snapshot.values["messages"]
+    final_messages = [
+        message
+        for message in saved_messages
+        if getattr(message, "name", None) == "assistant_final"
+    ]
+
+    assert "".join(deltas) == "A checkpointed streamed answer."
+    assert final_answer == "A checkpointed streamed answer."
+    assert snapshot.values["answer"] == final_answer
+    assert len(final_messages) == 1
+    assert final_messages[0].content == final_answer
+    assert snapshot.values["turn_audit"][-1]["route"] == "direct_answer"
+    assert snapshot.values["citation_manifest"] == []
+    assert model_calls["stream"] == 1
