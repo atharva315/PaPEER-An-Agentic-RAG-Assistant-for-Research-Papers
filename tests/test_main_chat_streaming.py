@@ -238,13 +238,10 @@ def test_compiled_graph_streams_and_persists_final_answer_in_the_same_session_ch
     monkeypatch,
     tmp_path,
 ):
-    emitted = []
     model_calls = {"stream": 0}
 
-    def record_event(kind, text):
-        emitted.append((kind, text))
-
-    monkeypatch.setattr(rag_graph, "_emit_chat_event", record_event)
+    # Keep the real LangGraph stream writer active so this test exercises the
+    # custom-event transport, rather than replacing the writer with a mock.
     monkeypatch.setattr(
         rag_graph,
         "router_node",
