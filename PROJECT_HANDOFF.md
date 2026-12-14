@@ -637,7 +637,7 @@ No Qdrant collection, payload, index, point, vector dimension, embedding model, 
 3. **Owner local sync completed:** the owner switched to main, fast-forwarded the 33 missing commits, and verified local HEAD = origin/main = `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82` with a clean working tree before the present documentation-only update.
 4. **Final mixed live retest completed:** the five-question results are recorded in Section 13.1 and below. Existing documents and sessions were used; no new upload was required.
 5. **Merge completed:** PR #7 is merged. The former feature branch is historical context only; the next implementation must branch from the latest synchronized main.
-6. **Scope boundary:** tests and local examples validate the tested code paths, not universal answer accuracy. A valid source-ID mapping does not prove semantic entailment. Task 2A/2B and Task 3 remain unimplemented.
+6. **Scope boundary:** tests and local examples validate the tested code paths, not universal answer accuracy. A valid source-ID mapping does not prove semantic entailment. Task 2 and Task 3 were not yet implemented at the time of the Task 1 merge.
 
 ### 14.6 Findings from the first five live questions (14 December 2026)
 
@@ -658,7 +658,7 @@ The fixes directly address duplicate table source IDs, repeated one-paper source
 
 - **Meridian bonus:** Qdrant returned the correct ₹1,72,800 result; the page-6 table location was no longer duplicated in the source manifest.
 - **DKGE contexts/paths:** one [S1] source ID covered the same ArXiv HTML paper and retained seven contributing chunk indexes; answer repetition remained.
-- **LangGraph SQLite:** two Tavily searches were audited, including an official-docs-targeted query; weak/tertiary sources and a questionable constructor claim remained for Task 2B.
+- **LangGraph SQLite:** two Tavily searches were audited, including an official-docs-targeted query; weak/tertiary sources and a questionable constructor claim remained for Task 2.
 - **DKGE relation-path claim:** four unique sources were recorded with canonical arXiv grouping and mapped citation IDs; the answer appropriately remained inconclusive. Search coverage and methodology are deferred to Task 3.
 - **Softmax:** direct_answer ran without retrieval; the explanation and example were useful.
 
@@ -700,11 +700,11 @@ Observed final-answer details:
 - Three manual source records were mapped to the formula/section and two tables (page 6 and page 14).
 - Three Tavily records were mapped, but the described items were a Facebook post about Meridian Health Services and SEC exhibits for unrelated agreements. They did not establish a Meridian Arcworks policy update.
 
-This user test confirms visible streaming for a mixed Qdrant+Tavily retrieval turn. It is not a broad accuracy benchmark. The returned evidence is a useful baseline for Task 2A (policy evidence coverage/table rows and numeric input completeness) and Task 2B (why unrelated web results were selected, authoritative-domain preference and relevance). Do not infer from the empty/irrelevant result set that no policy update exists.
+This user test confirms visible streaming for a mixed Qdrant+Tavily retrieval turn. It is not a broad accuracy benchmark. The returned evidence is a useful combined Task 2 baseline: inspect Qdrant policy/table evidence coverage, numeric input completeness, and Tavily's selection of unrelated results and source relevance. Do not infer from the empty/irrelevant result set that no policy update exists.
 
-### Local synchronization pending
+### Local synchronization and current branch
 
-GitHub `main` is verified at `196e19e6f083fb535d05f6f2f138a36248751f45`. This development session cannot access the owner’s Windows checkout, so local synchronization is not claimed. Follow the safe fast-forward-only commands given at the end of this handoff/chat, verify exact local/origin SHA equality and a clean status, then stop development. Task 2A, Task 2B and Task 3 must remain untouched until development resumes.
+GitHub `main` was verified at `196e19e6f083fb535d05f6f2f138a36248751f45`. The owner subsequently reported completing the local `main` synchronization before the break. The current development branch is `feature/task-2-retrieval-quality`; this chat cannot execute commands inside the Windows checkout. Fetch this feature branch only after checking `git status --short --branch`, and do not merge it into `main` before local validation. Preserve all local runtime files and Qdrant collections.
 
 
 
