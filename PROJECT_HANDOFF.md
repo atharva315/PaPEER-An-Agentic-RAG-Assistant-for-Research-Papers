@@ -32,7 +32,7 @@ Recent work focused on reliable, structure-aware document ingestion:
 - Streamlit progress and status display.
 - Automated tests for PDF parsing and indexing recovery.
 
-The original ingestion release passed 17 tests. The later Part 2 feature branch added mocked routing/retrieval regression coverage; its final GitHub Actions run (run 49119799279) passed 30 tests. The owner also performed local Streamlit testing against existing Meridian and DKGE session data. These checks establish the tested paths, not universal cross-domain accuracy or live claim-verification reliability. The latest owner test set shows that ordinary document Q&A and direct answers are generally useful, while citation traceability, retrieval precision, web-source selection and claim verification remain improvement areas.
+The original ingestion release passed 17 tests. The later Part 2 feature branch added mocked routing/retrieval regression coverage; its final GitHub Actions run (run 49119799279) passed 30 tests. The owner also performed local Streamlit testing against existing Meridian and DKGE session data. These checks establish the tested paths, not universal cross-domain accuracy or live claim-verification reliability. The latest owner test set shows that ordinary document Q&A and direct answers are generally useful, while semantic citation entailment, retrieval precision, web-source selection and claim verification remain improvement areas.
 
 ## 2. Repository and Git state
 
@@ -52,11 +52,11 @@ https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-R
 - Task 1 is merged; create the next feature branch from the latest `main` only after the owner confirms local synchronization.
 
 **Local synchronization checkpoint:**
-- Local project folder: `C:\\PaPEER\\rag-papeer-project-main`.
+- Local project folder: `C:\PaPEER\rag-papeer-project-main`.
 - On 14 December 2026, the owner switched to `main`, pulled the 33 missing commits using `git pull --ff-only origin main`, and verified local `HEAD` and `origin/main` both equalled `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`.
 - The final `git status --short --branch` output was `## main...origin/main`, with no modified/untracked files.
 - This was a clean, verified local sync before the present documentation-only GitHub commits. Pull the updated docs commit(s) fast-forward-only and verify the new local/remote SHA equality before creating the next feature branch.
-- The previous recovery copies (branch `backup/local-main-before-sync-20261213` and folder `C:\\PaPEER\\papeer-local-state-backup-20261213`) are historical safety copies; do not merge them into the project without explicit inspection.
+- The previous recovery copies (branch `backup/local-main-before-sync-20261213` and folder `C:\PaPEER\papeer-local-state-backup-20261213`) are historical safety copies; do not merge them into the project without explicit inspection.
 
 Git fetch/switch/fast-forward changes tracked repository files only. The local `.env`, `sessions.json`, SQLite databases and WAL/SHM files, embedding cache, extracted assets and visual cache are ignored runtime data and must remain in place. Qdrant Cloud collections are remote and are not modified by Git operations. Continue using the same Qdrant URL/API key and session IDs.
 
