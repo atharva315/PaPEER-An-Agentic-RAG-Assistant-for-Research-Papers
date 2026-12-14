@@ -1821,6 +1821,21 @@ def generate_answer_node(state: RAGState) -> dict:
                     answer_parts.append(f"  {item['assessment']}")
                 if item.get("url"):
                     answer_parts.append(f"  URL: {item['url']}")
+        elif external_manifest:
+            answer_parts.append(
+                "No source record received a quote-verified assessment. The following are discovery records only:"
+            )
+            for entry in external_manifest[:12]:
+                citation_id = entry.get("citation_id")
+                title = entry.get("title") or "Untitled source"
+                url = entry.get("url")
+                snippet = _clean_source_value(entry.get("snippet"), 240)
+                reference = f" [{citation_id}]" if citation_id else ""
+                answer_parts.append(f"- **{title}**{reference}")
+                if snippet:
+                    answer_parts.append(f"  {snippet}")
+                if url:
+                    answer_parts.append(f"  URL: {url}")
         else:
             answer_parts.append(
                 "No source record was available for a quote-verified evidence assessment."
