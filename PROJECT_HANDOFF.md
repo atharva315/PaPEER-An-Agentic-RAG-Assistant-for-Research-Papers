@@ -6,7 +6,7 @@
 **Owner / usage model:** Personal-use project, currently single-user and local-first  
 **Primary stack:** Streamlit, Python 3.12+, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
 **Handoff date:** 14 December 2026  
-**Current milestone:** Part 1 and Part 2 are merged into `main`. Task 1 is implemented on `feature/citation-graph-state-traceability`; GitHub Actions passed 43 tests on commit `bced78012b35c76050e84ca5e2811d8f4d77cddd` (run 49158401909). The first five live questions exposed duplicate same-location citations and a missing-inline-citation case; targeted fixes are committed. Local retesting is pending; Task 1 is not merged. The next phases remain Qdrant/Tavily retrieval quality, followed by claim-verification redesign.
+**Current milestone:** Part 1 and Part 2 are merged into `main`. Task 1 remains isolated on `feature/citation-graph-state-traceability` and is not merged. The closure patch extends guarded citation validation to claim verification, groups arXiv URL variants under one paper identity while preserving all returned URLs, records per-search Tavily traces in graph state/audit, and strengthens comparison-answer anti-redundancy. The first seven live questions exercised Qdrant retrieval, Tavily retrieval, claim verification and direct answer. The claim-verification live test revealed missing inline citations and duplicate URL variants; the patch addresses those exact failures. CI passed 46 tests before the final URL-display assertion was added; the latest CI run is pending verification. The owner must fast-forward the local feature branch and complete the final mixed live retest before merge. Subsequent work remains retrieval precision/source authority and, separately, claim-verification quality.
 
 ---
 
@@ -47,13 +47,13 @@ https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-R
 - Original agreed rollback baseline remains in Git history: `ed8e8fe1633acc6b9aee6e5b15ba417eb1f0b62c`.
 - Task 1 working branch: `feature/citation-graph-state-traceability`, created from `main` at `710e557ccdd208b71f7a27adc131c1f4b8113f9e`.
 - Initial Task 1 commit: `dbdc1f197aa0fe88f35048414d475cdf21002ffd` (38 tests).
-- Latest code/test commit: `bced78012b35c76050e84ca5e2811d8f4d77cddd`; GitHub Actions run [49158401909](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49158401909) passed 43 tests, parser smoke checks and Python compilation.
-- The Task 1 branch is ahead of `main`; it has not been merged.
+- Task 1 closure code/test commit before the final URL-display assertion: `32316b4f308d8d7da40f53c33f723110baed419f`; GitHub Actions run [49229146995](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49229146995) passed 46 tests, parser smoke checks and Python compilation. A subsequent source-map URL-variant assertion is included in the latest feature head; its CI result must be checked before local validation.
+- The Task 1 branch remains ahead of `main`; it has not been merged. The accepted `main` baseline remains `710e557ccdd208b71f7a27adc131c1f4b8113f9e`.
 
 **Local synchronization checkpoint:**
 - Local project folder: `C:\PaPEER\rag-papeer-project-main`.
 - On 14 December 2026, the owner shared PowerShell output confirming the local branch was `feature/citation-graph-state-traceability`, local HEAD equalled `origin/main` and `origin/feature/citation-graph-state-traceability` at `710e557ccdd208b71f7a27adc131c1f4b8113f9e`, and `git status --short --branch` showed no local changes.
-- The owner's last confirmed local checkout was clean at `f5fd0a1dbc98b027f4410deb7bcb3991a34f3f46`. Newer code/test and documentation commits are remote-only until the owner fast-forwards the local feature branch. Do not claim the local checkout includes these fixes until its new HEAD is verified.
+- The owner confirmed local/remote synchronization on `feature/citation-graph-state-traceability` at `eeccd97a60c87cd55fe26fff47f231719c387e10`, before the final claim-verification closure commits. The current feature branch has advanced beyond that SHA; fast-forward the local feature branch after CI passes and verify its HEAD before running the mixed live tests. Do not claim the local checkout includes the latest patch until its new HEAD is verified.
 - Previous recovery copies: branch `backup/local-main-before-sync-20261213` and folder `C:\PaPEER\papeer-local-state-backup-20261213`. Keep them until no longer needed.
 
 Git fetch/switch/fast-forward changes tracked repository files only. The local `.env`, `sessions.json`, SQLite databases, embedding cache, extracted assets and visual cache are ignored runtime data and must remain in place. Qdrant Cloud collections are remote and are not modified by Git operations. Continue using the same Qdrant URL/API key and session IDs.
