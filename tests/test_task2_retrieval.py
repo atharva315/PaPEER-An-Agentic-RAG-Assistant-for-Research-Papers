@@ -251,3 +251,92 @@ def test_tavily_basic_search_deduplicates_tracking_variants_and_exposes_source_m
     assert docs[0].metadata["search_score"] == pytest.approx(0.94)
     assert "published=2026-12-12" in result[0].content
     assert "tavily_score=0.940" in result[0].content
+
+
+
+def test_tavily_search_skips_pages_already_retrieved_in_the_same_turn(monkeypatch):
+    class FakeTavily:
+        def __init__(self, api_key):
+            pass
+
+        def search(self, query, *, max_results, search_depth):
+            return {
+                "results": [
+                    {
+                        "title": "Same official policy",
+                        "url": "https://example.org/policy/update?utm_campaign=second-search",
+                        "content": "This page was already retrieved in the previous search.",
+                        "score": 0.95,
+                    },
+                    {
+                        "title": "New official policy source",
+                        "url": "https://example.net/policy/change",
+                        "content": "A different and potentially useful primary source.",
+                        "score": 0.88,
+                    },
+                ]
+            }
+
+    monkeypatch.setattr(rag_graph, "TavilyClient", FakeTavily)
+    existing = [
+        Document(
+            page_content="Previously retrieved content.",
+            metadata={
+                "url": "https://www.example.org/policy/update?utm_source=first-search",
+                "search_query": "first query",
+                "element_type": "Web",
+            },
+        )
+    ]
+
+    result = rag_graph.web_search.func(
+        optimized_query="targeted follow-up query",
+        max_results=3,
+        current_docs=existing,
+        tool_call_id="call-web-follow-up",
+    )
+
+    new_docs = result[1].update["retrieved_docs"]
+    assert len(new_docs) == 2
+    assert new_docs[0] is existing[0]
+    assert len(new_docs[1:]) == 1
+    assert new_docs[1].metadata["title"] == "New official policy source"
+
+
+def test_tavily_search_reports_when_every_result_was_already_retrieved(monkeypatch):
+    class FakeTavily:
+        def __init__(self, api_key):
+            pass
+
+        def search(self, query, *, max_results, search_depth):
+            return {
+                "results": [{
+                    "title": "Same result",
+                    "url": "https://example.org/article?utm_source=repeat",
+                    "content": "Previously collected content.",
+                    "score": 0.9,
+                }]
+            }
+
+    monkeypatch.setattr(rag_graph, "TavilyClient", FakeTavily)
+    existing = [
+        Document(
+            page_content="Previously collected content.",
+            metadata={
+                "url": "https://example.org/article",
+                "search_query": "first query",
+                "element_type": "Web",
+            },
+        )
+    ]
+
+    result = rag_graph.web_search.func(
+        optimized_query="same page again",
+        max_results=3,
+        current_docs=existing,
+        tool_call_id="call-web-repeat",
+    )
+
+    assert len(result) == 1
+    assert isinstance(result[0], ToolMessage)
+    assert "no new usable, unique pages" in result[0].content
