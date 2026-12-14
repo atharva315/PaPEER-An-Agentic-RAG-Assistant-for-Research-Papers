@@ -44,8 +44,11 @@ Router (Gemini structured output)
      |
      +---- direct_answer ------------------------------+
      |                                                 |
-     +---- verify_claim --> Tavily web + ArXiv search  |
-     |                                                 |
+     +---- verify_claim --> Existing-session Qdrant (when available)
+     |                       -> Claim and scope extraction
+     |                       -> Four focused Tavily Basic searches
+     |                       -> Source-quote validation + evidence matrix
+     |                       -> Calibrated claim verdict
      +---- retrieve --> Retrieval agent                |
                          |                             |
                          +--> Qdrant tool (chat papers) |
@@ -73,7 +76,7 @@ Router (Gemini structured output)
 The router returns exactly one of three routes, defined by `RouterDecision` in `backend/models.py`:
 
 - **`retrieve`** — questions about uploaded papers and questions needing current information. The retrieval agent then selects the appropriate tool: Qdrant for uploaded-paper content or Tavily for current web information.
-- **`verify_claim`** — requests to check whether a paper claim remains valid or has been superseded. This path performs a general web search and an ArXiv-targeted search.
+- **`verify_claim`** — explicit requests to verify, test, challenge or check a paper's empirical claim/result, including whether it is supported, contradicted, qualified, reproduced, failed to reproduce or superseded. The path first checks the active session's existing Qdrant collection for the original passage, extracts the claim and scope, then runs four focused Tavily Basic searches. It validates source IDs and verbatim 8–35-word quotes before evidence can influence the verdict. A missing result remains inconclusive.
 - **`direct_answer`** — stable general-knowledge questions that do not need external retrieval.
 
 The router itself does **not** normally choose between Qdrant and Tavily. For ordinary `retrieve` turns, the retrieval agent selects the tool. An explicit instruction such as “live web only” is a hard source constraint: the router sets a web-only mode and the graph exposes a separate Tavily-only ToolNode, so Qdrant cannot be called for that turn.
@@ -92,13 +95,13 @@ The router itself does **not** normally choose between Qdrant and Tavily. For or
 - Final answer generation uses the original user question, a bounded set of source-labelled passages, and explicit instructions to cite sources, preserve exact values, resolve dated amendments, and identify missing inputs instead of guessing.
 - `generate_answer_node()` is the only node that produces the final answer for the main chat flow.
 
-The number of chunks returned is selected by the agent through the retriever tool schema (default `k=4`, maximum `k=10`). On the Task 2 feature branch, Qdrant uses dense and native BM25 prefetches fused by RRF; the existing `k` remains the final evidence count. The branch lazily creates a BM25 full-text index on the existing `page_content` payload after checking that the Qdrant server supports the required Query API.
+The number of chunks returned is selected by the agent through the retriever tool schema (default `k=4`, maximum `k=10`). In merged `main`, Qdrant uses dense and native BM25 prefetches fused by RRF; the existing `k` remains the final evidence count. The BM25 full-text index is lazily created on the existing `page_content` payload after checking that the Qdrant server supports the required Query API.
 
 ### Response rendering and graph inspection
 
 The normal chat uses `graph.stream(..., stream_mode="custom", version="v2")` through `backend.streaming.stream_graph_response()`. The UI consumes only explicitly authored `status` and `answer_delta` events; it does not forward general `messages` or `updates` events, retrieval-agent messages, tool arguments or model reasoning.
 
-For `direct_answer` and `retrieve`, `generate_answer_node()` calls `llm.stream()` once and emits the visible text chunks. It then completes the existing citation validation/repair, deterministic source-map creation and audit recording. For `verify_claim`, the existing structured-output verification call is unchanged: safe progress labels are shown during Tavily and arXiv searches/assessment, then the completed formatted result is emitted in display segments. That route is not misrepresented as token generation. Deterministic fallback answers are also displayed through the custom event channel.
+For `direct_answer` and `retrieve`, `generate_answer_node()` calls `llm.stream()` once and emits the visible text chunks. It then completes citation validation/repair, deterministic source-map creation and audit recording. For `verify_claim`, safe progress labels are shown during active-session Qdrant lookup, claim extraction, Tavily searches and evidence assessment; the completed structured result is then emitted in display segments. That route is not misrepresented as token generation. Deterministic fallback answers are also displayed through the custom event channel.
 
 After the graph stream ends, the helper reads `answer` from `graph.get_state(config)` for the same `thread_id`. Streamlit replaces the transient text with that exact checkpointed final answer and appends the same string to `st.session_state.chats`. If streaming fails or the graph does not save a final answer, the partial text is marked interrupted and is not stored as a completed assistant turn. The UI reports time to first visible answer chunk and total request time.
 
@@ -320,8 +323,8 @@ After Milestone S merged, the owner confirmed visible main-chat streaming and su
 
 ### Next development sequence
 
-1. **Task 2 — Qdrant and ordinary Tavily retrieval improvement:** implement and validate the combined work on `feature/task-2-retrieval-quality`. Qdrant uses dense vector search + native BM25 on the existing `page_content` payload + RRF fusion, followed by the existing deduplication/evidence-selection path. Tavily remains on Basic search with improved targeted-query guidance, domain/date/score metadata visibility, canonical URL deduplication and cross-search duplicate suppression. No ColBERT, cross-encoder, additional LLM reranker, Advanced Tavily default or full-content extraction of every result. The Meridian bonus/policy question and unrelated Facebook/SEC results remain useful owner-run diagnostics. No changes to claim verification.
-2. **Task 3 — claim-verification redesign:** remains a separate future milestone after Task 2 is accepted.
+1. **Task 2 — retrieval quality:** complete and merged into `main` through PR #9 (squash commit `28d7c7006bd1c588cad143c1a75cad101abd98a9`). The owner confirmed local `main` synchronization and tests. Do not reapply or merge the old Task 2 branch.
+2. **Task 3 — claim-verification redesign:** active on `feature/claim-verification-redesign`. The implementation and regression tests are being finalized on that branch. The owner must pull it locally, run the full test suite and exercise known supporting, contradictory, qualifying and inconclusive claims against existing sessions before deciding whether to merge. `main` remains untouched.
 
 The detailed scope, guardrails, validation requirements and new-chat prompt are in [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md). Part 1, Part 2 and Task 1 remain the current merged implementation baseline.
 
@@ -330,33 +333,34 @@ The detailed scope, guardrails, validation requirements and new-chat prompt are 
 PaPEER is being improved incrementally. Each agreed pipeline change is made and checked as a focused unit, then the README and technical handoff are updated to match the verified implementation.
 
 
-## Task 2 — Retrieval quality (feature branch; owner validation pending)
+## Task 2 — Retrieval quality (merged into main)
 
-**Branch:** [`feature/task-2-retrieval-quality`](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/tree/feature/task-2-retrieval-quality)
+**PR:** [#9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9)  
+**Merge commit:** `28d7c7006bd1c588cad143c1a75cad101abd98a9`
 
-### Qdrant
+Task 2 is complete and merged. It adds dense Gemini retrieval + Qdrant-native BM25 on the existing `page_content` payload + RRF fusion, with bounded client-side exact source-title filtering. It also improves Tavily Basic result quality with exact named-entity validation, canonical URL deduplication, date/domain/score traceability and strict structural isolation for explicit web-only requests.
 
-- Retains Gemini `gemini-embedding-001` dense vectors and the existing cosine collection configuration.
-- Adds Qdrant-native BM25 full-text scoring on the existing `page_content` payload field, without a second embedding model or sparse-vector generation.
-- Runs dense and BM25 prefetches in one Query API request and combines their rankings with RRF.
-- Applies exact source-title matching as a bounded client-side post-filter after RRF. This preserves compatibility with the existing Qdrant Cloud strict-mode configuration without adding a persistent `metadata.title` index.
-- Creates the BM25 text index lazily per active session collection. Qdrant builds the index from text already stored in payloads; existing point IDs, dense vectors, collections and document content are not re-created. The retrieval trace records whether the index was created or reused, Qdrant server version, per-retriever candidate limit and returned RRF scores.
-- Requires a Qdrant server version that supports the native text-query/BM25 API (the branch checks for 1.20.0 or newer and fails clearly instead of silently reverting to dense-only search). The project and CI pin `qdrant-client==1.20.0`.
-- If a text index already exists on `page_content`, its tokenizer and other settings are preserved while BM25 scoring is enabled. If existing settings cannot be inspected safely, PaPEER stops instead of rebuilding with guessed defaults.
-- The first retrieval on an unindexed collection has one-time index-build work and additional text-index storage. Later searches reuse the index. Named-document queries use bounded over-fetch (24–60 candidates) before exact client-side title filtering; session-wide queries use 12–40.
-- The owner retested the Meridian L3 question locally. The live Graph trace confirmed dense + native BM25 + RRF on Qdrant 1.20.3, BM25 index reuse, exact named-source post-filtering, and retrieval of the formula, L3 target and rating multiplier. Qdrant tuning is paused unless local testing reveals a new defect.
+The merged change preserves existing Qdrant points, IDs, vectors, payloads and collections. It does not add a new embedding model, ColBERT, cross-encoder, Advanced Tavily default or a second reranker. Feature CI passed 76 tests (2 warnings), post-merge `main` CI run #130 succeeded, and the owner reported successful local `main` synchronization and tests. The owner also accepted the target strict web-only Meridian regression result. Task 2 is closed unless local use identifies a new defect.
 
-### Tavily
+## Task 3 — Claim-verification redesign (active feature branch)
 
-- Keeps Tavily Basic search and the existing result limit/tool-call ceiling.
-- Adds agent instructions for precise entity/technical/version queries and primary-source preference where appropriate. For named organizations, the agent supplies an `entity_name` (the shortest distinctive exact name) alongside the optimized query.
-- Preserves Tavily's own result order and relevance scores; scores are exposed to the agent as ranking hints, not treated as proof of authority.
-- Retains original URLs for citations while canonicalizing tracking-only URL variations for deduplication, including across follow-up searches in the same retrieval turn.
-- Surfaces domain and publication date in bounded evidence previews.
-- Checks each result against the supplied named entity in its title, content or URL. Mismatches are marked as diagnostic-only, excluded from relevance/answer/citations, but retained in Graph State for same-turn URL deduplication.
-- The tool trace records `entity_name`, kept/excluded counts and rejected result details; matched source manifests include domain and entity-match provenance.
-- Does not add Advanced search by default, full-page extraction for every result, or another LLM reranking call.
+**Branch:** [`feature/claim-verification-redesign`](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/tree/feature/claim-verification-redesign)  
+**Base:** `28d7c7006bd1c588cad143c1a75cad101abd98a9`
 
-Regression fixture `tests/fixtures/tavily_entity_mismatch_results.json` reproduces the previous Meridian false-positive result set (Meridian Health Services on Facebook and two unrelated SEC exhibits). It asserts that zero of those three results enter answer evidence. Tests also cover accepted entity-matching sources, audit provenance and deduplication of rejected URLs across retries.
+The old verifier's root problems were broad two-query search, no original-claim passage lookup from the active Qdrant session, snippet-led assessments, no explicit support/contradiction/qualification/reproduction relations or compound-claim decomposition, weak source identity/provenance, and the invalid risk of interpreting no search result as "still valid".
 
-Claim-verification search and verdict logic are intentionally unchanged and remain Task 3. The Qdrant portion has passed the owner's live Meridian retest; Tavily's new entity gate has passed mocked regression tests but still requires a live Streamlit test with the configured Tavily account. This feature branch has not been merged.
+The feature implementation now:
+- Retrieves candidate original passages only from the active session's already-existing Qdrant collection; it skips missing collections rather than creating them.
+- Extracts the claim, paper identity and scope fields (dataset, model/version, metric, baseline, conditions and time), and breaks compound claims into up to six subclaims.
+- Rejects generic verification instructions as if they were testable claims. A claim paraphrased from the original passage must retain matching numerical anchors and sufficient textual anchors.
+- Requires a source title or explicit DOI/arXiv identity match before an uploaded passage is treated as the confirmed original paper. An exact quote found in a secondary document remains an unconfirmed original-source candidate, not independent evidence.
+- Runs four focused Tavily Basic searches: original claim, independent reproduction, contradictory/qualifying evidence and subsequent work. Results are deduplicated by DOI/arXiv identity or normalized URL; the source budget is interleaved across search categories.
+- Balances active-session document passages and web records in the assessment context so uploaded chunks cannot consume the entire model context before later-work evidence is inspected.
+- Requires valid source IDs, known subclaim IDs and a verbatim contiguous 8–35-word quotation in the exact source's extracted page text. Snippets remain discovery-only.
+- Derives verdicts from quote-verified direct evidence and uses deterministic per-subclaim summaries. Empty results, missing raw text, failed searches and failed extraction remain inconclusive.
+- Uses strict host-boundary checks when labelling recognizable publisher/venue domains; a lookalike substring is not treated as a trusted host.
+
+Regression tests cover source identity and mirror grouping, original-source candidate handling, subclaim ID normalization, instruction-only claims, numerical claim/source scope matching, search/context fairness, exact quotes, strict host classification, empty/failure cases, and graph routing/answer/audit behaviour.
+
+The feature branch has not been locally validated with the owner's Gemini, Tavily and Qdrant credentials. CI status is tracked in [CLAIM_VERIFICATION_DESIGN.md](CLAIM_VERIFICATION_DESIGN.md); owner validation is still required. Do not re-upload already indexed papers. Do not merge to `main` until the owner accepts local tests and live evidence matrices.
+
