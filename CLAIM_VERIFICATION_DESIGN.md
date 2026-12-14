@@ -1,6 +1,6 @@
 # PaPEER — Claim Verification Redesign (Task 3)
 
-**Status:** Task 3 redesign plus the output-driven source-scoped claim-discovery and Tavily retrieval refinement are implemented on this feature branch. GitHub Actions run [#181](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49378249131) passed **116 tests, 2 warnings** at code/test head `10ce27aa6fbc6c235c6c5d3236798275eb03b893`. This supersedes run #175 (111 tests). New coverage exercises arXiv-title Qdrant scoping, interrogative claim discovery, method/metric/dataset-focused queries, and original-paper mirror removal before the source cap. Owner local/live validation is pending.  
+**Status:** Task 3 redesign plus the general source-selection, source-grounded extraction fallback and Tavily retrieval refinement are implemented on this feature branch. Latest-head GitHub Actions run [#192](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49384198159) passed **121 tests, 2 warnings** at `578c313073ca66c0e6677b33f3dcd62e1b6f9810`. This supersedes run #181 (116 tests). The added tests cover retrieval of the relevant paper from mixed uploaded documents, conservative extraction when Gemini structured extraction fails, ambiguous-source refusal, publisher/repository mirror filtering and accurate retrieval trace labels. Owner local/live validation is pending.  
 **Branch:** \`feature/claim-verification-redesign\`  
 **Base:** Task 2 merge commit \`28d7c7006bd1c588cad143c1a75cad101abd98a9\`  
 **Scope:** Claim-verification route only. This design does not replace ordinary RAG retrieval, ingestion, main-chat streaming or persistence.
@@ -268,6 +268,11 @@ The fifth Meridian manual question was answered correctly from the uploaded circ
 
 The iteration retains four Tavily Basic calls, the existing Gemini extraction and assessment calls, the exact-quotation gate, primary-study eligibility rules, the programmatic verdict logic, source/subclaim conflict handling, and the inconclusive fallback. It does not change ordinary retrieval, ingestion, streaming, citation repair, SQLite, session/thread isolation or Qdrant persistence.
 
+5. **General source selection when no identifier is supplied.** If a user names an exact paper title or arXiv identifier, resolve it against the active chat's available document titles before Qdrant retrieval and use the existing exact `source_title` post-filter. If the query names a method/topic but not an identifier, rank the returned Qdrant document groups by topical token overlap with the question and select a source only when one candidate is clearly better. If the candidates are ambiguous or have no topical match, do not silently choose the first uploaded document. The selected source is then used for the extraction context and focused second retrieval pass.
+6. **Conservative source-grounded extraction fallback.** If Gemini structured claim extraction fails or returns an ungrounded proposition, the verifier may select one verbatim result sentence from the uniquely selected uploaded source. For a topical question, the sentence must match at least one topic anchor and contain an empirical/result signal. For broad paper-level requests without topic anchors, it must come from an abstract/results/conclusion/experiment context and contain a reported value. The exact same sentence is stored as `claim_text` and `original_source_excerpt`, then passed through the existing deterministic scope validator. It never fabricates a paraphrase, invents a comparator or extracts from an ambiguous multi-document set. If no suitable sentence exists, the verifier remains inconclusive. This fallback adds no Gemini call and does not bypass quotation validation.
+7. **Original-work mirror recognition.** Exact paper titles are normalized for known publisher/university portal suffixes (including ScienceDirect and institutional research portals) before comparing identities. Matching remains exact after normalization; fuzzy title similarity is not used.
+8. **Retrieval trace clarity.** `verification_trace` now distinguishes an explicit title post-filter from query-relevance-based local post-filtering and reports both the applied filter and selected source title. This prevents the graph audit from describing a local post-filter as if Qdrant had received an explicit filter.
+
 ### Automated validation
 
 GitHub Actions run [#181](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49378249131) passed **116 tests, 2 warnings**. This includes the original 111-test suite plus five additional focused cases. The workflow is mocked and does not validate the owner's live Gemini, Tavily or Qdrant service behavior.
@@ -275,3 +280,30 @@ GitHub Actions run [#181](https://github.com/atharva315/PaPEER-Personalised-Mult
 ### Required next check
 
 The owner should pull this branch and repeat the same five acceptance questions. Compare the answers for: (a) whether Tests 1 and 3 now extract a source-grounded proposition and execute Tavily searches; (b) whether the DKGE and GPT-4 evidence sets contain distinct later studies rather than original-paper mirrors; (c) whether exact quotes are present in those sources; and (d) whether the Meridian answer remains correct. Do not weaken the quote or primary-study gates to force a non-inconclusive verdict. If the five live results do not materially improve, stop Task 3 after this iteration and move to the next planned improvement rather than adding another redesign cycle.
+
+
+## 13. General-source-selection and extraction-resilience validation (15 December 2026)
+
+### Why this was required
+
+The owner's previous live test run was executed from local commit `88cb525`, before the later source-scoped query and extraction changes had been pulled. The local checkout was also in an unresolved merge state for three documentation files. Those results therefore did not test the newer remote feature code.
+
+The same outputs still identified two general failure modes worth addressing:
+
+- A paper-level interrogative request can fail structured extraction even when the original paper is uploaded. Previously this stopped the pipeline before Tavily discovery.
+- When multiple papers and manuals are uploaded, an unscoped Qdrant result set can mix unrelated document chunks. Explicit arXiv IDs were handled, but method/topic-only questions needed general source selection too.
+- Publisher and university repository records can represent the original paper without sharing its DOI/arXiv URL or exact title string. These mirrors could consume the external evidence budget.
+
+### Additional general safeguards
+
+- Query/topic-based document selection ranks source groups against the user's meaningful topic terms. It selects only a uniquely best candidate and refuses an ambiguous or irrelevant single top-k candidate when several documents are uploaded.
+- A conservative local fallback can copy a relevant result sentence from the selected original source if Gemini extraction fails. It is passed through the existing scope validator and does not create a paraphrased or invented claim.
+- Generic confirmation/comparison wording (for example, "what do subsequent studies confirm?") is excluded from topical matching so the fallback can still work for broad research questions.
+- Publisher and institutional mirror suffixes are normalized before exact title comparison. The comparison remains deterministic and does not use fuzzy title similarity.
+- Retrieval audit entries explicitly state whether a title was filtered at Qdrant search time or inferred from returned candidates and post-filtered locally.
+
+### Automated validation
+
+GitHub Actions run [#192](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49384198159) passed **121 tests, 2 warnings**. The latest test cases verify source ranking with several uploaded documents, rejection of ambiguous matches, fallback after a mocked extraction-provider failure, preservation of the verbatim source sentence, broad interrogative fallback, publisher/university mirror removal and retrieval trace semantics.
+
+This remains mocked CI. Live acceptance against the owner's Gemini, Tavily and Qdrant accounts is still required. The local Windows checkout has not yet been safely synchronized because the screenshot showed unresolved merge conflicts in three documentation files. Do not run `git pull`, `git reset` or `git clean` until those conflicts have been backed up and the current merge/rebase state has been identified.
