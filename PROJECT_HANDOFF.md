@@ -6,7 +6,7 @@
 **Owner / usage model:** Personal-use project, currently single-user and local-first  
 **Primary stack:** Streamlit, Python 3.12+, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
 **Handoff date:** 14 December 2026  
-**Current milestone:** Part 1 and Part 2 are merged into `main`. Task 1 is implemented on `feature/citation-graph-state-traceability`, pending merge. The final scope covers Qdrant source/location grouping, table duplicate collapse, arXiv URL-variant grouping for claim verification, exact URL retention, guarded citation repair for both `retrieve` and `verify_claim`, Tavily verification-search trace, direct-answer route isolation and complete extraction of comma-separated citations in source maps/audits. The owner completed a five-question mixed live retest after the claim-verification closure patch. It confirmed the bonus source-table grouping, one-ID DKGE source with seven chunk indexes, route isolation, and an evidence-calibrated claim-verification result with four grouped web sources. The final live graph output exposed a parsing edge case for grouped citations such as `[S1, S3]`; this is corrected and covered by new unit tests. GitHub Actions passed 48 tests on code/test commit `71a243d1a2feba8cecfed21c97dde262cde0645c` (run [49234661986](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers)), including parser smoke checks and Python compilation. The final documentation commit is receiving a CI check. Retrieval source authority/precision, repeated search efficiency, residual answer redundancy and broader claim-verification methodology remain separate follow-up improvements; Task 1 does not claim to solve them.
+**Current milestone:** Part 1, Part 2 and Task 1 are merged into `main`. Task 1 was merged through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7) as merge commit `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e`. It delivers Qdrant source/location grouping, duplicate table collapse, canonical arXiv URL grouping for claim verification, retention of exact alternate URLs, guarded citation repair on `retrieve` and `verify_claim`, Tavily search traces, route audit, and correct parsing of grouped citation IDs. The owner completed the five-question mixed live retest covering Qdrant retrieval, Tavily retrieval, claim verification and direct answer. GitHub Actions passed 48 tests on the final PR check [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661), including parser smoke checks and Python compilation. Remaining issues—retrieval precision/source authority, repeated searches, residual answer redundancy and claim-verification research coverage—are explicitly deferred. Next planned task: improve retrieval quality, then redesign/validate claim verification after retrieval is accepted.
 
 ---
 
@@ -39,9 +39,9 @@ The original ingestion release passed 17 tests. The later Part 2 feature branch 
 **Canonical repository:**  
 https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers
 
-**Current GitHub state at the start of Task 1 (14 December 2026):**
+**Current GitHub state after Task 1 merge (14 December 2026):**
 - Default branch: `main`.
-- `main` commit: `710e557ccdd208b71f7a27adc131c1f4b8113f9e`.
+- `main` merge commit: `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e` (PR #7; Task 1 merged).
 - Part 2 was merged through [PR #4](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/4); the merge commit is `f7b78e52ff5d5e5cfb10f1ca1141389e11f2dfbe`, and later documentation PRs #5 and #6 brought main to `710e557`.
 - Part 2 feature head: `84857a10bf89db1205abc6518ce64b47cddbdb94`; its final feature-head CI run [49119799279](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49119799279) passed 30 tests.
 - Original agreed rollback baseline remains in Git history: `ed8e8fe1633acc6b9aee6e5b15ba417eb1f0b62c`.
@@ -49,12 +49,12 @@ https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-R
 - Initial Task 1 commit: `dbdc1f197aa0fe88f35048414d475cdf21002ffd` (38 tests).
 - Task 1 closure code/test revision before the grouped-citation parser correction passed 46 tests in run [49229990891](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49229990891).
 - Final grouped-citation parser code/test commit: `71a243d1a2feba8cecfed21c97dde262cde0645c`; GitHub Actions run [49234661986](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49234661986) passed 48 tests, parser smoke checks and Python compilation. The latest documentation-only revision includes the same code and tests; its CI must be verified before merge.
-- The Task 1 branch remains ahead of `main`; it has not been merged. The accepted `main` baseline remains `710e557ccdd208b71f7a27adc131c1f4b8113f9e`.
+- Task 1 PR #7 merged feature head `b07258aa87230baafbe500fce1376476bad5eaf5` into `main`; PR CI run [49235452661] passed 48 tests. `main` now contains the accepted Task 1 implementation.
 
 **Local synchronization checkpoint:**
 - Local project folder: `C:\PaPEER\rag-papeer-project-main`.
 - On 14 December 2026, the owner shared PowerShell output confirming the local branch was `feature/citation-graph-state-traceability`, local HEAD equalled `origin/main` and `origin/feature/citation-graph-state-traceability` at `710e557ccdd208b71f7a27adc131c1f4b8113f9e`, and `git status --short --branch` showed no local changes.
-- The owner most recently fast-forwarded the local feature branch before the five-question mixed live retest. The grouped-citation parser correction and documentation updates were committed after that test; fast-forward to the final branch head before merge. Keep `.env`, sessions, SQLite state, caches and Qdrant data untouched.
+- The owner completed the final five-question live retest on the Task 1 feature implementation. The local checkout must now be switched to `main` and fast-forwarded to the merge commit; confirm the resulting SHA before starting the next feature branch.
 - Previous recovery copies: branch `backup/local-main-before-sync-20261213` and folder `C:\PaPEER\papeer-local-state-backup-20261213`. Keep them until no longer needed.
 
 Git fetch/switch/fast-forward changes tracked repository files only. The local `.env`, `sessions.json`, SQLite databases, embedding cache, extracted assets and visual cache are ignored runtime data and must remain in place. Qdrant Cloud collections are remote and are not modified by Git operations. Continue using the same Qdrant URL/API key and session IDs.
