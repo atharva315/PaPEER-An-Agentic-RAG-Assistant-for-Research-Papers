@@ -2,7 +2,7 @@
 
 **Last updated:** 14 December 2026  
 **Repository:** https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers  
-**Local project folder:** C:\\PaPEER\\rag-papeer-project-main  
+**Local project folder:** C:\PaPEER\rag-papeer-project-main  
 **Verified local/remote baseline before this documentation-only update:** `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`  
 **Status:** Planning document. The work listed below is not yet implemented. Read this together with PROJECT_HANDOFF.md and the linked milestone documents before changing code.
 
@@ -270,7 +270,7 @@ Use the following prompt in the new chat:
 
 > You are continuing my PaPEER project. First read the GitHub documentation in this repository: README.md, PROJECT_HANDOFF.md, NEXT_PHASE_ROADMAP.md, RETRIEVAL_ANSWER_QUALITY.md, CITATION_GRAPH_STATE_TRACEABILITY.md, DOCUMENT_INGESTION.md and DOCKER_GUIDE.md. Do not start coding until you understand the full architecture, the completed Part 1/Part 2/Task 1 milestones, the latest five-question live retest, the open problems and the exact roadmap order.
 >
-> My local project is C:\\PaPEER\\rag-papeer-project-main. Preserve my existing .env, API keys, sessions.json, checkpoints.db and WAL/SHM files, ingestion_jobs.sqlite3 and WAL/SHM files, embedding_cache, document_assets, visual_cache, all existing session IDs, and all Qdrant Cloud collections/data. Never use git clean or git reset --hard. Do not re-upload existing indexed documents for tests.
+> My local project is C:\PaPEER\rag-papeer-project-main. Preserve my existing .env, API keys, sessions.json, checkpoints.db and WAL/SHM files, ingestion_jobs.sqlite3 and WAL/SHM files, embedding_cache, document_assets, visual_cache, all existing session IDs, and all Qdrant Cloud collections/data. Never use git clean or git reset --hard. Do not re-upload existing indexed documents for tests.
 >
 > First verify local Git status, fetch origin, switch to main safely and fast-forward only. The local main was confirmed clean and equal to origin/main at c82726f1c3b1e5c6c13711db33d0cd9066ba7f82 immediately before the docs-only commits, so pull and verify the new current main SHA rather than assuming that old SHA remains HEAD. Only after confirming a clean synchronized main, create a fresh branch named feature/main-chat-streaming.
 >
