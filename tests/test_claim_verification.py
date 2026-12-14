@@ -213,7 +213,7 @@ def _model_evidence(
         "directness": directness,
         "subclaim_ids": ["C1", "C2"] if subclaim_ids is None else subclaim_ids,
         "evidence_excerpt": quote,
-        "assessment": f"This source {relationship} the claim under the reported conditions.",
+        "assessment": "This model-supplied explanation must never be displayed as verified evidence.",
         "study_design": study_design,
     }
 
@@ -240,6 +240,13 @@ def test_claim_verification_retrieves_original_passage_and_focused_claim_from_sa
     assert result["claim_scope"]["original_source_found"] is True
     assert result["claim_scope"]["original_source_evidence_ids"] == ["S1"]
     assert result["claim_verdict_code"] == "supported"
+    supporting_row = next(
+        item for item in result["claim_evidence_matrix"]
+        if item["evidence_id"] == "W1"
+    )
+    assert "assessment model classified" in supporting_row["assessment"]
+    assert "manual inspection" in supporting_row["assessment"]
+    assert "model-supplied explanation" not in supporting_row["assessment"]
     assert [item["verdict"] for item in result["claim_subclaim_outcomes"]] == [
         "supported", "supported"
     ]

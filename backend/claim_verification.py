@@ -1447,7 +1447,16 @@ def run_claim_verification(
         elif not verdict_eligible:
             accepted_assessment = eligibility_reason
         else:
-            accepted_assessment = str(assessment.get("assessment") or "").strip()[:800]
+            # A valid quote proves provenance, not that the model's free-form
+            # explanation is entailed by it. Retain only a clearly attributed
+            # classification note; the exact excerpt remains available for review.
+            mapped_subclaims = ", ".join(subclaim_ids)
+            accepted_assessment = (
+                f"The assessment model classified this excerpt as '{relationship}' "
+                f"for {mapped_subclaims}. The quotation is present in the returned source text; "
+                "semantic entailment, study comparability and publication status still require "
+                "manual inspection."
+            )
 
         validated_by_id[evidence_id] = {
             "evidence_id": evidence_id,
