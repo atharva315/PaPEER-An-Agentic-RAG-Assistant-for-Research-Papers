@@ -308,7 +308,7 @@ def test_vector_search_scopes_source_title_with_bounded_client_side_post_filter(
     assert captured["embedded_query"] == "expense reimbursement threshold"
     assert captured["request"]["collection_name"] == "papeer_session_123"
     assert captured["request"]["limit"] == 24
-    assert captured["request"]["filter"] is None
+    assert captured["request"].get("filter") is None
     assert all(item.filter is None for item in captured["request"]["prefetch"])
     assert captured["request"]["with_payload"] is True
     assert captured["request"]["with_vectors"] is False
@@ -331,7 +331,7 @@ def test_vector_search_source_scope_returns_empty_when_title_not_in_candidates(m
 
     assert result == []
     assert captured["request"]["limit"] == 24
-    assert captured["request"]["filter"] is None
+    assert captured["request"].get("filter") is None
     assert captured["request"]["prefetch"][0].filter is None
     assert captured["request"]["prefetch"][1].filter is None
 
@@ -347,7 +347,7 @@ def test_vector_search_without_source_filter_uses_bounded_candidate_pool_and_top
     result = vector_store.search("general question", session_id="session-123", k=4)
 
     assert captured["request"]["limit"] == 16
-    assert captured["request"]["filter"] is None
+    assert captured["request"].get("filter") is None
     assert all(item.filter is None for item in captured["request"]["prefetch"])
     assert len(result) == 4
 
