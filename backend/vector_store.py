@@ -882,6 +882,7 @@ def search(
     session_id: str,
     k: int = 4,
     source_title: str | None = None,
+    create_collection_if_missing: bool = True,
 ) -> list[Document]:
     """Run dense + native BM25 retrieval and fuse rankings with Qdrant RRF.
 
@@ -894,7 +895,11 @@ def search(
 
     requested_k = max(1, int(k))
     collection_name = get_collection_name(session_id)
-    get_vectorstore(session_id)  # Ensure the active session collection exists.
+    if create_collection_if_missing:
+        get_vectorstore(session_id)  # Preserve existing ordinary-retrieval behavior.
+    elif not qdrant_client.collection_exists(collection_name):
+        # Verification must never create an empty collection for a missing/cleared session.
+        return []
     index_created = ensure_bm25_index(collection_name)
     server_version = ".".join(str(part) for part in (_QDRANT_SERVER_VERSION or ()))
 

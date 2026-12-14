@@ -995,6 +995,11 @@ def _session_collection_exists(session_id: str) -> bool:
     return bool(qdrant_client.collection_exists(get_collection_name(session_id)))
 
 
+def _search_existing_session_collection(**kwargs):
+    """Reuse Task 2 hybrid search without allowing it to create a missing collection."""
+    return vs_search(**kwargs, create_collection_if_missing=False)
+
+
 def verify_claim_node(state: RAGState) -> dict:
     """Run source-grounded claim extraction, evidence discovery and calibrated assessment."""
     _emit_chat_status("Starting claim verification against the original source and later research…")
@@ -1012,7 +1017,7 @@ def verify_claim_node(state: RAGState) -> dict:
         assessment_llm=assessment_llm,
         tavily_client_factory=TavilyClient,
         tavily_api_key=TAVILY_API_KEY,
-        qdrant_search=vs_search,
+        qdrant_search=_search_existing_session_collection,
         qdrant_collection_exists=_session_collection_exists,
         dedupe_docs=_dedupe_docs,
         document_manifest_builder=_build_document_citation_manifest,

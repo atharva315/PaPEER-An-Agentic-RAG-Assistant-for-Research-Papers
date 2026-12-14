@@ -446,7 +446,7 @@ def test_verify_claim_node_wires_structured_models_and_existing_session_dependen
         ("agent", "ClaimVerificationAssessment", "json_schema"),
     ]
     dependencies = captured["dependencies"]
-    assert dependencies["qdrant_search"] is rag_graph.vs_search
+    assert dependencies["qdrant_search"] is rag_graph._search_existing_session_collection
     assert dependencies["qdrant_collection_exists"] is rag_graph._session_collection_exists
     assert dependencies["dedupe_docs"] is rag_graph._dedupe_docs
     assert dependencies["document_manifest_builder"] is rag_graph._build_document_citation_manifest
