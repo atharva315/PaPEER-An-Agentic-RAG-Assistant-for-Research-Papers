@@ -938,8 +938,8 @@ def search(
         if not isinstance(metadata, dict):
             metadata = {}
 
-        # Keep a local safety check even though the exact-title filter is also
-        # applied server-side to both prefetches and the fused result.
+        # Apply the exact source-title filter locally after RRF. This avoids
+        # requiring an additional persistent payload index under Qdrant Cloud strict mode.
         if source_title and metadata.get("title") != source_title:
             continue
 
