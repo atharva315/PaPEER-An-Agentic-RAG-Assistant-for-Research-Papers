@@ -266,6 +266,8 @@ def test_claim_verification_retrieves_original_passage_and_focused_claim_from_sa
     assert result["claim_coverage"]["qdrant_status"] == "success"
     assert result["claim_coverage"]["tavily_queries_attempted"] == 4
     assert result["claim_coverage"]["sources_with_raw_content"] == 1
+    assert result["verification_trace"][0]["selected_source_title"] == "Paper X"
+    assert result["verification_trace"][0]["source_selection_mode"] == "query_relevance_post_filter"
     assert "raw_content" not in result["verification_results"][0]
 
 
@@ -1056,6 +1058,7 @@ def test_explicit_arxiv_identifier_scopes_both_qdrant_passes_to_matching_uploade
     assert captured["qdrant_calls"][0]["source_title"] == target_title
     assert captured["qdrant_calls"][1]["source_title"] == target_title
     assert "1910.06708" in captured["qdrant_calls"][0]["query"]
+    assert result["verification_trace"][0]["source_selection_mode"] == "explicit_exact_title_post_filter"
 
 
 def test_requested_source_title_resolves_only_a_unique_explicit_arxiv_match():
