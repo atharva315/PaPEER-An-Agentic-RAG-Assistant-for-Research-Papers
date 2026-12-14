@@ -629,11 +629,15 @@ def verify_claim_node(state: RAGState) -> dict:
 
     lines = []
     for entry in verification_manifest:
+        other_urls = [
+            url for url in (entry.get("source_urls") or [])
+            if url and url != entry.get("url")
+        ]
         lines.append(
             f"[{entry['citation_id']}] Search types: {', '.join(entry.get('search_types') or [])}\n"
             f"Title: {entry['title']}\n"
             f"URL: {entry['url']}\n"
-            f"Other returned URL variants: {', '.join(entry.get('source_urls') or [])}\n"
+            f"Other returned URL variants: {', '.join(other_urls)}\n"
             f"Published date: {entry.get('published_date') or 'Not provided by search result'}\n"
             f"Snippet: {entry.get('snippet') or 'No snippet provided'}\n"
         )
