@@ -1,0 +1,473 @@
+from __future__ import annotations
+
+from copy import deepcopy
+
+from langchain_core.documents import Document
+
+from backend import rag_graph
+from backend.claim_verification import (
+    _is_verifiable_evidence_excerpt,
+    _normalise_search_batches,
+    _source_identity,
+    run_claim_verification,
+)
+
+
+CLAIM = (
+    "On Dataset Y, Model X version 2 achieved 92% accuracy under protocol P, "
+    "exceeding Baseline Z by four percentage points."
+)
+ORIGINAL_PASSAGE = (
+    "The paper reports: On Dataset Y, Model X version 2 achieved 92% accuracy under "
+    "protocol P, exceeding Baseline Z by four percentage points."
+)
+SUPPORT_PASSAGE = (
+    "An independent evaluation on Dataset Y found that Model X version 2 achieved "
+    "92% accuracy under protocol P, exceeding Baseline Z by four percentage points."
+)
+CONTRADICTION_PASSAGE = (
+    "A follow-up evaluation on Dataset Y found that Model X version 2 achieved "
+    "78% accuracy under protocol P, below Baseline Z by six percentage points."
+)
+
+
+def _document() -> Document:
+    return Document(
+        page_content=(
+            "Paper X. arXiv:2601.00001. Dataset Y. Model X version 2. Accuracy. "
+            "Baseline Z. Protocol P.\n\n" + ORIGINAL_PASSAGE
+        ),
+        metadata={
+            "title": "Paper X",
+            "source": "paper-x.pdf",
+            "page_number": 3,
+            "section_title": "4. Experimental results",
+            "element_type": "Text",
+            "chunk_index": 7,
+        },
+    )
+
+
+def _scope_payload() -> dict:
+    return {
+        "claim_found": True,
+        "claim_text": CLAIM,
+        "paper_title": "Paper X",
+        "paper_identifiers": ["arXiv:2601.00001"],
+        "dataset": "Dataset Y",
+        "model_or_method": "Model X",
+        "model_version": "version 2",
+        "metric": "92% accuracy",
+        "baseline_or_comparator": "Baseline Z",
+        "conditions": "under protocol P",
+        "time_scope": None,
+        "original_source_excerpt": ORIGINAL_PASSAGE,
+        "subclaims": [
+            {"id": "C1", "text": "Model X version 2 achieved 92% accuracy on Dataset Y."},
+            {"id": "C2", "text": "Model X version 2 exceeded Baseline Z under protocol P."},
+        ],
+    }
+
+
+def _assessment_payload(
+    assessments: list[dict] | None = None,
+    subclaims: list[dict] | None = None,
+) -> dict:
+    return {
+        "verdict": "supported",
+        "summary": "Model assessment summary; the code derives the final verdict independently.",
+        "evidence_assessments": assessments or [],
+        "subclaim_assessments": subclaims or [],
+        "limitations": ["Only the returned source records were inspected."],
+    }
+
+
+class _FakeModel:
+    def __init__(self, payload):
+        self.payload = payload
+        self.messages = []
+
+    def invoke(self, messages):
+        self.messages.append(messages)
+        if isinstance(self.payload, Exception):
+            raise self.payload
+        return deepcopy(self.payload)
+
+
+def _run(
+    *,
+    scope=None,
+    assessments=None,
+    subclaims=None,
+    search_results=None,
+    raw_content=True,
+    qdrant_docs=None,
+    qdrant_error=None,
+    tavily_error=None,
+    available_documents=None,
+    session_id="session-claim-123",
+):
+    captured = {
+        "qdrant_calls": [],
+        "tavily_calls": [],
+        "scope_model": None,
+        "assessment_model": None,
+        "tavily_api_key": None,
+    }
+    document = _document()
+    qdrant_docs = [document] if qdrant_docs is None else qdrant_docs
+
+    def fake_qdrant_search(*, query, session_id, k):
+        captured["qdrant_calls"].append({
+            "query": query,
+            "session_id": session_id,
+            "k": k,
+        })
+        if qdrant_error:
+            raise qdrant_error
+        return list(qdrant_docs)
+
+    scope_model = _FakeModel(_scope_payload() if scope is None else scope)
+    assessment_model = _FakeModel(
+        _assessment_payload(assessments, subclaims)
+    )
+    captured["scope_model"] = scope_model
+    captured["assessment_model"] = assessment_model
+
+    default_results = [{
+        "title": "Independent replication of Model X",
+        "url": "https://ieeexplore.ieee.org/document/123456",
+        "content": "The abstract describes an independent evaluation on Dataset Y.",
+        "raw_content": SUPPORT_PASSAGE if raw_content else "",
+        "published_date": "2026-08-12",
+        "score": 0.92,
+    }]
+    results = default_results if search_results is None else search_results
+
+    class FakeTavily:
+        def search(self, query, *, search_depth, max_results, include_raw_content):
+            captured["tavily_calls"].append({
+                "query": query,
+                "search_depth": search_depth,
+                "max_results": max_results,
+                "include_raw_content": include_raw_content,
+            })
+            if tavily_error:
+                raise tavily_error
+            return {"results": deepcopy(results)}
+
+    def tavily_factory(*, api_key):
+        captured["tavily_api_key"] = api_key
+        if tavily_error == "constructor":
+            raise RuntimeError("simulated Tavily client failure")
+        return FakeTavily()
+
+    user_query = f"Check whether the following Paper X claim still holds: {CLAIM}"
+    state = {
+        "messages": [],
+        "original_query": user_query,
+        "query": "rewritten phrase must not replace original claim",
+        "available_documents": (
+            ["Paper X"] if available_documents is None else available_documents
+        ),
+        "session_id": session_id,
+    }
+    result = run_claim_verification(
+        state,
+        claim_extraction_llm=scope_model,
+        assessment_llm=assessment_model,
+        tavily_client_factory=tavily_factory,
+        tavily_api_key="test-key",
+        qdrant_search=fake_qdrant_search,
+        dedupe_docs=rag_graph._dedupe_docs,
+        document_manifest_builder=rag_graph._build_document_citation_manifest,
+        group_docs_for_citations=rag_graph._group_docs_for_citations,
+        external_manifest_builder=rag_graph._build_external_citation_manifest,
+    )
+    return result, captured
+
+
+def _model_evidence(
+    evidence_id="W1",
+    *,
+    relationship="supports",
+    quote=SUPPORT_PASSAGE,
+    subclaim_ids=None,
+    directness="direct",
+):
+    return {
+        "evidence_id": evidence_id,
+        "relationship": relationship,
+        "directness": directness,
+        "subclaim_ids": ["C1", "C2"] if subclaim_ids is None else subclaim_ids,
+        "evidence_excerpt": quote,
+        "assessment": f"This source {relationship} the claim under the reported conditions.",
+        "study_design": "experimental",
+    }
+
+
+def test_claim_verification_retrieves_original_passage_and_focused_claim_from_same_session():
+    result, captured = _run(
+        assessments=[_model_evidence()],
+        subclaims=[
+            {"subclaim_id": "C1", "verdict": "supported", "evidence_ids": ["W1"], "summary": "C1 is independently supported."},
+            {"subclaim_id": "C2", "verdict": "supported", "evidence_ids": ["W1"], "summary": "C2 is independently supported."},
+        ],
+    )
+
+    assert len(captured["qdrant_calls"]) == 2
+    assert captured["qdrant_calls"][0]["session_id"] == "session-claim-123"
+    assert captured["qdrant_calls"][0]["query"].startswith("Check whether")
+    assert CLAIM in captured["qdrant_calls"][1]["query"]
+    assert all(call["k"] == 8 for call in captured["qdrant_calls"])
+    assert result["claim_scope"]["claim_text"] == CLAIM
+    assert result["claim_scope"]["dataset"] == "Dataset Y"
+    assert result["claim_scope"]["model_version"] == "version 2"
+    assert result["claim_scope"]["metric"] == "92% accuracy"
+    assert result["claim_scope"]["baseline_or_comparator"] == "Baseline Z"
+    assert result["claim_scope"]["original_source_found"] is True
+    assert result["claim_scope"]["original_source_evidence_ids"] == ["S1"]
+    assert result["claim_verdict_code"] == "supported"
+    assert [item["verdict"] for item in result["claim_subclaim_outcomes"]] == [
+        "supported", "supported"
+    ]
+    assert result["claim_document_manifest"][0]["citation_id"] == "S1"
+    assert result["claim_external_manifest"][0]["citation_id"] == "W1"
+    assert result["claim_evidence_matrix"][0]["relationship"] == "original_source"
+    assert result["claim_evidence_matrix"][1]["relationship"] == "supports"
+    assert result["claim_evidence_matrix"][1]["quote_verified"] is True
+    assert result["claim_coverage"]["qdrant_status"] == "success"
+    assert result["claim_coverage"]["tavily_queries_attempted"] == 4
+    assert result["claim_coverage"]["sources_with_raw_content"] == 1
+    assert "raw_content" not in result["verification_results"][0]
+
+
+def test_claim_verification_uses_four_focused_basic_searches_and_raw_page_content():
+    result, captured = _run(assessments=[_model_evidence()])
+
+    assert len(captured["tavily_calls"]) == 4
+    assert all(call["search_depth"] == "basic" for call in captured["tavily_calls"])
+    assert all(call["max_results"] == 4 for call in captured["tavily_calls"])
+    assert all(call["include_raw_content"] == "markdown" for call in captured["tavily_calls"])
+    assert len({item["search_type"] for item in result["verification_trace"] if item["provider"] == "Tavily"}) == 4
+    assert any("replication" in call["query"].lower() for call in captured["tavily_calls"])
+    assert any("contradictory" in call["query"].lower() or "counterexample" in call["query"].lower() for call in captured["tavily_calls"])
+    assert result["verification_trace"][0]["provider"] == "Qdrant"
+
+
+def test_direct_support_and_contradiction_produce_partially_supported_verdict():
+    sources = [
+        {
+            "title": "Independent replication",
+            "url": "https://ieeexplore.ieee.org/document/123456",
+            "content": "The independent replication reports a close match.",
+            "raw_content": SUPPORT_PASSAGE,
+            "published_date": "2026-08-12",
+        },
+        {
+            "title": "Later counter-evaluation",
+            "url": "https://link.springer.com/article/10.1007/example",
+            "content": "The later evaluation reports a lower result.",
+            "raw_content": CONTRADICTION_PASSAGE,
+            "published_date": "2026-10-03",
+        },
+    ]
+    result, _ = _run(
+        search_results=sources,
+        assessments=[
+            _model_evidence("W1", relationship="reproduces", quote=SUPPORT_PASSAGE, subclaim_ids=["C1"]),
+            _model_evidence("W2", relationship="contradicts", quote=CONTRADICTION_PASSAGE, subclaim_ids=["C1"]),
+        ],
+        subclaims=[
+            {"subclaim_id": "C1", "verdict": "partially_supported", "evidence_ids": ["W1", "W2"], "summary": "The later evidence conflicts under the tested condition."},
+        ],
+    )
+
+    assert result["claim_verdict_code"] == "partially_supported"
+    assert result["claim_evidence_matrix"][1]["relationship"] == "reproduces"
+    assert result["claim_evidence_matrix"][2]["relationship"] == "contradicts"
+    assert result["claim_subclaim_outcomes"][0]["verdict"] == "partially_supported"
+    assert result["claim_subclaim_outcomes"][0]["evidence_ids"] == ["W1", "W2"]
+
+
+def test_non_verbatim_quote_cannot_change_verdict_or_display_unverified_model_summary():
+    result, _ = _run(
+        assessments=[
+            _model_evidence(
+                quote="This quotation sounds plausible but is not present in the source text.",
+                relationship="supports",
+            )
+        ],
+    )
+
+    web_row = next(item for item in result["claim_evidence_matrix"] if item["evidence_id"] == "W1")
+    assert web_row["quote_verified"] is False
+    assert web_row["relationship"] == "unverified"
+    assert web_row["evidence_excerpt"] is None
+    assert "not accepted" in web_row["assessment"]
+    assert result["claim_verdict_code"] == "inconclusive"
+    assert all(item["verdict"] == "inconclusive" for item in result["claim_subclaim_outcomes"])
+
+
+def test_search_snippet_without_extracted_source_text_is_never_direct_quote_evidence():
+    result, _ = _run(
+        raw_content=False,
+        assessments=[_model_evidence()],
+    )
+
+    web_row = next(item for item in result["claim_evidence_matrix"] if item["evidence_id"] == "W1")
+    assert web_row["quote_verified"] is False
+    assert web_row["relationship"] == "unverified"
+    assert result["claim_verdict_code"] == "inconclusive"
+    assert result["claim_coverage"]["sources_with_raw_content"] == 0
+
+
+def test_invalid_evidence_ids_and_unknown_subclaim_ids_are_ignored():
+    result, _ = _run(
+        assessments=[
+            _model_evidence("W999", relationship="supports"),
+            _model_evidence("W1", relationship="supports", subclaim_ids=["C1", "C999"]),
+        ],
+        subclaims=[
+            {"subclaim_id": "C1", "verdict": "supported", "evidence_ids": ["W1"], "summary": "C1 is supported."},
+            {"subclaim_id": "C2", "verdict": "supported", "evidence_ids": ["W999"], "summary": "This unsupported summary must not appear."},
+        ],
+    )
+
+    assert [item["evidence_id"] for item in result["claim_evidence_matrix"]] == ["S1", "W1"]
+    web_row = result["claim_evidence_matrix"][1]
+    assert web_row["subclaim_ids"] == ["C1"]
+    assert result["claim_subclaim_outcomes"][0]["verdict"] == "supported"
+    assert result["claim_subclaim_outcomes"][1]["verdict"] == "inconclusive"
+    assert "unsupported summary" not in result["claim_subclaim_outcomes"][1]["summary"]
+    assert result["claim_verdict_code"] == "partially_supported"
+
+
+def test_no_search_results_never_confirms_original_claim():
+    result, captured = _run(search_results=[], assessments=[])
+
+    assert len(captured["tavily_calls"]) == 4
+    assert result["claim_verdict_code"] == "inconclusive"
+    assert "not confirmation" in result["claim_verdict_summary"]
+    assert result["claim_coverage"]["unique_web_sources"] == 0
+    assert result["claim_coverage"]["tavily_queries_succeeded"] == 4
+    assert result["claim_evidence_matrix"][0]["relationship"] == "original_source"
+
+
+def test_qdrant_and_tavily_failures_are_traced_and_do_not_create_a_positive_verdict():
+    result, captured = _run(
+        qdrant_error=RuntimeError("Qdrant unavailable"),
+        tavily_error=RuntimeError("Tavily unavailable"),
+        qdrant_docs=[],
+    )
+
+    assert len(captured["qdrant_calls"]) == 2
+    assert result["claim_coverage"]["qdrant_status"] == "failed"
+    assert result["claim_verdict_code"] == "inconclusive"
+    assert result["claim_coverage"]["tavily_queries_attempted"] == 4
+    assert result["claim_coverage"]["tavily_queries_succeeded"] == 0
+    assert all(item["status"] == "failed" for item in result["verification_trace"] if item["provider"] == "Tavily")
+    assert all(item["error_type"] == "RuntimeError" for item in result["verification_trace"] if item["provider"] in {"Qdrant", "Tavily"})
+
+
+def test_failed_claim_extraction_does_not_treat_user_instruction_as_the_claim():
+    class BrokenExtractor:
+        def invoke(self, messages):
+            raise RuntimeError("structured output failed")
+
+    result, captured = _run(
+        scope=RuntimeError("unused"),
+        available_documents=[],
+        session_id=None,
+    )
+    # Re-run with a failing extractor against an explicit query; do not call Tavily.
+    result = run_claim_verification(
+        {
+            "original_query": "Check whether the paper's central finding is still valid.",
+            "query": "rewritten unrelated search",
+            "available_documents": [],
+            "session_id": None,
+            "messages": [],
+        },
+        claim_extraction_llm=BrokenExtractor(),
+        assessment_llm=_FakeModel(_assessment_payload()),
+        tavily_client_factory=lambda **kwargs: (_ for _ in ()).throw(AssertionError("Tavily must not run")),
+        tavily_api_key="test-key",
+        qdrant_search=lambda **kwargs: (_ for _ in ()).throw(AssertionError("Qdrant must not run")),
+        dedupe_docs=rag_graph._dedupe_docs,
+        document_manifest_builder=rag_graph._build_document_citation_manifest,
+        group_docs_for_citations=rag_graph._group_docs_for_citations,
+        external_manifest_builder=rag_graph._build_external_citation_manifest,
+    )
+
+    assert result["claim_scope"]["claim_found"] is False
+    assert result["claim_scope"]["claim_text"] == ""
+    assert result["claim_scope"]["extraction_status"] == "failed:RuntimeError"
+    assert result["verification_queries"] == []
+    assert result["claim_verdict_code"] == "inconclusive"
+
+
+def test_original_paper_search_mirror_is_never_counted_as_independent_confirmation():
+    original = {
+        "title": "Paper X",
+        "url": "https://arxiv.org/abs/2601.00001v2",
+        "content": "The original paper states the result.",
+        "raw_content": SUPPORT_PASSAGE,
+        "published_date": "2026-01-04",
+    }
+    result, _ = _run(
+        search_results=[original],
+        assessments=[_model_evidence("W1", relationship="supports")],
+    )
+
+    web_row = next(item for item in result["claim_evidence_matrix"] if item["evidence_id"] == "W1")
+    assert web_row["relationship"] == "original_source"
+    assert web_row["directness"] == "background"
+    assert web_row["quote_verified"] is False
+    assert result["claim_verdict_code"] == "inconclusive"
+
+
+def test_source_identity_deduplicates_arxiv_and_doi_mirrors_without_using_cited_dois():
+    arxiv = _normalise_search_batches([
+        ("one", [{
+            "title": "Paper",
+            "url": "https://arxiv.org/abs/2601.00001v1",
+            "raw_content": "Original full paper text.",
+        }]),
+        ("two", [{
+            "title": "Paper",
+            "url": "https://ar5iv.labs.arxiv.org/html/2601.00001",
+            "raw_content": "Original full paper text.",
+        }]),
+    ])
+    doi = _normalise_search_batches([
+        ("one", [{
+            "title": "Paper",
+            "url": "https://doi.org/10.5555/example.paper",
+            "raw_content": "Full text.",
+        }]),
+        ("two", [{
+            "title": "Paper",
+            "url": "https://publisher.example/doi/10.5555/example.paper",
+            "raw_content": "Full text.",
+        }]),
+    ])
+    cited_doi = _source_identity(
+        "https://publisher.example/articles/another-paper",
+        "Another paper",
+        "This paper cites DOI: 10.5555/example.paper in its references.",
+    )
+
+    assert len(arxiv) == 1
+    assert arxiv[0]["source_identity"] == "arxiv:2601.00001"
+    assert arxiv[0]["search_types"] == ["one", "two"]
+    assert len(doi) == 1
+    assert doi[0]["source_identity"] == "doi:10.5555/example.paper"
+    assert cited_doi.startswith("url:https://publisher.example/articles/another-paper")
+
+
+def test_verifiable_evidence_quote_requires_eight_to_thirty_five_exact_words():
+    source = "An independent evaluation on Dataset Y found that Model X version 2 achieved 92% accuracy under protocol P."
+    assert _is_verifiable_evidence_excerpt(source, "An independent evaluation on Dataset Y found that Model X version 2 achieved")
+    assert not _is_verifiable_evidence_excerpt(source, "An independent evaluation on Dataset Y found")
+    assert not _is_verifiable_evidence_excerpt(source, "The quotation does not occur in the source and is not exact at all.")
