@@ -11,6 +11,8 @@ from backend.claim_verification import (
     _canonical_identifier,
     _source_identity,
     _normalise_paper_title,
+    _assessment_prompt,
+    _validate_scope,
     run_claim_verification,
 )
 
@@ -628,4 +630,53 @@ def test_subclaim_summary_uses_deterministic_wording_not_model_generated_prose()
         "Direct quote-verified supporting evidence was found for this subclaim."
     )
     assert model_summary not in outcome["summary"]
+
+def test_extracted_claim_must_match_the_quoted_original_passage_scope():
+    document_text = _document().page_content
+    payload = _scope_payload()
+    payload["claim_text"] = (
+        "On Dataset Y, Model X version 2 achieved 99% accuracy under protocol P."
+    )
+    result = _validate_scope(
+        payload,
+        "Check whether Paper X's reported claim remains correct.",
+        [{
+            "evidence_id": "S1",
+            "content": document_text,
+        }],
+    )
+
+    assert result["original_source_found"] is False
+    assert result["claim_found"] is False
+    assert result["claim_text"] == ""
+
+
+def test_assessment_context_interleaves_original_documents_and_later_web_evidence():
+    documents = [
+        {
+            "evidence_id": f"S{index}",
+            "source_kind": "active_session_document",
+            "title": f"Uploaded paper {index}",
+            "content": f"DOCUMENT_{index} " + ("document evidence " * 600),
+            "quote_verification_available": True,
+        }
+        for index in range(1, 9)
+    ]
+    web = [
+        {
+            "evidence_id": f"W{index}",
+            "source_kind": "live_web",
+            "title": f"Later research {index}",
+            "content": f"WEB_{index} " + ("later study evidence " * 600),
+            "quote_verification_available": True,
+        }
+        for index in range(1, 7)
+    ]
+
+    prompt = _assessment_prompt(_scope_payload(), documents + web)
+
+    assert "'evidence_id': 'S1'" in prompt
+    assert "'evidence_id': 'W1'" in prompt
+    assert "'evidence_id': 'S4'" in prompt
+    assert "'evidence_id': 'W4'" in prompt
 
