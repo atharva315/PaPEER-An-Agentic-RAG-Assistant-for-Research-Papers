@@ -174,7 +174,7 @@ Task 2 combines the two retrieval workstreams. The branch keeps the existing ret
 
 ### 6.4 Task 2 validation and owner workflow
 
-The feature branch must pass CI, including tests for:
+The feature branch passed CI in run [#127](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49319015721): **76 tests passed, 2 warnings**, including:
 - Qdrant server-version and existing-index compatibility guards.
 - Reuse of an existing compatible BM25 index.
 - Dense + BM25 prefetch, RRF fusion, metadata reconstruction and bounded client-side source-title filtering.
@@ -182,7 +182,7 @@ The feature branch must pass CI, including tests for:
 - Explicit web-only regression checks: a loaded document must not cause Qdrant retrieval; the model and ToolNode must expose only Tavily; the source mode and three-call budget must survive a rewrite; and a no-evidence answer must not cite or disclose uploaded-document sources.
 - Existing ingestion, retrieval, streaming, graph and citation tests.
 
-The owner must then fetch/pull `feature/task-2-retrieval-quality` into the Windows working copy, preserve all local secrets/runtime files and existing Qdrant data, and run the application against existing sessions. At minimum, exercise:
+The remaining owner validation is to fetch/pull `feature/task-2-retrieval-quality` into the Windows working copy, preserve all local secrets/runtime files and existing Qdrant data, and run the application against existing sessions. At minimum, exercise:
 1. Meridian L3 bonus/manual question (tables, percentages, exact rows, document scope and missing numeric inputs).
 2. DKGE paper questions (technical terms, concepts and multi-chunk evidence).
 3. A specific exact-name/identifier/value question.
