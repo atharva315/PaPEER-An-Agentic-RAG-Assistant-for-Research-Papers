@@ -5,7 +5,7 @@
 **Local project folder:** C:\PaPEER\rag-papeer-project-main  
 **Historical local/remote checkpoint:** `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`  
 **Main-chat streaming merge commit:** `196e19e6f083fb535d05f6f2f138a36248751f45` (PR #8)  
-**Current status:** Task 2 is complete and merged into `main` through PR #9 at `28d7c7006bd1c588cad143c1a75cad101abd98a9`; feature CI passed 76 tests (2 warnings), post-merge main CI #130 succeeded, and the owner confirmed local main synchronization and passing local tests. Task 3 is active on `feature/claim-verification-redesign`; current head `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2` passed latest-head GitHub Actions run #165 (108 tests, 2 warnings). The branch is currently 53 commits ahead and 7 behind updated `main`; the seven behind commits are documentation-only updates to README, project handoff and roadmap. Integrate them safely and rerun CI on the updated feature head before owner local/live acceptance. No Task 3 PR or merge exists.
+**Current status:** Task 2 is complete and merged into `main` through PR #9 at `28d7c7006bd1c588cad143c1a75cad101abd98a9`; feature CI passed 76 tests (2 warnings), post-merge main CI #130 succeeded, and the owner confirmed local main synchronization and passing local tests. Task 3 is implemented on `feature/claim-verification-redesign`. Its latest code/test run #175 passed **111 tests (2 warnings)** at `2a27ec414cd14e844b536c073292b555c7b1dd71`; two later commits only updated the Task 3 design document. Owner local/live acceptance remains pending; no Task 3 PR or merge exists. Fetch current refs and inspect exact ancestry before integrating `main`'s documentation follow-ups.
 
 ## 1. Purpose and execution order
 
@@ -198,26 +198,31 @@ Task 2 has been accepted and merged into `main`. Continue to Task 3 using the ac
 ## 7. Task 3 — claim-verification redesign
 
 **Branch:** `feature/claim-verification-redesign`  
-**Status:** Implementation present; current head `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2` passed latest-head CI run #165 (108 tests, 2 warnings). Owner local/live acceptance is pending; no PR/merge exists. The branch is 7 documentation-only commits behind updated `main` and must integrate those changes safely, then rerun CI.
+**Status:** Implementation present; latest code/test CI run #175 passed 111 tests (2 warnings) at `2a27ec414cd14e844b536c073292b555c7b1dd71`. Owner local/live acceptance is pending; no PR/merge exists. Current `main` has received documentation-only follow-ups since the Task 3 branch point; inspect exact ancestry after fetching, integrate them safely, then rerun CI.
 
-### Existing prototype and observed limitations
+### Original prototype and the problems Task 3 addresses
 
 The current verify_claim route performs a general Tavily search and an arXiv-targeted search. The current query patterns are broad, and Gemini synthesizes a structured ClaimVerificationResult from returned search records. Task 1 now preserves search traces and maps returned source IDs, including multiple URL forms of one arXiv paper, to canonical source identities.
 
 Task 1 improved traceability, not scientific verification quality. The recent mixed tests showed both an improved, properly inconclusive DKGE result and older cases with generic conclusions, weak secondary sources or no meaningful paper list. A lack of returned papers is not proof that the original claim remains correct. The current flow also does not first inspect the claim's original passage in the active Qdrant corpus.
 
-### Design goals for the redesign
+### Implemented Task 3 design
 
-1. Extract the exact claim being checked and preserve its scope, conditions, dataset, model/version, metric and comparison baseline. Do not broaden a narrow claim into a different proposition.
-2. Identify the original paper/source and its exact supporting passage or reported result when available. Decide how to use the active Qdrant corpus before or alongside external discovery.
-3. Break compound claims into testable subclaims where needed; preserve relationships between them.
-4. Search for relevant later work that supports, contradicts, qualifies, reproduces, fails to reproduce or supersedes the original finding. Search coverage should not be limited to arXiv if stronger sources exist elsewhere.
-5. Inspect source identity, publication date, version, publication venue/source type and exact supporting passage where available. Distinguish a preprint from a peer-reviewed version and avoid counting URL mirrors as independent papers.
-6. Build an evidence matrix that distinguishes supporting, contradictory, qualifying and unrelated evidence, with title, year/date, source URL, study type and a concise evidence summary.
-7. Define calibrated verdict semantics with the owner before coding. Candidate states may include supported, contradicted, partially supported/qualified and inconclusive/insufficient evidence; this list is a design proposal, not an already-approved implementation contract.
-8. Explain search coverage and limitations. Never infer "still valid" from an empty search result or lack of a directly superseding paper.
-9. Ensure every named paper and factual claim maps to the exact evidence record; retain uncertainty where the available source snippets or full text are insufficient.
-10. Use live test claims with known supporting, contradictory, qualifying and inconclusive evidence, and inspect the source papers rather than judging only the prose.
+The current feature branch implements the claim-verification redesign in `backend/claim_verification.py`, with contracts in `backend/models.py` and the `verify_claim` graph integration in `backend/rag_graph.py`.
+
+- Retrieves original passages from the active session's existing Qdrant collection. A missing collection is recorded as skipped; it is not created and no points are written.
+- Extracts a source-grounded proposition, original-paper identity and important scope fields; rejects a generic instruction masquerading as the claim and conservatively falls back to the parent claim when a decomposition drops scope anchors.
+- Runs four focused Tavily Basic searches for original/exact claim, independent reproduction, contradictory/qualifying evidence, and subsequent work. Canonicalizes DOI/arXiv/URL identities and preserves query coverage and dates as reported metadata.
+- Requires known evidence IDs, valid subclaim mapping and exact 8–35-word quotations from the same returned source text. Snippets without raw page content cannot determine a verdict; reviews, secondary summaries and unknown study designs are context only.
+- Derives supported, contradicted, partially supported and inconclusive outcomes in Python. Empty searches, missing source text and provider failures never prove the original claim remains valid.
+- **Compound-claim handling:** one source can support one subclaim and contradict or qualify another. Identical duplicate source/subclaim assessments are deduplicated. Conflicting quote-verified classifications for the same source/subclaim are labelled ambiguous and excluded from the verdict. Coverage distinguishes unique evidence sources from eligible source/subclaim assessment rows.
+- Preserves evidence matrix, citation manifests, source IDs/URLs, query coverage, verification traces and per-turn graph audit without persisting full raw page text in the checkpoint.
+
+The latest code/test CI run #175 passed 111 tests (2 warnings). It covers mocked behavior only; live source accuracy, publication status, study comparability, session isolation and latency still require owner acceptance against existing runtime data.
+
+### Local acceptance gate
+
+Use the Windows checkout at `C:\\PaPEER\\rag-papeer-project-main`. First inspect `git status --short --branch`, fetch latest refs, and protect `.env`, `sessions.json`, SQLite databases and WAL/SHM files, caches, extracted assets, existing session/thread IDs and all Qdrant collections. Integrate main's documentation follow-ups safely, then run `uv run --no-sync pytest -q tests/`. Use existing sessions and already indexed documents to test one known supporting, contradictory, qualifying and inconclusive claim. Inspect the cited source pages and full Graph State. Do not re-upload documents or merge until the owner accepts the results.
 
 ### Separation from Task 1 and Task 2
 
@@ -258,7 +263,7 @@ Use the following prompt in the new chat:
 >
 > First verify the local working tree. The latest verified GitHub main merge commit is 196e19e6f083fb535d05f6f2f138a36248751f45. Safely switch to main and fast-forward-only pull origin main, then verify local HEAD equals origin/main. If local tracked/untracked changes exist, stop and inspect rather than discarding them.
 >
-> Task 2 is complete and merged into main through PR #9 at `28d7c7006bd1c588cad143c1a75cad101abd98a9`; do not reapply it. Task 3 is active on `feature/claim-verification-redesign`, latest head `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2`. Current-head CI #165 passed 108 tests (2 warnings). The branch is 7 commits behind updated `main`; all seven are documentation-only commits. Integrate them safely, rerun CI on the updated head, and then proceed to owner local/live validation. Preserve all local runtime files, existing session/thread IDs and all Qdrant data. Check `git status --short --branch` before switching or pulling. Run the full test suite and test known supporting, contradictory, qualifying and inconclusive claims against existing sessions without re-uploading documents. Inspect exact source-page quotes, paper identity, date/version/status, study design and comparability. Do not merge until the owner accepts current-head CI and live local results. Never interpret quote occurrence as proof of semantic entailment.
+> Task 2 is complete and merged into main through PR #9 at `28d7c7006bd1c588cad143c1a75cad101abd98a9`; do not reapply it. Task 3 is implemented on `feature/claim-verification-redesign`. Latest code/test CI run #175 passed 111 tests (2 warnings) at `2a27ec414cd14e844b536c073292b555c7b1dd71`; later feature commits only updated the design document. Current `main` has documentation-only follow-ups since the Task 3 branch point. Fetch refs, inspect exact ancestry, integrate them safely, rerun CI, then proceed to owner local/live validation. Preserve all local runtime files, existing session/thread IDs and all Qdrant data. Check `git status --short --branch` before switching or pulling. Run the full test suite and test known supporting, contradictory, qualifying and inconclusive claims against existing sessions without re-uploading documents. Inspect exact source-page quotes, paper identity, date/version/status, study design and comparability. Do not merge until the owner accepts current-head CI and live local results. Never interpret quote occurrence as proof of semantic entailment.
 >
 > Use graph-state traces and test results rather than guessing, keep milestones separate, and update documentation only with verified implementation/results.
 
