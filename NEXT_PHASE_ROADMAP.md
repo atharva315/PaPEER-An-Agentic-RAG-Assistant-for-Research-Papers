@@ -5,7 +5,7 @@
 **Local project folder:** C:\PaPEER\rag-papeer-project-main  
 **Historical local/remote checkpoint:** `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`  
 **Main-chat streaming merge commit:** `196e19e6f083fb535d05f6f2f138a36248751f45` (PR #8)  
-**Current status:** Task 2 retrieval quality is merged into `main` through [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9), squash commit `28d7c7006bd1c588cad143c1a75cad101abd98a9`. Feature CI passed 76 tests (2 warnings); post-merge `main` CI [run #130](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49327143217) succeeded. The owner reported that local `main` sync and tests passed. Task 3 claim-verification redesign is now active on `feature/claim-verification-redesign`; it is not merged and still needs feature CI plus owner local validation.
+**Current status:** Task 2 retrieval quality is merged into `main` through [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9), squash commit `28d7c7006bd1c588cad143c1a75cad101abd98a9`. Feature CI passed 76 tests (2 warnings); post-merge `main` CI [run #130](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49327143217) succeeded. The owner reported that local `main` sync and tests passed. Task 3 claim-verification redesign is now active on `feature/claim-verification-redesign`; it is not merged; feature CI run #153 passed 97 tests (2 warnings), and owner local/live validation remains pending.
 
 ## 1. Purpose and execution order
 
