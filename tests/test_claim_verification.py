@@ -109,6 +109,7 @@ def _run(
     tavily_error=None,
     available_documents=None,
     session_id="session-claim-123",
+    user_query=None,
 ):
     captured = {
         "qdrant_calls": [],
@@ -165,7 +166,7 @@ def _run(
             raise RuntimeError("simulated Tavily client failure")
         return FakeTavily()
 
-    user_query = f"Check whether the following Paper X claim still holds: {CLAIM}"
+    user_query = user_query or f"Check whether the following Paper X claim still holds: {CLAIM}"
     state = {
         "messages": [],
         "original_query": user_query,
@@ -586,4 +587,26 @@ def test_original_paper_title_wrappers_are_normalized_without_fuzzy_matching():
         "Paper X | Semantic Scholar"
     ) == _normalise_paper_title("Paper X")
     assert _normalise_paper_title("Paper X Extended") != _normalise_paper_title("Paper X")
+
+def test_generic_claim_validity_instruction_is_not_accepted_as_a_testable_claim():
+    scope = _scope_payload()
+    scope["claim_text"] = "The paper's central finding is still valid."
+    scope["paper_title"] = None
+    scope["paper_identifiers"] = []
+    scope["original_source_excerpt"] = None
+
+    result, captured = _run(
+        scope=scope,
+        available_documents=[],
+        qdrant_docs=[],
+        search_results=[],
+        assessments=[],
+        user_query="Check whether the paper's central finding is still valid.",
+    )
+
+    assert result["claim_scope"]["claim_found"] is False
+    assert result["claim_scope"]["claim_text"] == ""
+    assert result["verification_queries"] == []
+    assert captured["tavily_calls"] == []
+    assert result["claim_verdict_code"] == "inconclusive"
 
