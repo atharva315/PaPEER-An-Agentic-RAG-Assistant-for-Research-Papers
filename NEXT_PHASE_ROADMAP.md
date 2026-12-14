@@ -5,7 +5,7 @@
 **Local project folder:** C:\PaPEER\rag-papeer-project-main  
 **Historical local/remote checkpoint:** `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`  
 **Main-chat streaming merge commit:** `196e19e6f083fb535d05f6f2f138a36248751f45` (PR #8)  
-**Current status:** Milestone S main-chat streaming is merged into `main`. GitHub Actions PR run [49244988080](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244988080) passed 55 tests, parser smoke checks and compilation. The owner reported completing the preceding local `main` sync. Task 2 is now active on `feature/task-2-retrieval-quality`; it combines Qdrant dense + native BM25 + RRF and lightweight Tavily Basic improvements. This branch is not merged and still requires CI plus owner local testing. Task 3 claim-verification redesign remains separate and untouched.
+**Current status:** Task 2 retrieval quality is merged into `main` through [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9), squash commit `28d7c7006bd1c588cad143c1a75cad101abd98a9`. Feature CI passed 76 tests (2 warnings); post-merge `main` CI [run #130](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49327143217) succeeded. The owner reported that local `main` sync and tests passed. Task 3 claim-verification redesign is now active on `feature/claim-verification-redesign`; it is not merged and still needs feature CI plus owner local validation.
 
 ## 1. Purpose and execution order
 
@@ -198,7 +198,7 @@ Do not merge to `main` until the owner confirms local functionality and accepts 
 ## 7. Task 3 — claim-verification redesign
 
 **Suggested branch:** `feature/claim-verification-redesign`  
-**Status:** Planned; do not begin until combined Task 2 is validated and accepted.
+**Status:** In progress on `feature/claim-verification-redesign`; implementation and regression tests are being completed. The current branch is not merged and must be validated locally before acceptance.
 
 ### Existing prototype and observed limitations
 
@@ -243,10 +243,11 @@ The app is personal-use only and has no authentication/per-user authorization bo
 
 1. Read README.md, PROJECT_HANDOFF.md, this document, RETRIEVAL_ANSWER_QUALITY.md, CITATION_GRAPH_STATE_TRACEABILITY.md, DOCUMENT_INGESTION.md and DOCKER_GUIDE.md.
 2. Inspect the current implementation and tests before any future changes. Main-chat streaming is complete and merged through PR #8; do not recreate or reimplement it.
-3. First complete the remaining safe local Git synchronization to merge commit `196e19e6f083fb535d05f6f2f138a36248751f45`. Inspect status, fast-forward-only pull `origin main`, and verify exact local/remote SHA equality. Preserve all ignored runtime data.
-4. Task 2 is active on `feature/task-2-retrieval-quality`. Review its commits and CI, then fetch the branch into the Windows checkout only after confirming the working tree is clean. Preserve all runtime and Qdrant data.
-5. Run the local tests and live retrieval checks listed in Section 6.4. Do not merge to `main` until the owner confirms the app works against existing sessions and accepts the results. If issues occur, diagnose and fix on this same feature branch. Task 3 must wait until Task 2 is accepted.
-6. Use actual graph-state traces, tests and measurable comparisons before modifying retrieval algorithms. Keep documentation synchronized with verified code.
+3. Task 2 is already merged; do not reapply its feature branch. The owner confirmed local `main` synchronization and tests after PR #9.
+4. Task 3 is active on `feature/claim-verification-redesign`. Review `CLAIM_VERIFICATION_DESIGN.md`, this branch's tests and the live claim-verification trace after pulling it locally.
+5. Fetch the Task 3 branch only after verifying a clean working tree. Preserve all runtime files and existing Qdrant data. Run `uv run --no-sync pytest -q tests/`, then test live claims with known supporting, contradictory, qualifying and inconclusive outcomes without re-uploading indexed documents.
+6. Do not merge to `main` until the owner confirms the existing sessions work, inspects the evidence matrix and accepts the results. If issues occur, diagnose and fix on this same feature branch.
+7. Use actual graph-state traces, tests and measurable comparisons; keep documentation synchronized with verified code.
 
 ## 10. New-chat starter prompt
 
@@ -265,3 +266,19 @@ Use the following prompt in the new chat:
 ---
 
 **End of roadmap.** The planned milestones above are not implementation claims. The live repository code and tests remain the source of truth.
+
+
+### Task 3 implementation progress (feature branch)
+
+The redesign is now active on \`feature/claim-verification-redesign\`, based on the accepted Task 2 merge commit \`28d7c7006bd1c588cad143c1a75cad101abd98a9\`. The new implementation is in \`backend/claim_verification.py\`; typed output contracts are in \`backend/models.py\`; graph wiring, answer formatting and compact audit fields are in \`backend/rag_graph.py\`.
+
+Implementation choices made from the roadmap goals:
+- Two structured Gemini stages: exact claim/scope extraction, followed by source-by-source evidence assessment. The application's final verdict is computed by deterministic code from validated evidence, not accepted from the model's free-standing verdict.
+- Read-only retrieval from the existing per-session Qdrant collection, with explicit existence check and a focused second query after extraction; no new collection or vector writes.
+- Four focused Tavily Basic searches with raw page content requested. Result mirrors are grouped by DOI/arXiv identity or normalized URL; snippets remain discovery-only.
+- Source-specific evidence IDs and relationships, exact quote checks, subclaim IDs, date/source-type display and coverage trace.
+- Only a contiguous 8–35-word quote found in that source's extracted page content and mapped to a known subclaim can influence the verdict. The original paper is never treated as independent confirmation of itself.
+- Supported/contradicted/partially-supported/inconclusive verdicts are calculated from quote-verified direct evidence; absence of results stays inconclusive.
+- Query failure and structured-extraction failure are recorded and do not manufacture a claim or verdict.
+
+The code, regression suite and CI have not yet been accepted. Live verification against the owner's Gemini, Tavily and Qdrant credentials must be performed by the owner locally; no live account credentials are available to this development process. See \`CLAIM_VERIFICATION_DESIGN.md\` for the data flow, schema, acceptance cases and known limitations.

@@ -9,6 +9,7 @@ on:
       - feature/citation-graph-state-traceability
       - feature/main-chat-streaming
       - feature/task-2-retrieval-quality
+      - feature/claim-verification-redesign
     paths:
       - "backend/**"
       - "app.py"
