@@ -473,19 +473,24 @@ def _subclaim_outcomes(
         ]
         verdict = _relationship_verdict([item["relationship"] for item in related])
         model_item = model_by_id.get(subclaim_id, {})
+        related_ids = {item["evidence_id"] for item in related}
+        model_ids = set(model_item.get("evidence_ids") or [])
+        model_summary_is_grounded = bool(related_ids) and bool(model_ids) and model_ids.issubset(related_ids)
         outcome = {
             "subclaim_id": subclaim_id,
             "text": subclaim["text"],
             "verdict": verdict,
-            "evidence_ids": [item["evidence_id"] for item in related],
-            "summary": str(model_item.get("summary") or "").strip()[:600],
+            "evidence_ids": sorted(related_ids),
+            "summary": (
+                str(model_item.get("summary") or "").strip()[:600]
+                if model_summary_is_grounded else
+                (
+                    "Direct quote-verified evidence was found for this subclaim."
+                    if related else
+                    "No direct quote-verified evidence was found for this subclaim."
+                )
+            ),
         }
-        if not outcome["summary"]:
-            outcome["summary"] = (
-                "Direct quote-verified evidence was found for this subclaim."
-                if related else
-                "No direct quote-verified evidence was found for this subclaim."
-            )
         outcomes.append(outcome)
     return outcomes
 
@@ -566,6 +571,7 @@ def run_claim_verification(
     queries: list[str] = []
     docs: list[Document] = []
     qdrant_status = "skipped"
+    qdrant_error_type = None
 
     if session_id and available_documents:
         _emit_status = "Retrieving the original claim passage from this chat's documents…"
@@ -584,14 +590,7 @@ def run_claim_verification(
             qdrant_status = "success"
         except Exception as exc:
             qdrant_status = "failed"
-            trace.append({
-                "provider": "Qdrant",
-                "search_type": "original_source_retrieval",
-                "status": "failed",
-                "error_type": type(exc).__name__,
-                "raw_result_count": 0,
-                "usable_unique_source_count": 0,
-            })
+            qdrant_error_type = type(exc).__name__
     elif not available_documents:
         qdrant_status = "skipped_no_uploaded_documents"
     else:
@@ -606,6 +605,7 @@ def run_claim_verification(
         "provider": "Qdrant",
         "search_type": "original_source_retrieval",
         "status": qdrant_status,
+        "error_type": qdrant_error_type,
         "raw_result_count": len(docs),
         "usable_unique_source_count": len(document_evidence),
         "returned_source_ids": [item["evidence_id"] for item in document_evidence],
@@ -621,9 +621,6 @@ def run_claim_verification(
     except Exception:
         pass
 
-    scope_source_text = "\n".join(
-        str(item.get("content") or "") for item in document_evidence
-    )
     candidate_for_scope = [
         {
             key: item.get(key)
@@ -659,9 +656,28 @@ def run_claim_verification(
     search_success_count = 0
     raw_result_count = 0
     if scope["claim_found"]:
-        tavily_client = tavily_client_factory(api_key=tavily_api_key)
-        for search_type, search_query in _build_search_queries(scope, user_query):
+        search_plan = _build_search_queries(scope, user_query)
+        try:
+            tavily_client = tavily_client_factory(api_key=tavily_api_key)
+        except Exception as exc:
+            tavily_client = None
+            client_error_type = type(exc).__name__
+        else:
+            client_error_type = None
+
+        for search_type, search_query in search_plan:
             queries.append(search_query)
+            if tavily_client is None:
+                trace.append({
+                    "provider": "Tavily",
+                    "search_type": search_type,
+                    "query": search_query,
+                    "status": "failed",
+                    "error_type": client_error_type,
+                    "raw_result_count": 0,
+                    "usable_unique_source_count": 0,
+                })
+                continue
             try:
                 response = tavily_client.search(
                     search_query,
