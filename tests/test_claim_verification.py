@@ -10,6 +10,7 @@ from backend.claim_verification import (
     _normalise_search_batches,
     _canonical_identifier,
     _source_identity,
+    _normalise_paper_title,
     run_claim_verification,
 )
 
@@ -491,3 +492,98 @@ def test_original_paper_identifier_normalization_matches_doi_and_arxiv_variants(
     assert _canonical_identifier("https://doi.org/10.5555/example.paper") == "doi:10.5555/example.paper"
     assert _canonical_identifier("arXiv:2601.00001v3") == "arxiv:2601.00001"
     assert _canonical_identifier("2601.00001") == "arxiv:2601.00001"
+
+def test_search_source_budget_round_robins_all_four_search_categories():
+    batches = []
+    for category in ("original", "reproduction", "contradiction", "subsequent"):
+        batches.append((category, [
+            {
+                "title": f"{category} paper {index}",
+                "url": f"https://example.com/{category}/{index}",
+                "content": f"Evidence record for {category} paper {index}.",
+                "raw_content": f"Full source text for {category} paper {index}.",
+            }
+            for index in range(4)
+        ]))
+
+    results = _normalise_search_batches(batches)
+
+    assert len(results) == 10
+    categories = {
+        category
+        for result in results
+        for category in result["search_types"]
+    }
+    assert categories == {"original", "reproduction", "contradiction", "subsequent"}
+    counts = {
+        category: sum(category in result["search_types"] for result in results)
+        for category in categories
+    }
+    assert all(count >= 2 for count in counts.values())
+
+
+def test_subclaim_ids_are_reassigned_sequentially_and_duplicate_text_is_removed():
+    scope = _scope_payload()
+    scope["subclaims"] = [
+        {"id": "C2", "text": "First distinct testable proposition."},
+        {"id": "C2", "text": "Second distinct testable proposition."},
+        {"id": "C9", "text": "First distinct testable proposition."},
+        {"id": "C1", "text": "Third distinct testable proposition."},
+    ]
+
+    result, _ = _run(scope=scope, search_results=[], assessments=[])
+
+    subclaims = result["claim_scope"]["subclaims"]
+    assert [item["id"] for item in subclaims] == ["C1", "C2", "C3"]
+    assert [item["text"] for item in subclaims] == [
+        "First distinct testable proposition.",
+        "Second distinct testable proposition.",
+        "Third distinct testable proposition.",
+    ]
+    assert len({item["id"] for item in subclaims}) == len(subclaims)
+
+
+def test_secondary_document_with_original_quote_is_not_confirmed_as_original_paper():
+    review = Document(
+        page_content=(
+            "Review Paper Y discusses results reported by Paper X.\\n\\n"
+            + ORIGINAL_PASSAGE
+        ),
+        metadata={
+            "title": "Review Paper Y",
+            "source": "review-paper-y.pdf",
+            "page_number": 12,
+            "section_title": "Discussion of prior work",
+            "element_type": "Text",
+            "chunk_index": 21,
+        },
+    )
+
+    result, _ = _run(
+        qdrant_docs=[review],
+        search_results=[],
+        assessments=[],
+    )
+
+    scope = result["claim_scope"]
+    assert scope["original_source_candidate_ids"] == ["S1"]
+    assert scope["original_source_evidence_ids"] == []
+    assert scope["original_source_candidate_found"] is True
+    assert scope["original_source_found"] is False
+
+    row = result["claim_evidence_matrix"][0]
+    assert row["relationship"] == "original_source_candidate"
+    assert row["quote_verified"] is True
+    assert row["directness"] == "unknown"
+    assert result["claim_verdict_code"] == "inconclusive"
+
+
+def test_original_paper_title_wrappers_are_normalized_without_fuzzy_matching():
+    assert _normalise_paper_title(
+        "[PDF] [2601.00001v2] Paper X | arXiv"
+    ) == _normalise_paper_title("Paper X.pdf")
+    assert _normalise_paper_title(
+        "Paper X | Semantic Scholar"
+    ) == _normalise_paper_title("Paper X")
+    assert _normalise_paper_title("Paper X Extended") != _normalise_paper_title("Paper X")
+
