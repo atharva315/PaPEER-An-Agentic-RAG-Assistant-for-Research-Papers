@@ -197,27 +197,21 @@ def test_hybrid_search_uses_dense_bm25_rrf_and_preserves_payload_metadata(monkey
     assert captured["embedded_query"] == "L3 bonus multiplier"
     request = captured["query"]
     assert request["collection_name"] == "papeer_session_123"
-    assert request["limit"] == 12
+    assert request["limit"] == 24
     assert request["with_payload"] is True
     assert request["with_vectors"] is False
+    assert request["filter"] is None
     assert len(request["prefetch"]) == 2
 
     dense_prefetch, bm25_prefetch = request["prefetch"]
     assert dense_prefetch.query == [0.1, 0.2, 0.3]
-    assert dense_prefetch.limit == 12
-    assert isinstance(dense_prefetch.filter, models.Filter)
-    assert dense_prefetch.filter.must[0].key == "metadata.title"
-    assert dense_prefetch.filter.must[0].match.value == "Policy Manual"
+    assert dense_prefetch.limit == 24
+    assert dense_prefetch.filter is None
     assert isinstance(bm25_prefetch.query, models.TextQuery)
     assert bm25_prefetch.query.text == "L3 bonus multiplier"
     assert bm25_prefetch.using == "page_content"
-    assert bm25_prefetch.limit == 12
-    assert isinstance(bm25_prefetch.filter, models.Filter)
-    assert bm25_prefetch.filter.must[0].key == "metadata.title"
-    assert bm25_prefetch.filter.must[0].match.value == "Policy Manual"
-    assert isinstance(request["filter"], models.Filter)
-    assert request["filter"].must[0].key == "metadata.title"
-    assert request["filter"].must[0].match.value == "Policy Manual"
+    assert bm25_prefetch.limit == 24
+    assert bm25_prefetch.filter is None
     assert isinstance(request["query"], models.FusionQuery)
     assert request["query"].fusion == models.Fusion.RRF
 
@@ -231,7 +225,9 @@ def test_hybrid_search_uses_dense_bm25_rrf_and_preserves_payload_metadata(monkey
     assert trace["qdrant_server_version"] == "1.20.3"
     assert trace["bm25_payload_field"] == "page_content"
     assert trace["bm25_index_created"] is True
-    assert trace["candidate_limit_per_retriever"] == 12
+    assert trace["candidate_limit_per_retriever"] == 24
+    assert trace["source_title_filter"] == "Policy Manual"
+    assert trace["source_filter_mode"] == "client_side_exact_post_filter"
     assert trace["rrf_score"] == pytest.approx(0.08)
 
 
