@@ -6,7 +6,7 @@ A personal, multi-session research assistant that lets you upload academic paper
 
 PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, and SQLite**.
 
-> **Project status (14 December 2026):** Part 1 (document ingestion/resumable indexing), Part 2 (document-aware routing/retrieval feedback), Task 1 (citation/graph-state traceability) and Milestone S (main-chat streaming) are merged into `main`. Main-chat streaming was merged through [PR #8](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/8) as merge commit `196e19e6f083fb535d05f6f2f138a36248751f45`. The PR and feature-branch CI runs each passed 55 tests ([PR run #68](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244988080), [push run #65](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244166106)); post-merge `main` CI run [#69](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49249215989) also passed 55 tests. The subsequent README and handoff documentation updates passed main-branch CI runs [#70](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49249470987) and [#71](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49249590274). The owner confirmed progressive output in the local Streamlit app and supplied a mixed Meridian Qdrant+Tavily test response. The local Windows checkout still needs a safe fast-forward-only sync to this merge commit. **Next order:** Task 2A Qdrant retrieval precision, then Task 2B Tavily source quality/freshness and search efficiency, then Task 3 claim-verification redesign. These later milestones remain untouched. See [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md). Docker/hosted deployment remains unvalidated.
+> **Project status (14 December 2026):** Part 1 (document ingestion/resumable indexing), Part 2 (document-aware routing/retrieval feedback), Task 1 (citation/graph-state traceability) and Milestone S (main-chat streaming) are merged into `main`. Main-chat streaming was merged through [PR #8](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/8) as merge commit `196e19e6f083fb535d05f6f2f138a36248751f45`. The PR and feature-branch CI runs each passed 55 tests ([PR run #68](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244988080), [push run #65](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244166106)); post-merge `main` CI run [#69](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49249215989) also passed 55 tests. The subsequent README and handoff documentation updates passed main-branch CI runs [#70](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49249470987) and [#71](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49249590274). The owner confirmed progressive output in the local Streamlit app and supplied a mixed Meridian Qdrant+Tavily test response. The local Windows checkout still needs a safe fast-forward-only sync to this merge commit. **Current work:** Task 2 is being implemented on [`feature/task-2-retrieval-quality`](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/tree/feature/task-2-retrieval-quality). It combines Qdrant dense + native BM25 + RRF retrieval with lightweight Tavily Basic result-quality improvements. It is not merged into `main`; owner local testing is required before any merge. Task 3 claim-verification redesign remains separate and untouched. See [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md). Docker/hosted deployment remains unvalidated.
 
 ---
 
@@ -15,7 +15,7 @@ PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Ta
 | Feature | Current behaviour |
 |---|---|
 | Paper Q&A | Ask questions about documents uploaded to the active chat. Retrieved passages are supplied to Gemini with source/page labels; answers are instructed to cite evidence and identify missing inputs. |
-| Agentic retrieval | A LangGraph retrieval agent chooses between the active session's Qdrant collection and Tavily. Automatic tool choice lets it stop when evidence is sufficient; tool results include bounded previews, and the graph retains a three-call ceiling per retrieval cycle. |
+| Agentic retrieval | A LangGraph retrieval agent chooses between the active session's Qdrant collection and Tavily. Automatic tool choice lets it stop when evidence is sufficient; tool results include bounded previews, and the graph retains a three-call ceiling per retrieval cycle. The Task 2 feature branch adds Qdrant dense + native BM25 + RRF and lightweight Tavily result hygiene; awaiting owner validation and is not yet in `main`. |
 | Claim verification | Implemented as a prototype using general-web and ArXiv-targeted Tavily searches. Search results are grouped by canonical paper identity (including arXiv URL variants), exact returned URLs are retained, and claim-verification searches are recorded in the graph audit. Verdict quality and search coverage still require separate validation. |
 | Direct answers | Stable general-knowledge questions are answered using Gemini without a Qdrant or Tavily retrieval step. |
 | Main-chat streaming | Merged through PR #8. User-safe progress and answer events stream through LangGraph custom mode. Direct/retrieval prose uses one Gemini streaming call; claim verification keeps its structured verdict method and progressively renders the completed formatted result. Streamlit replaces transient output with the exact final answer read from the same session checkpoint. The owner confirmed visible streaming during local Meridian retrieval testing. |
@@ -92,7 +92,7 @@ The router itself does **not** choose between Qdrant and Tavily. That choice bel
 - Final answer generation uses the original user question, a bounded set of source-labelled passages, and explicit instructions to cite sources, preserve exact values, resolve dated amendments, and identify missing inputs instead of guessing.
 - `generate_answer_node()` is the only node that produces the final answer for the main chat flow.
 
-The number of chunks retrieved is selected by the agent through the retriever tool schema (default `k=4`, maximum `k=10`).
+The number of chunks returned is selected by the agent through the retriever tool schema (default `k=4`, maximum `k=10`). On the Task 2 feature branch, Qdrant uses dense and native BM25 prefetches fused by RRF; the existing `k` remains the final evidence count. The branch lazily creates a BM25 full-text index on the existing `page_content` payload after checking that the Qdrant server supports the required Query API.
 
 ### Response rendering and graph inspection
 
@@ -320,12 +320,37 @@ After Milestone S merged, the owner confirmed visible main-chat streaming and su
 
 ### Next development sequence
 
-1. **Task 2A — Qdrant retrieval precision:** inspect candidate traces, relevance, repeated/overlapping chunks, source-title filtering and evidence coverage. Compare improvements only after establishing measurable baselines. Include the Meridian L3 question as a baseline for policy passage/table coverage and the inputs required to calculate a numeric payout.
-2. **Task 2B — Tavily web-retrieval quality and efficiency:** improve source authority/primary-source preference, freshness/date handling, URL/result deduplication, query targeting and repeated-search stopping. Use the unrelated Facebook/SEC records from the Meridian test as a concrete relevance/authority diagnostic, not as evidence of a policy change.
-3. **Task 3 — claim-verification redesign:** improve original-claim extraction, source-paper discovery, later-study search, evidence comparison and calibrated verdicts after Task 2A and Task 2B are accepted.
+1. **Task 2 — Qdrant and ordinary Tavily retrieval improvement:** implement and validate the combined work on `feature/task-2-retrieval-quality`. Qdrant uses dense vector search + native BM25 on the existing `page_content` payload + RRF fusion, followed by the existing deduplication/evidence-selection path. Tavily remains on Basic search with improved targeted-query guidance, domain/date/score metadata visibility, canonical URL deduplication and cross-search duplicate suppression. No ColBERT, cross-encoder, additional LLM reranker, Advanced Tavily default or full-content extraction of every result. The Meridian bonus/policy question and unrelated Facebook/SEC results remain useful owner-run diagnostics. No changes to claim verification.
+2. **Task 3 — claim-verification redesign:** remains a separate future milestone after Task 2 is accepted.
 
 The detailed scope, guardrails, validation requirements and new-chat prompt are in [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md). Part 1, Part 2 and Task 1 remain the current merged implementation baseline.
 
 ## Development approach
 
 PaPEER is being improved incrementally. Each agreed pipeline change is made and checked as a focused unit, then the README and technical handoff are updated to match the verified implementation.
+
+
+## Task 2 — Retrieval quality (feature branch; owner validation pending)
+
+**Branch:** [`feature/task-2-retrieval-quality`](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/tree/feature/task-2-retrieval-quality)
+
+### Qdrant
+
+- Retains Gemini `gemini-embedding-001` dense vectors and the existing cosine collection configuration.
+- Adds Qdrant-native BM25 full-text scoring on the existing `page_content` payload field, without a second embedding model or sparse-vector generation.
+- Runs dense and BM25 prefetches in one Query API request and combines their rankings with RRF.
+- Keeps exact source-title filtering as bounded client-side filtering and keeps existing downstream chunk/citation deduplication.
+- Creates the BM25 text index lazily per active session collection. Qdrant builds the index from text already stored in payloads; existing point IDs, dense vectors, collections and document content are not re-created.
+- Requires a Qdrant server version that supports the native text-query/BM25 API (the branch checks for 1.20.0 or newer and fails clearly instead of silently reverting to dense-only search).
+- The first retrieval on an unindexed collection has one-time index-build work and additional text-index storage. Later searches reuse the index.
+
+### Tavily
+
+- Keeps Tavily Basic search and the existing result limit/tool-call ceiling.
+- Adds agent instructions for precise entity/technical/version queries and primary-source preference where appropriate.
+- Preserves Tavily's own result order and relevance scores; scores are exposed to the agent as ranking hints, not treated as proof of authority.
+- Retains original URLs for citations while canonicalizing tracking-only URL variations for deduplication, including across follow-up searches in the same retrieval turn.
+- Surfaces domain and publication date in bounded evidence previews.
+- Does not add Advanced search by default, full-page extraction for every result, or another LLM reranking call.
+
+Claim-verification search and verdict logic are intentionally unchanged and remain Task 3. This feature branch has not been merged; local Streamlit/Qdrant/Tavily validation is required before merge.
