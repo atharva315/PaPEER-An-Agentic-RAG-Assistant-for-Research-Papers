@@ -89,7 +89,7 @@ def _normalise_paper_title(value: str) -> str:
     """Normalize common search-engine wrappers without fuzzy title matching."""
     title = _normalise_text(value)
     title = re.sub(
-        r"^\s*\[(?:pdf|arxiv[^]]*|\d{4}\.\d{4,5}(?:v\d+)?)\]\s*",
+        r"^(?:\s*\[(?:pdf|arxiv[^]]*|\d{4}\.\d{4,5}(?:v\d+)?)\]\s*)+",
         "",
         title,
         flags=re.IGNORECASE,
