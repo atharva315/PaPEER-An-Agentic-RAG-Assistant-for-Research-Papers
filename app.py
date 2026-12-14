@@ -99,7 +99,7 @@ def _serialize_state(values: dict) -> dict:
             ]
         elif k == "turn_audit":
             out[k] = (v or [])[-25:]
-        elif k in {"citation_manifest", "verification_results", "verification_queries"}:
+        elif k in {"citation_manifest", "verification_results", "verification_queries", "verification_trace"}:
             out[k] = v or []
         else:
             out[k] = v
@@ -531,6 +531,7 @@ if prompt := st.chat_input("Ask about your papers, verify a claim, or search the
             "superseding_papers": [],
             "verification_results": [],
             "verification_queries": [],
+            "verification_trace": [],
             "citation_manifest": [],
             "answer": None,
             "is_relevant": None,
