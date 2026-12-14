@@ -1397,6 +1397,8 @@ def run_claim_verification(
         raw_result_count: int = 0,
         usable_unique_source_count: int = 0,
         source_title: str | None = None,
+        selected_source_title: str | None = None,
+        source_selection_mode: str | None = None,
         error: Exception | None = None,
     ) -> None:
         qdrant_attempts.append({
@@ -1408,10 +1410,15 @@ def run_claim_verification(
             "raw_result_count": raw_result_count,
             "usable_unique_source_count": usable_unique_source_count,
             "source_title_filter": source_title,
+            "selected_source_title": selected_source_title or source_title,
+            "source_selection_mode": source_selection_mode or (
+                "exact_title_post_filter" if source_title else "unscoped_candidates"
+            ),
         })
 
     active_collection_available = False
     requested_source_title = _requested_source_title(user_query, available_documents)
+    explicit_source_title = requested_source_title
     if session_id and available_documents:
         initial_query = " ".join(
             part for part in (user_query, requested_source_title or "") if part
@@ -1466,7 +1473,15 @@ def run_claim_verification(
                         status="success",
                         raw_result_count=len(initial_raw_docs),
                         usable_unique_source_count=len(docs),
-                        source_title=requested_source_title,
+                        source_title=explicit_source_title,
+                        selected_source_title=requested_source_title,
+                        source_selection_mode=(
+                            "explicit_exact_title_post_filter"
+                            if explicit_source_title else
+                            "query_relevance_post_filter"
+                            if requested_source_title else
+                            "unscoped_candidates"
+                        ),
                     )
                 except Exception as exc:
                     _record_qdrant_attempt(
@@ -1606,6 +1621,11 @@ def run_claim_verification(
                 raw_result_count=len(focused_raw_docs),
                 usable_unique_source_count=len(focused_docs),
                 source_title=focused_source_title,
+                selected_source_title=focused_source_title,
+                source_selection_mode=(
+                    "exact_title_post_filter" if focused_source_title
+                    else "unscoped_candidates"
+                ),
             )
         except Exception as exc:
             _record_qdrant_attempt(
