@@ -382,6 +382,8 @@ _CLAIM_QUERY_STOP_WORDS = {
     "independently", "reproduced", "reproduction", "replicate", "replication",
     "challenged", "challenge", "contradictory", "contradict", "superseded",
     "supported", "support", "valid", "true", "false", "still", "against",
+    "confirm", "confirmed", "confirming", "compare", "compared", "comparison",
+    "report", "reported", "reports", "evidence", "answer", "explain", "discuss",
     "from", "of", "in", "on", "for", "and", "or", "to", "with", "by",
     "what", "which", "whether", "their", "its", "key", "performance",
     "arxiv", "doi", "preprint", "journal", "technical", "uploaded",
