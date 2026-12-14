@@ -122,8 +122,14 @@ ROUTER_PROMPT = ChatPromptTemplate.from_messages([
         "or document-specific facts, prefer retrieve even when the question does not explicitly say "
         "'according to the document'. This route can use Qdrant for uploaded material and Tavily "
         "for current or supplementary web information.\n\n"
-        "verify_claim: Choose only when the user explicitly asks whether a paper claim or finding "
-        "is still valid, has been superseded, or has been challenged by later research.\n\n"
+        "verify_claim: Choose when the user asks to verify, test, check, assess or challenge a "
+        "specific empirical or factual claim, result, metric or conclusion from a research paper. "
+        "This includes asking whether the result is true, accurate, supported by later evidence, "
+        "independently reproduced, contradicted, qualified, has failed to reproduce, has been "
+        "superseded, or still holds. The user does not need to use the exact phrase 'still valid'. "
+        "Use this route when the task is to evaluate the research proposition itself, not merely "
+        "to explain, summarize or locate a passage. Preserve the uploaded paper context when "
+        "available; the verifier will inspect the active session's original passage and later work.\n\n"
         "direct_answer: Choose only for stable general-knowledge questions that are clearly "
         "independent of the uploaded documents and do not need current information. Examples: "
         "'What is softmax?' or 'Explain backpropagation'. Do not use direct_answer merely because "
@@ -210,7 +216,7 @@ def router_node(state: RAGState) -> dict:
     })
     route_status = {
         "retrieve": "Finding supporting evidence in your papers or the web…",
-        "verify_claim": "Checking recent research and arXiv results…",
+        "verify_claim": "Checking the original claim and later research evidence…",
         "direct_answer": "Generating a direct answer…",
     }
     _emit_chat_status(route_status.get(decision.route, "Preparing your answer…"))
