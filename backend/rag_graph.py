@@ -987,8 +987,7 @@ def _append_source_map(
         return answer, [], []
 
     allowed = {str(entry.get("citation_id")) for entry in manifest}
-    references = re.findall(r"\[([SW]\d+)\]", answer or "")
-    cited = list(dict.fromkeys(references))
+    cited = _extract_citation_ids(answer or "")
     unmapped = [reference for reference in cited if reference not in allowed]
 
     lines = ["", "---", "", f"### {heading}"]
@@ -1092,11 +1091,25 @@ def _collect_current_turn_tool_trace(messages: list) -> dict:
 
 
 def _extract_citation_ids(text: str) -> list[str]:
-    return list(dict.fromkeys(re.findall(r"\[([SW]\d+)\]", text or "")))
+    """Extract every allowed citation token, including comma-separated groups."""
+    groups = re.findall(
+        r"\[\s*((?:[SW]\d+)(?:\s*,\s*[SW]\d+)*)\s*\]",
+        text or "",
+    )
+    references = [
+        reference
+        for group in groups
+        for reference in re.findall(r"[SW]\d+", group)
+    ]
+    return list(dict.fromkeys(references))
 
 
 def _normalise_answer_without_citations(text: str) -> str:
-    without_ids = re.sub(r"\[[SW]\d+\]", "", text or "")
+    without_ids = re.sub(
+        r"\[\s*(?:[SW]\d+)(?:\s*,\s*[SW]\d+)*\s*\]",
+        "",
+        text or "",
+    )
     without_ids = re.sub(r"\s+([.,;:!?])", r"\1", without_ids)
     return re.sub(r"\s+", " ", without_ids).strip()
 
@@ -1178,7 +1191,7 @@ def _build_turn_audit_record(
     # Do not mistake source IDs printed in PaPEER's appended source map for
     # inline citations emitted by the answer model.
     citation_text = answer if citation_body is None else citation_body
-    references = list(dict.fromkeys(re.findall(r"\[([SW]\d+)\]", citation_text or "")))
+    references = _extract_citation_ids(citation_text or "")
     valid_ids = {str(entry.get("citation_id")) for entry in manifest}
     tool_trace = _collect_current_turn_tool_trace(state.get("messages", []))
     return {
