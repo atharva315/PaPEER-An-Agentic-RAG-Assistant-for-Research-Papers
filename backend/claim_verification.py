@@ -73,6 +73,32 @@ def _valid_source_field(value: str | None, source_text: str) -> str | None:
     return cleaned[:300] if _normalise_text(cleaned) in _normalise_text(source_text) else None
 
 
+def _is_instruction_only_claim(claim_text: str, user_query: str) -> bool:
+    """Reject a verification request mistakenly returned as the proposition."""
+    candidate = re.sub(r"[^a-z0-9']+", " ", _normalise_text(claim_text)).strip()
+    query = re.sub(r"[^a-z0-9']+", " ", _normalise_text(user_query)).strip()
+    if not candidate:
+        return True
+    if candidate == query:
+        return True
+
+    generic_target = (
+        r"(?:the|this|that) (?:paper's )?"
+        r"(?:(?:central|main|primary) )?"
+        r"(?:claim|finding|result|conclusion)"
+    )
+    verification_tail = (
+        r"(?: is| remains| continues to be) "
+        r"(?:still )?(?:valid|true|correct|supported|accurate|reliable)"
+    )
+    patterns = (
+        rf"^(?:(?:please )?(?:check|verify|assess|evaluate|determine|review|test) "
+        rf"(?:whether|if) )?{generic_target}{verification_tail}$",
+        rf"^(?:whether|if) {generic_target}{verification_tail}$",
+    )
+    return any(re.fullmatch(pattern, candidate) for pattern in patterns)
+
+
 def _canonical_identifier(value: str) -> str:
     """Normalize an explicit DOI or arXiv identifier for original-work matching."""
     raw = str(value or "").strip()
@@ -328,7 +354,11 @@ def _validate_scope(
             or source_excerpt_found
         )
     )
-    claim_found = bool(raw_scope.get("claim_found")) and claim_text_found
+    claim_found = (
+        bool(raw_scope.get("claim_found"))
+        and claim_text_found
+        and not _is_instruction_only_claim(claim_text, user_query)
+    )
 
     subclaims = []
     seen_ids = set()
