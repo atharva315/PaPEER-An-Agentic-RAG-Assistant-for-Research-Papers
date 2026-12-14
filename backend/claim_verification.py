@@ -311,7 +311,9 @@ def _normalise_paper_title(value: str) -> str:
     title = re.sub(r"^\s*(?:pdf|preprint)\s*[:\-]\s*", "", title)
     title = re.sub(
         r"\s*(?:\||[-–—])\s*(?:arxiv|semantic scholar|google scholar|researchgate|"
-        r"acm digital library|ieee xplore|springer link|crossref|pubmed)\s*$",
+        r"acm digital library|ieee xplore|springer link|crossref|pubmed|"
+        r"aalborg university'?s? research portal|university research portal|"
+        r"research portal|institutional repository|university repository)\s*$",
         "",
         title,
         flags=re.IGNORECASE,
@@ -324,17 +326,8 @@ def _matches_original_paper(source: dict, scope: dict) -> bool:
     """Require an exact normalized title or explicit DOI/arXiv identity match."""
     original_title = _normalise_paper_title(scope.get("paper_title") or "")
     source_title = _normalise_paper_title(source.get("title") or "")
-    if original_title and source_title:
-        if original_title == source_title:
-            return True
-        # Publisher and university repository records often append a venue or
-        # portal suffix to the exact paper title. Accept the original title as
-        # a complete token-bounded phrase only for sufficiently distinctive
-        # titles; do not use fuzzy similarity.
-        if len(original_title.split()) >= 4:
-            padded_source = f" {source_title} "
-            if f" {original_title} " in padded_source:
-                return True
+    if original_title and source_title and original_title == source_title:
+        return True
 
     original_identifiers = {
         _canonical_identifier(value)
@@ -437,7 +430,7 @@ def _infer_target_document_title(
         }
     if not grouped:
         return None
-    if len(grouped) == 1:
+    if len(grouped) == 1 and len(available) <= 1:
         return next(iter(grouped))
 
     query_terms = _claim_query_terms(user_query)
