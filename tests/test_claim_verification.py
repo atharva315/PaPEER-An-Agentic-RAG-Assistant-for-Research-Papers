@@ -610,3 +610,22 @@ def test_generic_claim_validity_instruction_is_not_accepted_as_a_testable_claim(
     assert captured["tavily_calls"] == []
     assert result["claim_verdict_code"] == "inconclusive"
 
+def test_subclaim_summary_uses_deterministic_wording_not_model_generated_prose():
+    model_summary = "This conclusively proves the claim beyond any doubt."
+    result, _ = _run(
+        subclaims=[{
+            "subclaim_id": "C1",
+            "verdict": "supported",
+            "evidence_ids": ["W1"],
+            "summary": model_summary,
+        }],
+    )
+
+    outcome = result["claim_subclaim_outcomes"][0]
+    assert outcome["verdict"] == "supported"
+    assert outcome["evidence_ids"] == ["W1"]
+    assert outcome["summary"] == (
+        "Direct quote-verified supporting evidence was found for this subclaim."
+    )
+    assert model_summary not in outcome["summary"]
+
