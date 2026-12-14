@@ -169,6 +169,36 @@ def test_query_rewrite_preserves_first_pass_evidence(monkeypatch):
     assert result["messages"][0].name == "internal_retrieval_query"
 
 
+def test_source_scoped_retrieval_no_match_keeps_document_scope(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(
+        rag_graph,
+        "vs_search",
+        lambda **kwargs: captured.update(kwargs) or [],
+    )
+
+    result = rag_graph.retrieve_from_vectorstore.func(
+        query="L3 bonus formula",
+        k=4,
+        session_id="session-123",
+        current_docs=[],
+        available_documents=[
+            "Meridian_Arcworks_Policy_Manual",
+            "GPT-4 Technical Report",
+        ],
+        tool_call_id="call-scoped-no-match",
+        source_title="Meridian_Arcworks_Policy_Manual",
+    )
+
+    assert captured["source_title"] == "Meridian_Arcworks_Policy_Manual"
+    assert len(result) == 1
+    assert isinstance(result[0], ToolMessage)
+    assert "keeping source_title='Meridian_Arcworks_Policy_Manual'" in result[0].content
+    assert "Do not remove this source scope" in result[0].content
+    assert "session-wide" not in result[0].content
+    assert "Never drop an explicit user-requested source restriction" in rag_graph.RETRIEVE_SYSTEM
+
+
 def test_retrieval_tool_preview_and_audit_include_qdrant_hybrid_trace(monkeypatch):
     retrieval_trace = {
         "strategy": "dense_vector+native_bm25",
