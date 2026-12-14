@@ -79,6 +79,7 @@ class RAGState(MessagesState):
     superseding_papers: list[dict] | None
     verification_results: list[dict]
     verification_queries: list[str]
+    verification_trace: list[dict]
     citation_manifest: list[dict]
     turn_audit: Annotated[list[dict], _append_turn_audits]
     answer: str | None
@@ -552,16 +553,22 @@ def query_rewrite_node(state: RAGState) -> dict:
     }
 
 CLAIM_ANALYSIS_PROMPT = (
-    "You are a research fact-checker. Given a claim from a research paper and "
-    "a set of recent web and arXiv search results, determine:\n"
-    "1. Has this claim been superseded, significantly challenged, or updated by more recent work?\n"
-    "2. Identify up to 3 papers from the provided results that supersede or update the claim.\n\n"
+    "You are a research fact-checker. Given a specific claim from a research paper and "
+    "a set of web and arXiv search results, assess only what those results support.\n"
+    "1. Determine whether a returned later study directly supports, challenges, updates, or "
+    "supersedes the exact claim.\n"
+    "2. Identify up to 3 papers from the provided results that directly address the claim.\n\n"
     "Rules:\n"
     "- Use ONLY titles and URLs that appear verbatim in the provided search results.\n"
-    "- Prefer arXiv paper links (arxiv.org) over general web links when available.\n"
-    "- For each superseding paper, write one sentence explaining how it supersedes the claim.\n"
-    "- If the claim still holds, set is_superseded=false and return an empty superseding_papers list.\n"
-    "- verdict_summary should be 1-2 sentences suitable for display to the user."
+    "- Prefer arXiv paper links when multiple returned URLs represent the same paper.\n"
+    "- Topic overlap is not direct evidence. A paper about dynamic knowledge graphs generally "
+    "does not test a specific relation-path-length finding unless its returned evidence says so.\n"
+    "- Do not infer support, contradiction, or supersession from the absence of a search result.\n"
+    "- If no returned study directly examines the exact claim, describe the result as "
+    "'inconclusive from the returned search results'; do not claim the original finding is confirmed.\n"
+    "- For each paper that directly addresses the claim, write one sentence explaining the "
+    "specific relationship to the claim, based only on the supplied result.\n"
+    "- verdict_summary should be 1-2 evidence-calibrated sentences suitable for display."
 )
 
 verification_llm = agent_llm.with_structured_output(
@@ -589,43 +596,133 @@ def verify_claim_node(state: RAGState) -> dict:
     verification_results = _normalise_verification_results(general_results, arxiv_results)
     verification_manifest = _build_external_citation_manifest(verification_results)
 
+    verification_trace = [
+        {
+            "provider": "Tavily",
+            "search_type": "general_web",
+            "query": general_query,
+            "raw_result_count": len(general_results),
+            "usable_unique_source_count": len(verification_results),
+        },
+        {
+            "provider": "Tavily",
+            "search_type": "arxiv_targeted",
+            "query": arxiv_query,
+            "raw_result_count": len(arxiv_results),
+            "usable_unique_source_count": len(verification_results),
+        },
+    ]
+
     lines = []
     for entry in verification_manifest:
         lines.append(
-            f"[{entry['citation_id']}] Search types: {', '.join(entry.get('search_types') or [])}\n"
-            f"Title: {entry['title']}\n"
-            f"URL: {entry['url']}\n"
-            f"Published date: {entry.get('published_date') or 'Not provided by search result'}\n"
-            f"Snippet: {entry.get('snippet') or 'No snippet provided'}\n"
+            f"[{entry['citation_id']}] Search types: {', '.join(entry.get('search_types') or [])}\\n"
+            f"Title: {entry['title']}\\n"
+            f"URL: {entry['url']}\\n"
+            f"Other returned URL variants: {', '.join(entry.get('source_urls') or [])}\\n"
+            f"Published date: {entry.get('published_date') or 'Not provided by search result'}\\n"
+            f"Snippet: {entry.get('snippet') or 'No snippet provided'}\\n"
         )
 
-    context = "\n".join(lines) if lines else "No usable web results with URLs were returned."
-    prompt = (
-        f"{CLAIM_ANALYSIS_PROMPT}\n\n"
-        f"Claim to verify:\n{claim}\n\n"
-        f"Search Results (source IDs map to the exact result records):\n{context}"
-    )
-    result: ClaimVerificationResult = verification_llm.invoke([
-        {"role": "user", "content": prompt}
-    ])
+    context = "\\n".join(lines) if lines else "No usable web results with URLs were returned."
+    if verification_results:
+        result: ClaimVerificationResult = verification_llm.invoke([
+            {
+                "role": "user",
+                "content": (
+                    f"{CLAIM_ANALYSIS_PROMPT}\\n\\n"
+                    f"Claim to verify:\\n{claim}\\n\\n"
+                    f"Search Results (source IDs map to the exact grouped result records):\\n{context}"
+                ),
+            }
+        ])
+        papers_dicts = [paper.model_dump() for paper in result.superseding_papers[:3]]
+        verdict = result.verdict_summary
+    else:
+        papers_dicts = []
+        verdict = (
+            "Inconclusive: the verification searches returned no usable web results, "
+            "so the claim could not be assessed."
+        )
 
-    papers_dicts = [paper.model_dump() for paper in result.superseding_papers[:3]]
-    verification_queries = [general_query, arxiv_query]
     return {
-        "claim_verdict": result.verdict_summary,
+        "claim_verdict": verdict,
         "claim_source": papers_dicts[0]["url"] if papers_dicts else None,
         "superseding_papers": papers_dicts,
         "verification_results": verification_results,
-        "verification_queries": verification_queries,
+        "verification_queries": [general_query, arxiv_query],
+        "verification_trace": verification_trace,
     }
+
+
+def _normalise_external_url(url: str) -> str:
+    """Normalize URL host/path and remove fragments for source identity."""
+    parts = urlsplit(str(url or "").strip())
+    return urlunsplit((
+        parts.scheme.lower(),
+        parts.netloc.lower(),
+        parts.path.rstrip("/"),
+        parts.query,
+        "",
+    ))
+
+
+def _external_source_identity(url: str, title: str = "", snippet: str = "") -> str:
+    """Group URL variants of the same arXiv work while keeping unrelated URLs distinct."""
+    raw_url = str(url or "").strip()
+    arxiv_url_match = re.search(
+        r"(?:arxiv\\.org/(?:abs|pdf|html)/|ar5iv(?:\\.labs)?\\.arxiv\\.org/html/)"
+        r"(\\d{4}\\.\\d{4,5})(?:v\\d+)?",
+        raw_url,
+        flags=re.IGNORECASE,
+    )
+    if arxiv_url_match:
+        return f"arxiv:{arxiv_url_match.group(1)}"
+
+    metadata_text = f"{title}\\n{snippet}"
+    metadata_match = re.search(
+        r"(?:abs/|arxiv(?:\\.org)?[/:\\s]+)(\\d{4}\\.\\d{4,5})(?:v\\d+)?",
+        metadata_text,
+        flags=re.IGNORECASE,
+    )
+    # Secondary indexes sometimes expose the arXiv ID only in a citation snippet.
+    if metadata_match and (
+        "arxiv" in metadata_text.casefold()
+        or "semantic scholar" in title.casefold()
+        or "@article" in snippet.casefold()
+    ):
+        return f"arxiv:{metadata_match.group(1)}"
+
+    return f"url:{_normalise_external_url(raw_url)}"
+
+
+def _preferred_external_url(urls: list[str]) -> str:
+    """Prefer a stable abstract URL when search returns several views of one paper."""
+    if not urls:
+        return ""
+
+    def rank(url: str) -> tuple[int, int]:
+        lowered = url.casefold()
+        if re.search(r"arxiv\\.org/abs/", lowered):
+            return (0, len(url))
+        if re.search(r"arxiv\\.org/html/", lowered):
+            return (1, len(url))
+        if re.search(r"ar5iv(?:\\.labs)?\\.arxiv\\.org/html/", lowered):
+            return (2, len(url))
+        if re.search(r"arxiv\\.org/pdf/", lowered):
+            return (3, len(url))
+        return (10, len(url))
+
+    return sorted(urls, key=rank)[0]
+
 
 def _normalise_verification_results(
     general_results: list[dict],
     arxiv_results: list[dict],
 ) -> list[dict]:
-    """Keep a bounded, de-duplicated, auditable record of Tavily evidence."""
+    """Deduplicate by canonical paper identity and retain every returned URL variant."""
     combined: list[dict] = []
-    by_url: dict[str, dict] = {}
+    by_identity: dict[str, dict] = {}
 
     for search_type, results in (
         ("general_web", general_results),
@@ -636,19 +733,35 @@ def _normalise_verification_results(
             if not url:
                 continue
 
-            existing = by_url.get(url)
+            content = str(result.get("content") or result.get("snippet") or "")
+            title = str(result.get("title") or "Untitled web result")[:300]
+            identity = _external_source_identity(url, title, content)
+            existing = by_identity.get(identity)
             if existing:
                 if search_type not in existing["search_types"]:
                     existing["search_types"].append(search_type)
+                if url not in existing["source_urls"]:
+                    existing["source_urls"].append(url)
+                if content and content not in existing["snippet_samples"]:
+                    existing["snippet_samples"].append(content[:900])
+                if existing.get("published_date") is None and result.get("published_date") is not None:
+                    existing["published_date"] = str(result["published_date"])[:100]
+                if isinstance(result.get("score"), (int, float)):
+                    previous_score = existing.get("score")
+                    existing["score"] = max(float(previous_score or 0), float(result["score"]))
+                if existing.get("title") == "Untitled web result" and title != "Untitled web result":
+                    existing["title"] = title
                 continue
 
-            content = str(result.get("content") or result.get("snippet") or "")
             item = {
-                "title": str(result.get("title") or "Untitled web result")[:300],
-                "url": url[:1000],
+                "source_identity": identity,
+                "title": title,
+                "url": url,
+                "source_urls": [url],
                 "snippet": content[:900],
+                "snippet_samples": [content[:900]] if content else [],
                 "published_date": (
-                    str(result.get("published_date"))[:100]
+                    str(result["published_date"])[:100]
                     if result.get("published_date") is not None
                     else None
                 ),
@@ -659,8 +772,13 @@ def _normalise_verification_results(
                 ),
                 "search_types": [search_type],
             }
-            by_url[url] = item
+            by_identity[identity] = item
             combined.append(item)
+
+    for item in combined:
+        item["url"] = _preferred_external_url(item["source_urls"]) or item["url"]
+        item["evidence_count"] = len(item["snippet_samples"])
+        item["snippet_samples"] = item["snippet_samples"][:3]
 
     return combined[:10]
 
@@ -668,19 +786,25 @@ def _normalise_verification_results(
 def _build_external_citation_manifest(results: list[dict], prefix: str = "W") -> list[dict]:
     manifest: list[dict] = []
     for index, result in enumerate((results or [])[:10], start=1):
-        citation_id = f"{prefix}{index}"
         manifest.append({
-            "citation_id": citation_id,
-            "label": f"[{citation_id}]",
+            "citation_id": f"{prefix}{index}",
+            "label": f"[{prefix}{index}]",
             "source_kind": "web",
+            "source_identity": result.get("source_identity") or _external_source_identity(
+                result.get("url", ""),
+                result.get("title", ""),
+                result.get("snippet", ""),
+            ),
             "title": str(result.get("title") or "Untitled web result")[:300],
             "url": str(result.get("url") or "")[:1000],
+            "source_urls": list(result.get("source_urls") or [result.get("url")]),
             "published_date": result.get("published_date"),
             "search_types": list(result.get("search_types") or []),
             "snippet": str(result.get("snippet") or "")[:320],
+            "snippet_samples": list(result.get("snippet_samples") or [])[:3],
+            "evidence_count": int(result.get("evidence_count") or 1),
         })
     return manifest
-
 
 def _clean_source_value(value, limit: int = 240) -> str | None:
     if value is None:
@@ -798,6 +922,9 @@ def _format_source_map_entry(entry: dict) -> str:
         url = _clean_source_value(entry.get("url"), 1000)
         if url:
             details.append(f"URL: {url}")
+        source_urls = list(dict.fromkeys(entry.get("source_urls") or []))
+        if len(source_urls) > 1:
+            details.append(f"{len(source_urls)} returned URL variants consolidated")
     else:
         source = _clean_source_value(entry.get("source"), 500)
         if source:
@@ -1042,6 +1169,7 @@ def _build_turn_audit_record(
         ],
         "tool_trace": tool_trace,
         "verification_queries": list(state.get("verification_queries") or []),
+        "verification_trace": list(state.get("verification_trace") or []),
         "retrieval_attempts": int(state.get("retrieval_attempts") or 0),
         "rewrite_count": int(state.get("rewrite_count") or 0),
         "is_relevant": state.get("is_relevant"),
@@ -1079,7 +1207,10 @@ GROUNDED_ANSWER_SYSTEM = (
     "metadata. Source locations will be appended from the retrieved records.\\n"
     "9. Avoid redundancy: do not repeat a definition, explanation, example, calculation or "
     "mechanism under multiple headings. For multi-part conceptual questions, explain each "
-    "distinct idea once and refer back briefly instead of restating it."
+    "distinct idea once and refer back briefly instead of restating it. "
+    "10. For comparison questions, explain each concept once, then show differences in a compact "
+    "comparison table. Do not add a later comparison section that repeats the earlier definitions; "
+    "do not restate the same mechanism in a separate summary."
 )
 
 def generate_answer_node(state: RAGState) -> dict:
@@ -1089,8 +1220,6 @@ def generate_answer_node(state: RAGState) -> dict:
     citation_repair_attempted = False
     citation_repair_succeeded: bool | None = None
 
-    citation_body = ""
-
     if route == "retrieve":
         docs = _dedupe_docs(state.get("retrieved_docs") or [])
         context, manifest = _prepare_answer_context(docs)
@@ -1099,7 +1228,7 @@ def generate_answer_node(state: RAGState) -> dict:
             reason = state.get("relevance_reason") or "The retrieved evidence did not support the question."
             answer = (
                 "I couldn't find sufficient supporting evidence in the retrieved documents or web results "
-                "to answer this question reliably.\n\n"
+                "to answer this question reliably.\\n\\n"
                 f"**Retrieval note:** {reason}"
             )
         elif not docs:
@@ -1109,9 +1238,9 @@ def generate_answer_node(state: RAGState) -> dict:
             )
         else:
             prompt = (
-                f"{GROUNDED_ANSWER_SYSTEM}\n\n"
-                f"Original user question:\n{query}\n\n"
-                f"Retrieved evidence:\n{context}\n\n"
+                f"{GROUNDED_ANSWER_SYSTEM}\\n\\n"
+                f"Original user question:\\n{query}\\n\\n"
+                f"Retrieved evidence:\\n{context}\\n\\n"
                 "Write the answer now. Cite factual claims with the exact source IDs shown in the evidence."
             )
             answer_response = llm.invoke([{"role": "user", "content": prompt}])
@@ -1119,71 +1248,92 @@ def generate_answer_node(state: RAGState) -> dict:
             if not answer:
                 answer = "I couldn't generate an answer from the retrieved evidence."
 
+    elif route == "verify_claim":
+        verdict = state.get("claim_verdict") or (
+            "Inconclusive: no verification verdict was returned."
+        )
+        papers = state.get("superseding_papers") or []
+        manifest = _build_external_citation_manifest(state.get("verification_results") or [])
+        sources_by_identity = {
+            entry.get("source_identity") or _external_source_identity(
+                entry.get("url", ""), entry.get("title", ""), entry.get("snippet", "")
+            ): entry
+            for entry in manifest
+        }
+
+        papers_lines = []
+        for paper in papers:
+            paper_identity = _external_source_identity(
+                paper.get("url", ""), paper.get("title", ""), paper.get("summary", "")
+            )
+            source = sources_by_identity.get(paper_identity)
+            citation = f" [{source['label']}]" if source else " (search result mapping unavailable)"
+            papers_lines.append(
+                f"- **{paper.get('title') or 'Untitled paper'}**{citation}\\n"
+                f"  {paper.get('summary') or ''}\\n"
+                f"  URL: {paper.get('url') or 'Not provided'}"
+            )
+
+        if papers_lines:
+            papers_text = "\\n\\n".join(papers_lines)
+            answer = (
+                f"**Claim Verification Result**\\n\\n"
+                f"> {query}\\n\\n"
+                f"**Verdict:** {verdict}\\n\\n"
+                f"**Papers identified by the verifier:**\\n\\n"
+                f"{papers_text}"
+            )
+        else:
+            answer = (
+                f"**Claim Verification Result**\\n\\n"
+                f"> {query}\\n\\n"
+                f"**Verdict:** {verdict}\\n\\n"
+                "No returned paper was identified by the verifier as directly superseding the claim. "
+                "This is an inconclusive result limited to the returned search set; it is not proof "
+                "that the original finding remains correct."
+            )
+
+        # The result list is part of the audit trail. Cite these records as records
+        # examined by the search, without implying that every result proves the verdict.
+        if manifest:
+            reviewed_lines = []
+            for entry in manifest[:5]:
+                citation_id = entry["citation_id"]
+                title = entry.get("title") or "Untitled web result"
+                snippet = _clean_source_value(entry.get("snippet"), 240)
+                suffix = f" — {snippet}" if snippet else ""
+                reviewed_lines.append(f"- **{title}** [{citation_id}]{suffix}")
+            answer += (
+                "\\n\\n**Search-result records reviewed** "
+                "(these identify returned records; they are not all direct evidence for the claim):\\n"
+                + "\\n".join(reviewed_lines)
+            )
+        elif not state.get("verification_results"):
+            answer += "\\n\\nNo usable web search records were returned, so the claim could not be assessed."
+
+    else:  # direct_answer
+        prompt = (
+            "Answer the following stable general-knowledge question clearly and accurately. "
+            "Do not claim to have consulted uploaded documents or live sources.\\n\\n"
+            f"Question: {query}"
+        )
+        answer_response = llm.invoke([{"role": "user", "content": prompt}])
+        answer = content_to_text(answer_response.content).strip()
+
+    citation_body = answer
+    if route in {"retrieve", "verify_claim"} and manifest:
+        # Apply the same guarded citation validation to every evidence-backed route.
         answer, citation_repair_attempted, citation_repair_succeeded = _repair_missing_inline_citations(
             answer,
             manifest,
         )
         citation_body = answer
+        heading = "Retrieved source map" if route == "retrieve" else "Web search source map"
         answer, _, _ = _append_final_citations(
             answer,
             manifest,
-            heading="Retrieved source map",
+            heading=heading,
         )
-
-    elif route == "verify_claim":
-        verdict = state.get("claim_verdict", "")
-        papers = state.get("superseding_papers") or []
-        claim_text = query
-        manifest = _build_external_citation_manifest(state.get("verification_results") or [])
-        sources_by_url = {
-            entry.get("url"): entry
-            for entry in manifest
-            if entry.get("url")
-        }
-
-        if papers:
-            papers_lines = []
-            for paper in papers:
-                source = sources_by_url.get(paper.get("url"))
-                citation = f" [{source['label']}]" if source else " (search result mapping unavailable)"
-                papers_lines.append(
-                    f"- **{paper.get('title') or 'Untitled paper'}**{citation}\n"
-                    f"  {paper.get('summary') or ''}\n"
-                    f"  URL: {paper.get('url') or 'Not provided'}"
-                )
-            papers_text = "\n\n".join(papers_lines)
-            answer = (
-                f"**Claim Verification Result**\n\n"
-                f"> {claim_text}\n\n"
-                f"**Verdict:** {verdict}\n\n"
-                f"**Superseding Papers:**\n\n"
-                f"{papers_text}\n\n"
-                f"*Source links are mapped to the search results below.*"
-            )
-        else:
-            answer = (
-                f"**Claim Verification Result**\n\n"
-                f"> {claim_text}\n\n"
-                f"**Verdict:** {verdict}\n\n"
-                f"*No papers directly superseding this claim were identified in the returned search results.*"
-            )
-
-        citation_body = answer
-        answer, _, _ = _append_final_citations(
-            answer,
-            manifest,
-            heading="Web search source map",
-        )
-
-    else:  # direct_answer
-        prompt = (
-            "Answer the following stable general-knowledge question clearly and accurately. "
-            "Do not claim to have consulted uploaded documents or live sources.\n\n"
-            f"Question: {query}"
-        )
-        answer_response = llm.invoke([{"role": "user", "content": prompt}])
-        answer = content_to_text(answer_response.content).strip()
-        citation_body = answer
 
     audit_record = _build_turn_audit_record(
         state,
