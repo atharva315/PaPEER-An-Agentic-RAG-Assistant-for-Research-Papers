@@ -615,6 +615,7 @@ def test_generic_claim_validity_instruction_is_not_accepted_as_a_testable_claim(
 def test_subclaim_summary_uses_deterministic_wording_not_model_generated_prose():
     model_summary = "This conclusively proves the claim beyond any doubt."
     result, _ = _run(
+        assessments=[_model_evidence()],
         subclaims=[{
             "subclaim_id": "C1",
             "verdict": "supported",
