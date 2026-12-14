@@ -2,7 +2,7 @@
 
 **Working branch:** `feature/citation-graph-state-traceability`  
 **Base commit:** `710e557ccdd208b71f7a27adc131c1f4b8113f9e`  
-**Status:** The closure implementation is on `feature/citation-graph-state-traceability`; it is not merged into `main`. GitHub Actions passed 46 tests on branch revision `13a94cfbeba5bc8b97f88dfbe3dd3e3bd2e68d5a` in run [49229606350](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49229606350), including the alternate-source-URL display assertion, parser smoke tests and compilation. Seven live questions exercised retrieval, claim verification and direct answer; Test 6 exposed the claim-verification citation gap addressed by the closure patch. Local mixed retesting is pending. The feature is not merged into `main`.  
+**Status:** The closure implementation is on `feature/citation-graph-state-traceability`; it is not merged into `main`. GitHub Actions passed 48 tests on code/test commit `71a243d1a2feba8cecfed21c97dde262cde0645c` in run [49234661986](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49234661986), including parser smoke tests, compilation and regression tests for comma-separated citation IDs. The owner completed the five-question mixed live retest across retrieval, claim verification and direct answer. The final review found and fixed a gap where grouped citations were omitted from the graph audit. The final documentation revision is awaiting its own CI check. The feature is not merged into `main`.
 **Scope:** Task 1 — source-ID mapping in user-facing answers and per-turn LangGraph evidence/audit records.
 
 ## 1. Goals
