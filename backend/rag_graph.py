@@ -164,14 +164,14 @@ def _stream_model_answer(prompt: str) -> tuple[str, bool]:
 
 def _requires_web_only_search(query: str) -> bool:
     """Recognise explicit user instructions that prohibit uploaded/local evidence."""
-    text = re.sub(r"\\s+", " ", str(query or "")).strip().lower()
+    text = re.sub(r"\s+", " ", str(query or "")).strip().lower()
     patterns = (
-        r"\\b(?:live\\s+)?web\\s+only\\b",
-        r"\\bonly\\s+(?:the\\s+)?(?:live\\s+)?web\\b",
-        r"\\b(?:live\\s+)?web\\s+(?:sources?|evidence|results?)\\s+only\\b",
-        r"\\bonly\\s+(?:use|search|consult)\\s+(?:the\\s+)?(?:live\\s+)?web\\b",
-        r"\\b(?:do not|don't|never)\\s+(?:use|consult|search)\\s+(?:the\\s+)?(?:uploaded|internal|local)\\s+(?:documents?|files?)\\b",
-        r"\\bwithout\\s+(?:using|consulting)\\s+(?:the\\s+)?(?:uploaded|internal|local)\\s+(?:documents?|files?)\\b",
+        r"\b(?:live\s+)?web\s+only\b",
+        r"\bonly\s+(?:the\s+)?(?:live\s+)?web\b",
+        r"\b(?:live\s+)?web\s+(?:sources?|evidence|results?)\s+only\b",
+        r"\bonly\s+(?:use|search|consult)\s+(?:the\s+)?(?:live\s+)?web\b",
+        r"\b(?:do not|don't|never)\s+(?:use|consult|search)\s+(?:the\s+)?(?:uploaded|internal|local)\s+(?:documents?|files?)\b",
+        r"\bwithout\s+(?:using|consulting)\s+(?:the\s+)?(?:uploaded|internal|local)\s+(?:documents?|files?)\b",
     )
     return any(re.search(pattern, text) for pattern in patterns)
 

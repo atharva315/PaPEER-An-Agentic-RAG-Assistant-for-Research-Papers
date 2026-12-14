@@ -40,7 +40,7 @@ def test_router_receives_original_question_and_uploaded_document_titles(monkeypa
         "available_documents": ["Meridian Arcworks Policy Manual", "Research Paper A"],
     })
 
-    assert result == {"route": "retrieve"}
+    assert result == {"route": "retrieve", "web_only_mode": False}
     assert captured["query"] == "calculate the policy bonus"
     assert "Meridian Arcworks Policy Manual" in captured["available_documents"]
     assert "Research Paper A" in captured["available_documents"]

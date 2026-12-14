@@ -600,9 +600,11 @@ def test_explicit_live_web_only_request_is_detected_without_false_positive():
 
 def test_router_enforces_web_only_mode_even_when_documents_are_loaded(monkeypatch):
     monkeypatch.setattr(
-        rag_graph.router_chain,
-        "invoke",
-        lambda *_: pytest.fail("The general router must be bypassed for an explicit web-only request."),
+        rag_graph,
+        "router_chain",
+        SimpleNamespace(invoke=lambda *_: pytest.fail(
+            "The general router must be bypassed for an explicit web-only request."
+        )),
     )
     query = (
         "Search the live web only for recent official Meridian Arcworks announcements. "
@@ -696,7 +698,7 @@ def test_web_only_query_rewrite_preserves_call_budget_and_source_scope(monkeypat
         captured["messages"] = messages
         return SimpleNamespace(content="Meridian Arcworks official L3 bonus policy announcement")
 
-    monkeypatch.setattr(rag_graph.llm, "invoke", fake_invoke)
+    monkeypatch.setattr(rag_graph, "llm", SimpleNamespace(invoke=fake_invoke))
     result = rag_graph.query_rewrite_node({
         "original_query": (
             "Search the live web only for official Meridian Arcworks L3 bonus policy updates."
