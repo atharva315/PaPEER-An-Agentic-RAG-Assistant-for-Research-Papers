@@ -335,6 +335,41 @@ def _matches_original_paper(source: dict, scope: dict) -> bool:
     return bool(source_identity and source_identity in original_identifiers)
 
 
+def _requested_source_title(user_query: str, document_titles: list[str]) -> str | None:
+    """Resolve an explicitly named arXiv/DOI or exact paper title to one uploaded source title."""
+    arxiv_ids = re.findall(
+        r"(?<![0-9])(\\d{4}\\.\\d{4,5})(?:v\\d+)?(?![0-9])",
+        user_query or "",
+        flags=re.IGNORECASE,
+    )
+    requested_digits = {
+        re.sub(r"\\D", "", value)
+        for value in arxiv_ids
+        if value
+    }
+    if requested_digits:
+        matches = []
+        for title in document_titles:
+            title_text = str(title or "").strip()
+            title_digits = re.sub(r"\\D", "", title_text)
+            if any(identifier and identifier in title_digits for identifier in requested_digits):
+                matches.append(title_text)
+        unique_matches = list(dict.fromkeys(matches))
+        if len(unique_matches) == 1:
+            return unique_matches[0]
+
+    query_text = _normalise_text(user_query or "")
+    title_matches = [
+        str(title).strip()
+        for title in document_titles
+        if str(title).strip()
+        and len(_normalise_text(str(title))) >= 12
+        and _normalise_text(str(title)) in query_text
+    ]
+    unique_title_matches = list(dict.fromkeys(title_matches))
+    return unique_title_matches[0] if len(unique_title_matches) == 1 else None
+
+
 def _source_identity(url: str, title: str = "", content: str = "") -> str:
     # Canonical identifiers must come from the result URL itself. A DOI or
     # arXiv reference mentioned in a result's body may refer to a cited paper,
@@ -422,7 +457,10 @@ def _publication_source_type(url: str) -> str:
         return "publisher or venue-hosted record; acceptance status must be checked"
     return "web search record; publication type not established"
 
-def _normalise_search_batches(batches: list[tuple[str, list[dict]]]) -> list[dict]:
+def _normalise_search_batches(
+    batches: list[tuple[str, list[dict]]],
+    scope: dict | None = None,
+) -> list[dict]:
     combined: list[dict] = []
     by_identity: dict[str, dict] = {}
 
@@ -490,59 +528,100 @@ def _normalise_search_batches(batches: list[tuple[str, list[dict]]]) -> list[dic
         item["publication_source_type"] = _publication_source_type(item["url"])
         item["snippet_samples"] = item["snippet_samples"][:3]
 
+    # The uploaded original source is already represented by the active-session
+    # document manifest. Search mirrors of that same work are not later studies
+    # and must not consume the bounded external-source budget.
+    if scope:
+        combined = [
+            item for item in combined
+            if not _matches_original_paper(item, scope)
+        ]
     return combined[:MAX_CLAIM_SOURCES]
 
 
 def _build_search_queries(scope: dict, user_query: str) -> list[tuple[str, str]]:
-    claim = " ".join(str(scope.get("claim_text") or user_query).split())[:125]
+    """Build four focused searches from the proposition's scope, not its first 125 characters."""
     title = " ".join(str(scope.get("paper_title") or "").split())[:105]
-    title_anchor = f'"{title}"' if title else f'"{claim[:85]}"'
-    quoted_claim = f'"{claim}"'
+    title_anchor = f'"{title}"' if title else ""
+    identifiers = [
+        " ".join(str(value).split()).strip()[:80]
+        for value in (scope.get("paper_identifiers") or [])
+        if str(value).strip()
+    ]
+    identifier_anchor = " ".join(identifiers[:2])
 
-    # Retain the attributes that make a paper result comparable. A long claim
-    # must not lose its dataset, model/version, metric or comparator merely
-    # because those details occur near the end of the original sentence.
-    scope_fields = (
-        "dataset",
+    # Put the attributes that define comparability first. This prevents a long
+    # claim or an interrogative user query from pushing the method, metric or
+    # dataset out of the Tavily query.
+    anchor_fields = (
         "model_or_method",
         "model_version",
         "metric",
+        "dataset",
         "baseline_or_comparator",
         "conditions",
         "time_scope",
     )
     anchors = []
     seen = set()
-    for key in scope_fields:
+    for key in anchor_fields:
         value = " ".join(str(scope.get(key) or "").split()).strip()
         normalized = _normalise_text(value)
         if value and normalized not in seen:
             anchors.append(value[:55])
             seen.add(normalized)
-    scope_anchor = " ".join(anchors)[:155]
+    scope_anchor = " ".join(anchors)
+    method_anchor = " ".join(
+        str(scope.get(key) or "").strip()
+        for key in ("model_or_method", "model_version")
+        if str(scope.get(key) or "").strip()
+    )
+    metric_anchor = " ".join(
+        str(scope.get(key) or "").strip()
+        for key in ("metric", "dataset", "baseline_or_comparator")
+        if str(scope.get(key) or "").strip()
+    )
+
+    # Keep the user's topic focus (e.g. "link-prediction results") but do not
+    # let generic verification wording replace the extracted paper proposition.
+    focus_words = [
+        word for word in re.findall(r"[A-Za-z0-9][A-Za-z0-9._%-]*", user_query)
+        if word.casefold() not in {
+            "verify", "verifyclaim", "check", "whether", "does", "do", "did",
+            "has", "have", "the", "a", "an", "is", "are", "was", "were",
+            "paper", "claim", "claims", "finding", "findings", "result", "results",
+            "subsequent", "later", "research", "study", "studies", "main",
+            "independent", "independently", "reproduced", "reproduction",
+            "challenged", "challenge", "superseded", "supported", "support",
+            "against", "from", "of", "in", "on", "for", "and", "or", "to",
+        }
+    ]
+    user_focus = " ".join(focus_words[:12])[:85]
+    claim = " ".join(str(scope.get("claim_text") or "").split())
+    quoted_claim = f'"{claim[:165]}"' if claim else ""
+
+    def build(*parts: str) -> str:
+        return " ".join(" ".join(str(part).split()) for part in parts if str(part).strip())[:390].strip()
 
     queries = [
         (
             "original_paper_and_exact_claim",
-            f"{title_anchor} {quoted_claim} {scope_anchor} original publication paper result",
+            build(title_anchor, identifier_anchor, quoted_claim, scope_anchor, "original publication result"),
         ),
         (
             "independent_reproduction",
-            f"{quoted_claim} {scope_anchor} independent replication reproduction evaluation",
+            build(method_anchor, metric_anchor, user_focus, "independent replication reproduction evaluation benchmark"),
         ),
         (
             "contradictory_or_qualifying_evidence",
-            f"{quoted_claim} {scope_anchor} limitations counterexample conflicting findings failed replication",
+            build(method_anchor, metric_anchor, user_focus, "contradictory findings limitations counterexample failed replication"),
         ),
         (
             "subsequent_work",
-            f"{title_anchor} {scope_anchor} later follow-up independent evaluation benchmark",
+            build(title_anchor, method_anchor, metric_anchor, identifier_anchor, "subsequent studies later work independent evaluation follow-up comparison"),
         ),
     ]
-    return [
-        (kind, " ".join(query.split())[:390].strip())
-        for kind, query in queries
-    ]
+    return [(kind, query) for kind, query in queries if query]
 
 
 def _scope_prompt(user_query: str, document_titles: list[str], source_records: list[dict]) -> str:
@@ -564,8 +643,22 @@ def _scope_prompt(user_query: str, document_titles: list[str], source_records: l
         "Keep claim_text faithful to the exact proposition and preserve its direction, scope, "
         "conditions, dataset, metric, values and comparator. If it is compound, split it into "
         "small testable subclaims without changing its meaning. Do not turn the instruction "
-        "to verify a claim into the claim itself. Set claim_found=false when no testable proposition "
-        "can be identified from the question or supplied passages.\n\n"
+        "to verify a claim into the claim itself.\n"
+        "IMPORTANT: The user's request may be a question rather than an assertion. Wording such as "
+        "'were the results independently reproduced?', 'did later studies challenge this result?', "
+        "or 'verify the main claims of arXiv:...' is a valid claim-discovery request. Do not set "
+        "claim_found=false merely because the user has not restated the proposition. Use the "
+        "matching uploaded paper passage to state the original proposition being tested, and quote "
+        "that exact passage in original_source_excerpt.\n"
+        "When the user asks for a paper's main findings without naming one specific result, select "
+        "the most central, testable empirical finding that is relevant to the wording of the question. "
+        "Use one bounded parent claim with its important components represented as subclaims; do not "
+        "combine unrelated findings or claim to have verified every result in the paper. When the "
+        "question names a method, metric or task, prioritize the matching passage.\n"
+        "When the question includes an arXiv identifier and an uploaded document title contains that "
+        "identifier, prioritize that document and ignore unrelated uploaded papers or manuals. Set "
+        "claim_found=false only when no proposition can be grounded in the supplied original-paper "
+        "passages or no matching source passage is available.\n\n"
         f"User question:\n{user_query}\n\n"
         f"Available uploaded document titles:\n{', '.join(document_titles[:20]) or 'None'}\n\n"
         f"Candidate passages from this active session's Qdrant collection:\n{source_context}"
@@ -1090,6 +1183,7 @@ def run_claim_verification(
         status: str,
         raw_result_count: int = 0,
         usable_unique_source_count: int = 0,
+        source_title: str | None = None,
         error: Exception | None = None,
     ) -> None:
         qdrant_attempts.append({
@@ -1100,11 +1194,15 @@ def run_claim_verification(
             "error_type": type(error).__name__ if error else None,
             "raw_result_count": raw_result_count,
             "usable_unique_source_count": usable_unique_source_count,
+            "source_title_filter": source_title,
         })
 
     active_collection_available = False
+    requested_source_title = _requested_source_title(user_query, available_documents)
     if session_id and available_documents:
-        initial_query = user_query[:380]
+        initial_query = " ".join(
+            part for part in (user_query, requested_source_title or "") if part
+        )[:380]
         try:
             active_collection_available = bool(qdrant_collection_exists(session_id))
         except Exception as exc:
@@ -1135,6 +1233,7 @@ def run_claim_verification(
                         query=initial_query,
                         session_id=session_id,
                         k=MAX_DOCUMENT_CANDIDATES,
+                        source_title=requested_source_title,
                     ) or [])
                     docs = list(dedupe_docs(initial_raw_docs))
                     _record_qdrant_attempt(
@@ -1143,6 +1242,7 @@ def run_claim_verification(
                         status="success",
                         raw_result_count=len(initial_raw_docs),
                         usable_unique_source_count=len(docs),
+                        source_title=requested_source_title,
                     )
                 except Exception as exc:
                     _record_qdrant_attempt(
@@ -1200,9 +1300,27 @@ def run_claim_verification(
     scope = _validate_scope(raw_scope, user_query, initial_evidence)
     scope["extraction_status"] = extraction_status
 
+    # Resolve the extracted paper title back to the exact uploaded metadata
+    # title, so the focused second pass cannot pull chunks from another paper
+    # or an unrelated manual in the same session.
+    focused_source_title = requested_source_title
+    if not focused_source_title and scope.get("paper_title"):
+        target_title = _normalise_paper_title(scope.get("paper_title"))
+        for record in initial_evidence:
+            candidate_title = str(record.get("title") or "").strip()
+            if target_title and _normalise_paper_title(candidate_title) == target_title:
+                focused_source_title = candidate_title
+                break
+        if not focused_source_title:
+            for candidate_title in available_documents:
+                candidate_title = str(candidate_title or "").strip()
+                if target_title and _normalise_paper_title(candidate_title) == target_title:
+                    focused_source_title = candidate_title
+                    break
+
     # A second, more focused lookup is worthwhile only when a concrete claim
     # was successfully extracted and the active session has uploaded sources.
-    # It uses the existing session collection and writes no new points.
+    # It reuses the existing collection and writes no new points.
     focused_qdrant_query = ""
     if (
         scope["claim_found"]
@@ -1228,6 +1346,7 @@ def run_claim_verification(
                 query=focused_qdrant_query,
                 session_id=session_id,
                 k=MAX_DOCUMENT_CANDIDATES,
+                source_title=focused_source_title,
             ) or [])
             focused_docs = list(dedupe_docs(focused_raw_docs))
             docs = list(dedupe_docs(docs + focused_docs))
@@ -1237,6 +1356,7 @@ def run_claim_verification(
                 status="success",
                 raw_result_count=len(focused_raw_docs),
                 usable_unique_source_count=len(focused_docs),
+                source_title=focused_source_title,
             )
         except Exception as exc:
             _record_qdrant_attempt(
@@ -1341,7 +1461,7 @@ def run_claim_verification(
                     "usable_unique_source_count": 0,
                 })
 
-    verification_results = _normalise_search_batches(search_batches)
+    verification_results = _normalise_search_batches(search_batches, scope=scope)
     external_manifest, web_evidence = _build_web_evidence(
         verification_results,
         external_manifest_builder,
