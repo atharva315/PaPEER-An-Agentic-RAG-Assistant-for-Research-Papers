@@ -37,7 +37,7 @@ from backend.models import (
     RouterDecision,
 )
 from backend.claim_verification import run_claim_verification
-from backend.vector_store import search as vs_search
+from backend.vector_store import get_collection_name, qdrant_client, search as vs_search
 
 
 
@@ -94,7 +94,7 @@ class RAGState(MessagesState):
     claim_document_manifest: list[dict]
     claim_external_manifest: list[dict]
     claim_model_limitations: list[str]
-    superseding_papers: list[dict] | None
+    related_papers: list[dict]
     verification_results: list[dict]
     verification_queries: list[str]
     verification_trace: list[dict]
@@ -990,6 +990,11 @@ def query_rewrite_node(state: RAGState) -> dict:
         "relevance_reason": None,
     }
 
+def _session_collection_exists(session_id: str) -> bool:
+    """Check the existing per-session collection without creating or mutating it."""
+    return bool(qdrant_client.collection_exists(get_collection_name(session_id)))
+
+
 def verify_claim_node(state: RAGState) -> dict:
     """Run source-grounded claim extraction, evidence discovery and calibrated assessment."""
     _emit_chat_status("Starting claim verification against the original source and later research…")
@@ -1008,6 +1013,7 @@ def verify_claim_node(state: RAGState) -> dict:
         tavily_client_factory=TavilyClient,
         tavily_api_key=TAVILY_API_KEY,
         qdrant_search=vs_search,
+        qdrant_collection_exists=_session_collection_exists,
         dedupe_docs=_dedupe_docs,
         document_manifest_builder=_build_document_citation_manifest,
         group_docs_for_citations=_group_docs_for_citations,
