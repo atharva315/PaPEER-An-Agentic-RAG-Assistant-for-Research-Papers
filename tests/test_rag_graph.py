@@ -169,6 +169,57 @@ def test_query_rewrite_preserves_first_pass_evidence(monkeypatch):
     assert result["messages"][0].name == "internal_retrieval_query"
 
 
+def test_retrieval_tool_preview_and_audit_include_qdrant_hybrid_trace(monkeypatch):
+    retrieval_trace = {
+        "strategy": "dense_vector+native_bm25",
+        "fusion": "rrf",
+        "qdrant_server_version": "1.20.3",
+        "bm25_payload_field": "page_content",
+        "bm25_index_created": True,
+        "candidate_limit_per_retriever": 20,
+        "requested_result_count": 5,
+        "source_title_filter": "Meridian_Arcworks_Policy_Manual",
+        "query": "L3 bonus formula",
+        "rrf_score": 0.03125,
+    }
+    document = Document(
+        page_content="L3 bonus target is 10% of CTC.",
+        metadata={
+            "title": "Meridian_Arcworks_Policy_Manual",
+            "source": "Meridian_Arcworks_Policy_Manual.pdf",
+            "page_number": 6,
+            "element_type": "Table",
+            "_papeer_retrieval": retrieval_trace,
+        },
+    )
+    monkeypatch.setattr(rag_graph, "vs_search", lambda **kwargs: [document])
+
+    tool_result = rag_graph.retrieve_from_vectorstore.func(
+        query="L3 bonus formula",
+        k=5,
+        session_id="session-123",
+        current_docs=[],
+        available_documents=["Meridian_Arcworks_Policy_Manual"],
+        tool_call_id="call-hybrid",
+        source_title="Meridian_Arcworks_Policy_Manual",
+    )
+
+    assert isinstance(tool_result[0], ToolMessage)
+    assert "strategy=dense vector + native BM25" in tool_result[0].content
+    assert "fusion=RRF" in tool_result[0].content
+    assert "server=1.20.3" in tool_result[0].content
+    assert "created during this search" in tool_result[0].content
+    assert "candidate limit per retriever=20" in tool_result[0].content
+    assert "rrf_score=0.0312" in tool_result[0].content
+
+    traces = rag_graph._collect_document_retrieval_traces([document, document])
+    assert len(traces) == 1
+    assert traces[0]["strategy"] == "dense_vector+native_bm25"
+    assert traces[0]["fusion"] == "rrf"
+    assert traces[0]["returned_chunks"] == 2
+    assert traces[0]["rrf_scores"] == [0.03125, 0.03125]
+
+
 def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch):
     captured = {}
 
@@ -253,7 +304,7 @@ def test_vector_search_scopes_source_title_without_qdrant_payload_filter(monkeyp
     assert all(doc.metadata["title"] == "Policy Manual" for doc in result)
     assert captured["embedded_query"] == "expense reimbursement threshold"
     assert captured["request"]["collection_name"] == "papeer_session_123"
-    assert captured["request"]["limit"] == 24  # bounded over-fetch for a source-scoped search
+    assert captured["request"]["limit"] == 12  # bounded over-fetch for a source-scoped search
     assert captured["request"]["with_payload"] is True
     assert captured["request"]["with_vectors"] is False
 
@@ -274,7 +325,8 @@ def test_vector_search_source_scope_returns_empty_when_title_not_in_candidates(m
     )
 
     assert result == []
-    assert captured["request"]["limit"] == 24
+    assert captured["request"]["limit"] == 16
+    assert captured["request"]["filter"].must[0].match.value == "Policy Manual"
 
 
 def test_vector_search_without_source_filter_uses_bounded_candidate_pool_and_top_k(monkeypatch):
@@ -288,6 +340,8 @@ def test_vector_search_without_source_filter_uses_bounded_candidate_pool_and_top
     result = vector_store.search("general question", session_id="session-123", k=4)
 
     assert captured["request"]["limit"] == 16
+    assert captured["request"]["filter"] is None
+    assert all(item.filter is None for item in captured["request"]["prefetch"])
     assert len(result) == 4
 
 
