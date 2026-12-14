@@ -40,7 +40,12 @@ class ClaimScopeExtraction(BaseModel):
 
 
 class ClaimEvidenceAssessment(BaseModel):
-    """Model-proposed relationship, accepted only after deterministic quote validation."""
+    """One source/subclaim relationship accepted only after deterministic quote validation.
+
+    The same evidence_id may occur in multiple records when a source tests different
+    subclaims. Conflicting classifications for the same source/subclaim pair are
+    marked ambiguous and excluded from verdict calculation.
+    """
 
     evidence_id: str
     relationship: Literal[
