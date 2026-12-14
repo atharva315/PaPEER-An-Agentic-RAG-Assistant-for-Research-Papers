@@ -117,7 +117,7 @@ The retrieval graph test module covers:
 
 These are mocked/unit tests; they do not call live Gemini, Tavily or Qdrant. The final Task 1 implementation passed 48 tests in the PR check [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661), and the post-merge main check [49236072242](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49236072242) also passed 48 tests, parser smoke imports and Python compilation. The owner then completed the final five-question mixed live retest documented in Section 9.
 
-## 7. Validation plan
+## 7. Validation outcome
 
 The merge gate is complete. The owner validated the feature locally using the existing session and documents (no re-upload was needed). For each answer, the review compared:
 1. Inline `[S#]` labels with the source map appended to the answer.
