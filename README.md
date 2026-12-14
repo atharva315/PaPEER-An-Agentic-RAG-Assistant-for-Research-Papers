@@ -321,7 +321,7 @@ After Milestone S merged, the owner confirmed visible main-chat streaming and su
 ### Completed retrieval milestones and current Task 3 work
 
 - **Task 2 is complete and merged into `main` through PR #9** at `28d7c7006bd1c588cad143c1a75cad101abd98a9`. It combines Qdrant dense + native BM25 + RRF with bounded client-side source-title filtering, plus Tavily URL deduplication, named-entity validation, and structurally enforced live-web-only routing. Feature CI passed 76 tests (2 warnings); post-merge main CI run #130 succeeded. The owner confirmed local main sync and passing local tests.
-- **Task 3 claim-verification redesign is active** on `feature/claim-verification-redesign`. Its latest remote head is `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2`. Current-head CI #165 passed 108 tests (2 warnings). Seven documentation-only commits have since been added to `main`; integrate them safely and rerun CI on the resulting feature head. Owner local/live validation and source inspection are still pending.
+- **Task 3 claim-verification redesign is implemented** on `feature/claim-verification-redesign`. Latest code/test CI run #175 passed 111 tests (2 warnings) at `2a27ec414cd14e844b536c073292b555c7b1dd71`; the latest feature head includes subsequent design-document-only updates. Local/live validation, source inspection and safe integration of the current `main` documentation follow-ups remain pending.
 
 The detailed scope, guardrails, validation requirements and new-chat prompt are in [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md). Part 1, Part 2 and Task 1 remain the current merged implementation baseline.
 
