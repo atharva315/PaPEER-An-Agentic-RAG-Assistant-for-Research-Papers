@@ -6,7 +6,7 @@
 **Owner / usage model:** Personal-use project, currently single-user and local-first  
 **Primary stack:** Streamlit, Python 3.12+, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
 **Handoff date:** 14 December 2026  
-**Current milestone:** Part 1, Part 2, Task 1, Milestone S and Task 2 retrieval quality are merged into `main`. Task 2 was squash-merged through [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9) as `28d7c7006bd1c588cad143c1a75cad101abd98a9`; feature CI passed 76 tests (2 warnings), and post-merge `main` CI [run #130](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49327143217) succeeded. The owner reported a successful local `main` sync and test run. **Task 3 claim-verification redesign is now active on `feature/claim-verification-redesign`** and is not merged or locally validated. It is being implemented as an evidence-first pipeline with active-session original-source retrieval, focused Tavily Basic discovery, canonical source grouping, direct quote validation, subclaim-level evidence mapping, calibrated verdicts and auditable search coverage. See `CLAIM_VERIFICATION_DESIGN.md`. Keep `main` untouched until the owner validates and accepts the feature branch. **Task 2 is now being implemented on `feature/task-2-retrieval-quality`**: Qdrant dense + native BM25 + RRF and lightweight Tavily Basic result-quality improvements. This feature branch is not merged; it requires CI and owner local validation before any merge. Task 3 claim-verification redesign remains separate and untouched. See NEXT_PHASE_ROADMAP.md.
+**Current milestone:** Part 1, Part 2, Task 1, Milestone S and Task 2 retrieval quality are merged into main. Task 2 was squash-merged through PR #9 as \`28d7c7006bd1c588cad143c1a75cad101abd98a9\`; feature CI passed 76 tests (2 warnings), post-merge main CI run #130 succeeded, and the owner confirmed local main synchronization and passing local tests. **Task 3 claim-verification redesign is active on \`feature/claim-verification-redesign\`**, based directly on the accepted Task 2 merge commit. Its code/test CI run #153 passed 97 tests (2 warnings). Task 3 is not merged and still requires owner local/live validation against existing sessions and source papers. See \`CLAIM_VERIFICATION_DESIGN.md\` and \`NEXT_PHASE_ROADMAP.md\`. Keep main untouched until the owner accepts those results.
 
 ---
 
@@ -51,13 +51,13 @@ https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-R
 - Initial Task 1 commit: `dbdc1f197aa0fe88f35048414d475cdf21002ffd` (38 tests).
 - Final Task 1 feature head merged by PR #7: `b07258aa87230baafbe500fce1376476bad5eaf5`. The PR check [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661) passed 48 tests, parser smoke checks and Python compilation.
 - Task 1 merged through PR #7 into `main`; the PR merge commit is recorded above. The feature branch is retained as historical implementation context, not as the base for the next task.
-- Task 1 and Milestone S are merged. PR #8 merged `feature/main-chat-streaming` into `main`. Task 2 is now being implemented on `feature/task-2-retrieval-quality`; do not base this work on the older feature branch.
+- Task 1, Milestone S and Task 2 are merged into `main`. PR #8 merged main-chat streaming; PR #9 merged Task 2 retrieval quality. The current development branch is `feature/claim-verification-redesign`, based on the accepted Task 2 merge commit.
 
 **Local synchronization checkpoint:**
 - Local project folder: `C:\PaPEER\rag-papeer-project-main`.
 - On 14 December 2026, the owner previously verified local `HEAD` and `origin/main` at `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`; this is historical only.
-- After PR #8, GitHub `main` was verified at `196e19e6f083fb535d05f6f2f138a36248751f45`. The owner subsequently reported completing that local `main` sync. This chat cannot execute commands inside `C:\PaPEER\rag-papeer-project-main`, so the current working-tree state is not directly observable here.
-- Next action: fetch the new `feature/task-2-retrieval-quality` branch locally after inspecting `git status --short --branch`. If the working tree is dirty, stop and inspect; do not discard or stash blindly. Do not merge to `main` yet.
+- After Task 2 PR #9, GitHub `main` was verified at `28d7c7006bd1c588cad143c1a75cad101abd98a9`. The owner confirmed local `main` synchronization and passing local tests. This chat cannot inspect the current Windows working tree directly.
+- Next action: inspect `git status --short --branch`, fetch origin, and fast-forward-only pull `feature/claim-verification-redesign`. Run the full suite and live acceptance cases before deciding whether to merge. Do not merge to `main` until the owner explicitly accepts the results.
 - The previous recovery copies (branch `backup/local-main-before-sync-20261213` and folder `C:\PaPEER\papeer-local-state-backup-20261213`) are historical safety copies; do not merge them into the project without explicit inspection.
 
 Git fetch/switch/fast-forward changes tracked repository files only. The local `.env`, `sessions.json`, SQLite databases and WAL/SHM files, embedding cache, extracted assets and visual cache are ignored runtime data and must remain in place. Qdrant Cloud collections are remote and are not modified by Git operations. Continue using the same Qdrant URL/API key and session IDs.
@@ -579,15 +579,11 @@ This small test set is not a statistically representative benchmark or proof of 
 - **Deployment:** Docker/hosted persistence, production monitoring and multi-user access control remain unvalidated/not implemented.
 - **Ingestion format limits:** scanned PDFs, OCR, DOCX, PPTX, XLSX, CSV and standalone image ingestion are not supported. Gemini Vision is disabled by default and raw image pixels are not Qdrant vectors.
 
-### 13.4 Agreed next development sequence
+### 13.4 Current development state and next action
 
-Milestone S main-chat streaming is merged into `main` through PR #8. The owner reported completing the local `main` sync before the planned break. Task 2 is now active on `feature/task-2-retrieval-quality` as one combined implementation branch:
+Task 2 retrieval quality is complete and merged into \`main\` through PR #9 (squash commit \`28d7c7006bd1c588cad143c1a75cad101abd98a9\`). Its feature CI and post-merge \`main\` CI passed. The owner accepted the live Qdrant Meridian retest and strict web-only Tavily scenario, then confirmed local \`main\` synchronization and passing tests.
 
-- Qdrant: keep Gemini dense vectors and add native BM25 text scoring on the existing `page_content` payload; fuse dense + BM25 prefetch rankings with Qdrant RRF; retain source-title scope, current deduplication and evidence selection. No ColBERT, cross-encoder or additional LLM reranking.
-- Tavily: keep Basic search and current result/tool-call limits; improve targeted query guidance, expose domain/date/score metadata, and deduplicate canonical URLs within and across searches. No Advanced mode by default, no full-content extraction for every result, no provider replacement and no extra model call.
-- Do not change claim-verification logic or `verify_claim`; that is Task 3.
-
-The branch must pass CI and then be fetched into the Windows checkout for owner testing against existing sessions and Qdrant collections. Do not merge to `main` until the owner accepts local functionality. If tests fail, diagnose and fix on this branch while preserving runtime/Qdrant data. The Meridian mixed question remains a key live diagnostic.
+Task 3 is the active milestone on \`feature/claim-verification-redesign\`. The implementation and regression suite passed GitHub Actions run #153 (97 passed, 2 warnings). The owner must pull this branch locally, run the complete test suite and inspect live source evidence for known supporting, contradictory, qualifying and inconclusive claims. Keep \`main\` unchanged until those checks are accepted.
 
 ## 14. Task 1 — Citation and Graph State Traceability (merged and complete)
 
@@ -709,10 +705,11 @@ GitHub `main` was verified at `196e19e6f083fb535d05f6f2f138a36248751f45`. The ow
 
 
 
-## 16. Task 2 — Qdrant + ordinary Tavily retrieval improvements (feature branch)
+## 16. Task 2 — Qdrant + ordinary Tavily retrieval improvements (merged into main)
 
-**Branch:** `feature/task-2-retrieval-quality`  
-**Status:** Implementation committed on the feature branch. Do not merge yet; CI and owner local testing must pass first.
+**PR:** [#9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9)  
+**Merge commit:** `28d7c7006bd1c588cad143c1a75cad101abd98a9`  
+**Status:** Complete. Owner local `main` synchronization and tests were confirmed; post-merge CI run #130 succeeded.
 
 ### 16.1 Qdrant hybrid search
 
@@ -755,44 +752,60 @@ The branch replaces dense-only retrieval in `backend/vector_store.search()` with
 
 ### 16.4 Scope exclusions
 
-- Claim-verification route `verify_claim_node`, its search queries, result collection and verdict synthesis are unchanged. They remain Task 3.
+- Task 2 deliberately did not change claim verification. That work is isolated in Task 3 on the separate `feature/claim-verification-redesign` branch.
 - No changes to `app.py`, streaming/checkpoint logic, session IDs, SQLite format, document parsing/chunking, embedding model/dimension/cache, or Qdrant ingestion point IDs.
 - No ColBERT, cross-encoder, separate LLM reranker, new web provider or Advanced Tavily default.
 
-### 16.5 Validation and handoff protocol
+### 16.5 Validation and merge outcome
 
-The new `tests/test_task2_retrieval.py` covers BM25 index compatibility/reuse, hybrid prefetch + RRF, metadata preservation, bounded client-side source-title filtering, retrieval trace metadata, Tavily Basic mode, canonical URL deduplication, named-entity mismatch rejection, matched-result provenance and rejected-URL deduplication across retries. It now also tests deterministic web-only detection, a Tavily-only tool surface, isolation from the mixed retrieval model, preservation of the web-only call budget across rewrites, and suppression of document-source leakage when no web evidence supports the request. The fixture `tests/fixtures/tavily_entity_mismatch_results.json` preserves the earlier three-result Meridian failure case.
+The Task 2 feature CI runs #127 and #128 passed 76 tests with 2 warnings. The Qdrant portion was live-tested against the owner's Qdrant Cloud collection and accepted. The exact-entity Tavily gate and strict web-only isolation were tested through the owner's live Meridian scenario; the result used web search only, excluded unrelated entity results and did not expose the fictional uploaded manual as evidence.
 
-GitHub Actions run [#127](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49319015721) passed **76 tests** (2 warnings), including the new strict web-only routing/source-isolation regressions, Qdrant SDK compatibility, parser-import smoke tests and compilation. The Qdrant portion is locally retested and paused. The exact-entity rejection gate was confirmed by the owner's live Meridian trace; the new strict web-only path now has CI coverage and still needs one local live Tavily retest with the configured API before Task 2 can be merged.
-
-After CI, the owner will fetch `feature/task-2-retrieval-quality` into `C:\PaPEER\rag-papeer-project-main`, inspect and protect the working tree and runtime files, and test against existing sessions/Qdrant collections. Do not merge to `main` until local validation and owner acceptance. If any issue occurs, keep work on this feature branch and diagnose before changing more code.
-
+PR #9 was squash-merged into \`main\` as \`28d7c7006bd1c588cad143c1a75cad101abd98a9\`. Post-merge \`main\` CI run #130 succeeded. The owner then confirmed local \`main\` synchronization and a passing local test suite. Task 2 is closed for its agreed scope. Do not merge this branch again; reopen only if a new defect is identified.
 
 ## 17. Task 3 — evidence-led claim-verification redesign
 
 **Active branch:** \`feature/claim-verification-redesign\`  
-**Base main commit:** \`28d7c7006bd1c588cad143c1a75cad101abd98a9\`  
-**Status:** Implementation is in progress. Do not merge until CI succeeds and the owner pulls the branch into the Windows checkout, tests it against existing sessions/Qdrant and accepts the results.
+**Base:** Task 2 merge commit \`28d7c7006bd1c588cad143c1a75cad101abd98a9\`  
+**Status:** Current implementation and regression suite are complete for this iteration. GitHub Actions run [#153](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49342504201) passed **97 tests, 2 warnings**. The branch is not merged; owner local and live validation are still required.
 
-### Diagnosis from the old prototype
+### Diagnosis of the old verifier
 
-The old \`verify_claim_node\` made only two broad searches (general web and arXiv), passed the result records to one structured Gemini synthesis, and returned a single superseding/not-superseding summary. It did not first retrieve the original claim passage from the active session's Qdrant collection; it could rely on thin snippets; it had no subclaim/evidence relation model; and it could not distinguish later support, contradiction, qualification, independent reproduction, failure to reproduce or unrelated work. Source ID mapping proved which records were returned, not whether those records semantically supported the verdict. An empty search result could not justify a "still valid" conclusion.
+The old \`verify_claim_node\` made only two broad searches (general web and arXiv) and used one structured Gemini synthesis. It did not first retrieve the exact original claim passage from the active session's Qdrant collection. It could rely on thin search snippets, lacked explicit evidence relationships for support/contradiction/qualification/reproduction/failure-to-reproduce, and did not break compound claims into independently testable subclaims. Source-ID mapping proved that a record was returned, not that it contained the evidence used for the verdict. An empty search could be misread as “not superseded” or “still valid”, which is not a valid inference.
 
-### Current implementation being built
+### Current implementation
 
-- A separate \`backend/claim_verification.py\` orchestrates claim extraction, Qdrant discovery, Tavily discovery, quote validation, evidence-matrix construction and calibrated verdict derivation.
-- \`backend.models\` now defines structured claim-scope, subclaim, evidence-assessment and overall-assessment schemas.
-- Qdrant lookups use the existing \`session_id\` and active session collection. A pre-check verifies the collection already exists before calling the existing dense/BM25/RRF \`vs_search\` function; the verifier does not create a missing collection or ingest/rewrite vectors. A second claim-focused query runs only after a claim is extracted and only when that same collection exists.
-- Claim extraction preserves paper title/identifier, dataset, model/method/version, metric, baseline/comparator, conditions, time scope and up to six subclaims. Fields are retained only if grounded in the question or retrieved text. Extraction failure fails closed instead of treating the whole user instruction as the proposition.
-- Four focused Tavily Basic searches target the exact paper/claim, independent reproduction, contradictory/qualifying evidence and subsequent work. Each requests extracted raw page content when available; result limits remain bounded. DOI/arXiv mirrors and normalized URL variants are grouped, with query provenance and reported dates preserved.
-- Search snippets are discovery/context records only. A web source can affect the final verdict only if extracted source-page text is present, the model returns a valid evidence ID, the quote is a verbatim contiguous 8–35-word passage in that exact source text, the quote is mapped to a known subclaim and the relationship is an allowed type. The original paper itself is not counted as independent confirmation.
-- The evidence matrix records original-source/supports/contradicts/qualifies/reproduces/fails-to-reproduce/unrelated/unverified/not-assessed relationships, directness, IDs, dates, source kind/type, URLs and exact accepted excerpts. Final outcomes are recalculated from quote-verified direct relationships, not accepted from the model's verdict field.
-- Verdicts are \`supported\`, \`contradicted\`, \`partially_supported\` or \`inconclusive\`. No direct quote-verified evidence means inconclusive; a missing search result never confirms the original claim. Compound claims receive subclaim outcomes and a conservative combined verdict.
-- The formatter shows claim scope, whether the original passage was located, subclaim outcomes, evidence matrix and coverage/limitations. Existing citation manifest, source-map, audit and static-output streaming path are retained. Only compact metadata/excerpts are persisted in graph state; fetched full web text is not checkpointed.
-- A new test module \`tests/test_claim_verification.py\` covers claim/source extraction, active-session Qdrant isolation, the focused lookup, four Basic searches, raw-content-only quotations, invalid IDs/quotes, mixed support/contradiction, empty search results, provider failure, missing collection, canonical URL identity and fail-closed extraction. Existing graph/streaming tests are being updated for the new formatter.
+- A separate \`backend/claim_verification.py\` orchestrates claim extraction, original-source retrieval, external discovery, evidence validation, evidence-matrix construction and deterministic verdict calculation.
+- \`backend/models.py\` defines structured contracts for claim scope, subclaims, source assessments and the overall assessment.
+- Qdrant retrieval is read-only and uses only the active session's existing collection. A collection-existence guard prevents creating a missing collection. An optional focused second retrieval runs only after a testable claim has been extracted.
+- Claim scope includes paper identity, dataset, model/method/version, metric, baseline, conditions and time scope where grounded. Generic validity instructions are not accepted as propositions. Paraphrases must preserve numerical anchors and at least 70% of textual content anchors from the original passage. Subclaim IDs are reassigned sequentially and duplicate subclaim text is removed.
+- Four focused Tavily Basic searches cover original paper/claim, independent reproduction, contradictory/qualifying evidence and subsequent work. Search results are interleaved across categories before the ten-source cap. The assessment context interleaves active-session documents and web results.
+- Source mirrors are grouped by DOI/arXiv identity or normalized URL. A passage copied into an uploaded secondary paper without a matching original title/DOI/arXiv identity is marked as an unconfirmed original-source candidate, not accepted as the original paper.
+- Evidence can affect the verdict only when the evidence ID is known, it maps to a valid subclaim, and a verbatim contiguous 8–35-word quotation exists in that exact source's extracted page text. Snippets are discovery-only.
+- The original paper can establish what it claimed, but cannot independently confirm itself. Per-subclaim summaries are deterministic, not free-form model prose. The final verdict is derived from validated direct evidence, not copied from the model's overall verdict.
+- Verdicts are \`supported\`, \`contradicted\`, \`partially_supported\` or \`inconclusive\`. Empty results, failed extraction, tool errors, missing raw content or lack of later papers never establish that the original claim remains true.
+- Source publication-type labels use exact host/subdomain boundaries. They remain cautious: a publisher-hosted record is not automatically proof of peer review or acceptance.
+- Existing session/thread IDs, SQLite checkpoint format, Qdrant vectors/point IDs/collections, ingestion, ordinary retrieval and streaming are not redesigned. Full fetched page text is not persisted in checkpoints; only bounded metadata and excerpts are retained.
 
-### Protected boundaries and remaining validation
+### Regression coverage
 
-No Task 2 Qdrant/Tavily behaviour, document ingestion, streaming engine, SQLite checkpoint schema, session/thread IDs or document storage format is being redesigned. No Qdrant collection is recreated, deleted or backfilled. The local user test must use the current indexed documents and active sessions—do not re-upload them just for verification.
+The new \`tests/test_claim_verification.py\` covers active-session Qdrant isolation, original claim passage retrieval, focused second search, four Tavily Basic searches, source-mirror identity, source-budget interleaving, balanced evidence context, original-source candidate handling, claim/scope validation, generic instruction rejection, numeric anchors, unique subclaim IDs, valid/invalid exact quotes, snippet-only discovery, deterministic subclaim summaries, source-host boundaries, failure/no-result behavior and calibrated verdicts. \`tests/test_rag_graph.py\` also covers route selection, graph integration, answer formatting, citations and audit behavior.
 
-The feature branch has not yet passed CI or live local validation at the time of this documentation update. The owner must inspect the evidence matrix and source passages for known supporting, contradictory, qualifying and inconclusive claims, as well as verify latency and source quality. A clean CI run alone is not evidence that Gemini/Tavily/Qdrant live behaviour is correct.
+GitHub Actions run #153 passed 97 tests with 2 warnings. This is mocked/automated validation; it does not test the owner's live Gemini, Tavily or Qdrant accounts and does not prove the semantic correctness of model interpretations.
+
+### Required owner validation before merge
+
+1. Inspect the Windows working tree before switching branches; stop and inspect if there are local changes.
+2. Fetch and check out this feature branch without force-resetting or deleting anything.
+3. Run \`uv run --no-sync pytest -q tests/\`.
+4. Start the application with existing credentials, sessions and Qdrant collection data. Do not re-upload indexed documents.
+5. Exercise known claims with supporting, contradictory, qualifying and inconclusive later evidence.
+6. Inspect Graph State fields \`claim_scope\`, \`claim_evidence_matrix\`, \`claim_subclaim_outcomes\`, \`claim_coverage\`, \`verification_trace\`, \`citation_manifest\` and \`turn_audit\`.
+7. Open the actual source URLs and inspect exact quotations, paper identity, publication/version status, study type and experimental comparability. Confirm a missing result stays inconclusive.
+8. Check latency, session isolation and preservation of existing SQLite/Qdrant data.
+
+### Known limitation
+
+Verbatim quote matching proves provenance only: it shows that the words occur in returned text. It does not prove that the source semantically entails Gemini's proposed support/contradiction/qualification relationship. High-impact claims still require human inspection of the original passages and study conditions. Search is not exhaustive; missing records or metadata must remain visible as uncertainty.
+
+Do not create a PR or merge to \`main\` until the owner accepts local and live results.
+
