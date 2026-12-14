@@ -128,7 +128,7 @@ The structured evidence relation can be:
 | \`fails_to_reproduce\` | A replication or independent test does not reproduce the finding |
 | \`unrelated\` | Topical overlap without a direct test of the proposition |
 
-Directness is \`direct\`, \`indirect\` or \`background\`. Relevant evidence must map to one or more known subclaim IDs.
+Directness is \`direct\`, \`indirect\` or \`background\`. Relevant evidence must map to one or more known subclaim IDs. The same `evidence_id` may appear in multiple assessment records when a source bears on different subclaims. A single record may map to multiple subclaims only when the identical relationship, directness, study design and excerpt apply to all of them. The pipeline expands multi-subclaim records into source/subclaim rows before verdict calculation.
 
 ### The programmatic evidence gate
 
@@ -142,7 +142,7 @@ A model-proposed relationship is not enough to influence the final verdict. A re
 6. For external web results, Tavily must have returned raw extracted page content. A search snippet alone is a discovery record, not a verifiable primary passage.
 7. If the source is the original paper itself (matched by an exact normalized title or explicit DOI/arXiv identity), it is displayed as \`original_source\` and cannot count as independent confirmation. An exact quote found in a different uploaded document without a matching paper identity is labelled \`original_source_candidate\`; it remains visible for manual inspection but is not treated as the original paper and cannot affect the verdict.
 
-An invalid source ID is discarded. An invented/non-verbatim quote is marked \`unverified\`; the model's proposed supporting/contradicting relationship and its explanatory prose are not accepted. A model result that does not map to a known subclaim cannot influence the verdict.
+An invalid source ID is discarded. An invented/non-verbatim quote is marked `unverified`; the model's proposed supporting/contradicting relationship and its explanatory prose are not accepted. A model result that does not map to a known subclaim cannot influence the verdict. Identical duplicate records for the same source/subclaim are deduplicated. If multiple quote-verified records classify the same source/subclaim differently (or disagree on directness/study design), the pair is marked `ambiguous` and excluded from verdict calculation; response ordering never selects a winner. Different relationships for different subclaims from the same source are retained as separate evidence-matrix rows.
 
 The quote check proves only that the excerpt exists in the returned text. It does not prove that the excerpt semantically entails the model's relationship label. Gemini still proposes the semantic relation; source quality, study comparability and interpretation must be inspected by the owner for high-impact claims. Per-subclaim explanatory summaries are deterministic and do not reuse free-form model prose, but the source-by-source relationship and assessment still require human inspection. This is why the output includes the exact excerpt, source URL and study/source metadata rather than presenting an opaque score.
 
@@ -202,6 +202,8 @@ New \`tests/test_claim_verification.py\` is intended to cover:
 - fair distribution of the ten-source result budget across the four search categories and fair allocation of assessment context between active-session documents and later web evidence;
 - original-paper title/DOI/arXiv identity matching, including an unconfirmed-candidate state when a secondary document contains the same quotation;
 - source ID validation, subclaim ID validation and 8–35 word exact quote checks;
+- one source can support a subclaim and contradict/qualify a different subclaim in the same compound claim;
+- identical duplicate source/subclaim assessments are collapsed, while conflicting classifications for the same source/subclaim are marked ambiguous and excluded;
 - snippets without raw extracted content cannot affect the verdict;
 - invalid quotes cannot change the verdict or retain model-proposed explanatory prose; subclaim summaries are deterministic;
 - support and contradiction produce a partially supported result;
