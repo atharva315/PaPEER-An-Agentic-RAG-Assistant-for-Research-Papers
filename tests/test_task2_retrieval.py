@@ -1,0 +1,253 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from langchain_core.documents import Document
+from langchain_core.messages import ToolMessage
+from qdrant_client import models
+
+from backend import rag_graph, vector_store
+
+
+def _reset_bm25_state(monkeypatch):
+    monkeypatch.setattr(vector_store, "_QDRANT_SERVER_VERSION", None)
+    monkeypatch.setattr(vector_store, "_BM25_INDEXED_COLLECTIONS", set())
+
+
+def test_native_bm25_index_is_built_from_existing_payload_without_reembedding(monkeypatch):
+    captured = {"index_calls": []}
+
+    class FakeQdrant:
+        def info(self):
+            return SimpleNamespace(version="1.20.0")
+
+        def get_collection(self, collection_name):
+            captured["collection_name"] = collection_name
+            return SimpleNamespace(payload_schema={})
+
+        def create_payload_index(self, **kwargs):
+            captured["index_calls"].append(kwargs)
+
+    _reset_bm25_state(monkeypatch)
+    monkeypatch.setattr(vector_store, "qdrant_client", FakeQdrant())
+
+    vector_store.ensure_bm25_index("papeer_existing_session")
+    vector_store.ensure_bm25_index("papeer_existing_session")
+
+    assert captured["collection_name"] == "papeer_existing_session"
+    assert len(captured["index_calls"]) == 1
+    call = captured["index_calls"][0]
+    assert call["field_name"] == "page_content"
+    assert call["field_schema"].type == models.TextIndexType.TEXT
+    assert call["field_schema"].scoring is True
+    assert call["wait"] is True
+
+
+def test_native_bm25_index_rejects_qdrant_servers_older_than_120(monkeypatch):
+    class FakeQdrant:
+        def info(self):
+            return SimpleNamespace(version="1.19.3")
+
+    _reset_bm25_state(monkeypatch)
+    monkeypatch.setattr(vector_store, "qdrant_client", FakeQdrant())
+
+    with pytest.raises(
+        vector_store.QdrantBM25CompatibilityError,
+        match="1.20.0 or newer",
+    ):
+        vector_store.ensure_bm25_index("papeer_old_server")
+
+
+def test_native_bm25_index_reuses_an_existing_compatible_index(monkeypatch):
+    compatible_index = SimpleNamespace(
+        data_type=models.PayloadSchemaType.TEXT,
+        params=models.TextIndexParams(
+            type=models.TextIndexType.TEXT,
+            tokenizer=models.TokenizerType.WORD,
+            lowercase=True,
+            scoring=True,
+        ),
+    )
+    captured = {"index_calls": 0}
+
+    class FakeQdrant:
+        def info(self):
+            return SimpleNamespace(version="1.20.0")
+
+        def get_collection(self, collection_name):
+            return SimpleNamespace(
+                payload_schema={"page_content": compatible_index}
+            )
+
+        def create_payload_index(self, **kwargs):
+            captured["index_calls"] += 1
+
+    _reset_bm25_state(monkeypatch)
+    monkeypatch.setattr(vector_store, "qdrant_client", FakeQdrant())
+
+    vector_store.ensure_bm25_index("papeer_indexed")
+
+    assert captured["index_calls"] == 0
+    assert "papeer_indexed" in vector_store._BM25_INDEXED_COLLECTIONS
+
+
+def test_hybrid_search_uses_dense_bm25_rrf_and_preserves_payload_metadata(monkeypatch):
+    captured = {}
+
+    class FakeEmbeddings:
+        def embed_query(self, query):
+            captured["embedded_query"] = query
+            return [0.1, 0.2, 0.3]
+
+    class FakeQdrant:
+        def query_points(self, **kwargs):
+            captured["query"] = kwargs
+            return SimpleNamespace(points=[
+                SimpleNamespace(
+                    payload={
+                        "page_content": "L3 performance bonus target: 10% of CTC.",
+                        "metadata": {
+                            "title": "Policy Manual",
+                            "page_number": 6,
+                            "element_type": "Table",
+                        },
+                    },
+                    score=0.08,
+                ),
+                SimpleNamespace(
+                    payload={
+                        "page_content": "Research paper evidence.",
+                        "metadata": {
+                            "title": "Research Paper",
+                            "page_number": 9,
+                        },
+                    },
+                    score=0.06,
+                ),
+                SimpleNamespace(
+                    payload={
+                        "page_content": "L3 individual multiplier table.",
+                        "metadata": {
+                            "title": "Policy Manual",
+                            "page_number": 14,
+                            "element_type": "Table",
+                        },
+                    },
+                    score=0.05,
+                ),
+            ])
+
+    monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: object())
+    monkeypatch.setattr(vector_store, "ensure_bm25_index", lambda name: None)
+    monkeypatch.setattr(vector_store, "embeddings", FakeEmbeddings())
+    monkeypatch.setattr(vector_store, "qdrant_client", FakeQdrant())
+
+    result = vector_store.search(
+        "L3 bonus multiplier",
+        session_id="session-123",
+        k=2,
+        source_title="Policy Manual",
+    )
+
+    assert captured["embedded_query"] == "L3 bonus multiplier"
+    request = captured["query"]
+    assert request["collection_name"] == "papeer_session_123"
+    assert request["limit"] == 24
+    assert request["with_payload"] is True
+    assert request["with_vectors"] is False
+    assert len(request["prefetch"]) == 2
+
+    dense_prefetch, bm25_prefetch = request["prefetch"]
+    assert dense_prefetch.query == [0.1, 0.2, 0.3]
+    assert dense_prefetch.limit == 24
+    assert isinstance(bm25_prefetch.query, models.TextQuery)
+    assert bm25_prefetch.query.text == "L3 bonus multiplier"
+    assert bm25_prefetch.using == "page_content"
+    assert bm25_prefetch.limit == 24
+    assert isinstance(request["query"], models.FusionQuery)
+    assert request["query"].fusion == models.Fusion.RRF
+
+    assert len(result) == 2
+    assert [doc.metadata["page_number"] for doc in result] == [6, 14]
+    assert all(doc.metadata["title"] == "Policy Manual" for doc in result)
+    assert result[0].page_content.startswith("L3 performance bonus target")
+
+
+def test_hybrid_search_returns_no_results_for_blank_query(monkeypatch):
+    monkeypatch.setattr(
+        vector_store,
+        "get_vectorstore",
+        lambda session_id: pytest.fail("Blank queries must not contact Qdrant."),
+    )
+
+    assert vector_store.search("   ", session_id="session-empty") == []
+
+
+def test_tavily_basic_search_deduplicates_tracking_variants_and_exposes_source_metadata(monkeypatch):
+    captured = {}
+
+    class FakeTavily:
+        def __init__(self, api_key):
+            captured["api_key"] = api_key
+
+        def search(self, query, *, max_results, search_depth):
+            captured["query"] = query
+            captured["max_results"] = max_results
+            captured["search_depth"] = search_depth
+            return {
+                "results": [
+                    {
+                        "title": "Official policy update",
+                        "url": "https://www.example.org/policy/update?utm_source=newsletter",
+                        "content": "The official policy was updated on 12 December.",
+                        "published_date": "2026-12-12",
+                        "score": 0.94,
+                    },
+                    {
+                        "title": "Duplicate policy update",
+                        "url": "https://example.org/policy/update#section",
+                        "content": "A duplicate result for the same page.",
+                        "published_date": "2026-12-12",
+                        "score": 0.90,
+                    },
+                    {
+                        "title": "Empty result",
+                        "url": "https://example.net/empty",
+                        "content": "",
+                        "score": 0.70,
+                    },
+                    {
+                        "title": "Second useful source",
+                        "url": "https://example.net/research",
+                        "snippet": "A separate source with relevant research details.",
+                        "published_date": "2026-11-30",
+                        "score": 0.82,
+                    },
+                ]
+            }
+
+    monkeypatch.setattr(rag_graph, "TavilyClient", FakeTavily)
+
+    result = rag_graph.web_search.func(
+        optimized_query="official policy update",
+        max_results=3,
+        current_docs=[],
+        tool_call_id="call-web",
+    )
+
+    assert captured["query"] == "official policy update"
+    assert captured["max_results"] == 3
+    assert captured["search_depth"] == "basic"
+    assert isinstance(result[0], ToolMessage)
+    docs = result[1].update["retrieved_docs"]
+    assert len(docs) == 2
+    assert docs[0].metadata["url"] == (
+        "https://www.example.org/policy/update?utm_source=newsletter"
+    )
+    assert docs[0].metadata["canonical_url"] == "https://example.org/policy/update"
+    assert docs[0].metadata["domain"] == "example.org"
+    assert docs[0].metadata["published_date"] == "2026-12-12"
+    assert docs[0].metadata["search_score"] == pytest.approx(0.94)
+    assert "published=2026-12-12" in result[0].content
+    assert "tavily_score=0.940" in result[0].content
