@@ -136,7 +136,10 @@ def _numeric_anchors(value: str) -> set[str]:
 def _named_scope_anchors(value: str) -> set[tuple[str, str]]:
     """Capture named dataset/model/baseline/protocol labels as high-salience anchors."""
     return {
-        (match.group(1).casefold(), match.group(2).casefold())
+        (
+            match.group(1).casefold(),
+            match.group(2).casefold().rstrip(".,;:!?)]}"),
+        )
         for match in re.finditer(
             r"\b(dataset|model|baseline|protocol|benchmark|corpus|split|task|method|version)\s+"
             r"([A-Za-z0-9][A-Za-z0-9._-]*)",

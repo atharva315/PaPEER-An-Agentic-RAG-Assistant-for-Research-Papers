@@ -16,6 +16,7 @@ from backend.claim_verification import (
     _validate_scope,
     _build_search_queries,
     _detect_secondary_source,
+    _named_scope_anchors,
     run_claim_verification,
 )
 
@@ -459,6 +460,11 @@ def test_subclaim_cannot_change_named_dataset_or_reverse_comparison_direction():
     ]
     result, _ = _run(scope=scope, search_results=[], assessments=[])
     assert result["claim_scope"]["subclaims"] == [{"id": "C1", "text": CLAIM}]
+
+
+def test_named_scope_anchor_normalization_ignores_terminal_punctuation():
+    assert _named_scope_anchors("Dataset Y.") == _named_scope_anchors("Dataset Y,")
+    assert _named_scope_anchors("Protocol P.") == _named_scope_anchors("Protocol P")
 
 
 def test_subclaim_decomposition_must_cover_numeric_and_named_parent_anchors():
