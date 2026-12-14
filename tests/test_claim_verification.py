@@ -15,6 +15,8 @@ from backend.claim_verification import (
     _publication_source_type,
     _validate_scope,
     _build_search_queries,
+    _requested_source_title,
+    _scope_prompt,
     _detect_secondary_source,
     _named_scope_anchors,
     run_claim_verification,
@@ -127,11 +129,12 @@ def _run(
     document = _document()
     qdrant_docs = [document] if qdrant_docs is None else qdrant_docs
 
-    def fake_qdrant_search(*, query, session_id, k):
+    def fake_qdrant_search(*, query, session_id, k, source_title=None):
         captured["qdrant_calls"].append({
             "query": query,
             "session_id": session_id,
             "k": k,
+            "source_title": source_title,
         })
         if qdrant_error:
             raise qdrant_error
@@ -452,10 +455,10 @@ def test_original_paper_search_mirror_is_never_counted_as_independent_confirmati
         assessments=[_model_evidence("W1", relationship="supports")],
     )
 
-    web_row = next(item for item in result["claim_evidence_matrix"] if item["evidence_id"] == "W1")
-    assert web_row["relationship"] == "original_source"
-    assert web_row["directness"] == "background"
-    assert web_row["quote_verified"] is False
+    # The original paper is already present in the uploaded Qdrant manifest.
+    # Its Tavily mirror must be removed before it consumes the external-source budget.
+    assert all(item["evidence_id"] != "W1" for item in result["claim_evidence_matrix"])
+    assert result["claim_external_manifest"] == []
     assert result["claim_verdict_code"] == "inconclusive"
 
 
@@ -1030,3 +1033,121 @@ def test_identical_duplicate_source_subclaim_assessments_are_deduplicated():
     assert result["claim_verdict_code"] == "supported"
     assert result["claim_coverage"]["verdict_eligible_evidence_count"] == 1
     assert result["claim_coverage"]["ambiguous_source_subclaim_assessment_count"] == 0
+
+
+
+def test_explicit_arxiv_identifier_scopes_both_qdrant_passes_to_matching_uploaded_paper():
+    target_title = "[1910.06708] Efficiently Embedding Dynamic Knowledge Graphs"
+    result, captured = _run(
+        available_documents=[
+            target_title,
+            "[2303.08774] GPT-4 Technical Report",
+            "Meridian Arcworks Employee Policy Manual",
+        ],
+        user_query=(
+            "Verify the main claims of arXiv:1910.06708. "
+            "Has subsequent research reproduced, challenged or superseded its findings?"
+        ),
+    )
+
+    assert captured["qdrant_calls"][0]["source_title"] == target_title
+    assert captured["qdrant_calls"][1]["source_title"] == target_title
+    assert "1910.06708" in captured["qdrant_calls"][0]["query"]
+
+
+def test_requested_source_title_resolves_only_a_unique_explicit_arxiv_match():
+    docs = [
+        "[1910.06708] Efficiently Embedding Dynamic Knowledge Graphs",
+        "[2303.08774] GPT-4 Technical Report",
+        "Meridian Arcworks Employee Policy Manual",
+    ]
+
+    assert _requested_source_title(
+        "Verify arXiv:1910.06708", docs
+    ) == docs[0]
+    assert _requested_source_title(
+        "Verify the main claims of the uploaded papers", docs
+    ) is None
+
+
+def test_scope_prompt_treats_interrogative_paper_verification_as_claim_discovery():
+    question = (
+        "Are DKGE's link-prediction results independently reproduced? "
+        "Have later studies reported contradictory findings?"
+    )
+    prompt = _scope_prompt(
+        question,
+        ["[1910.06708] Efficiently Embedding Dynamic Knowledge Graphs"],
+        [{
+            "evidence_id": "S1",
+            "title": "[1910.06708] Efficiently Embedding Dynamic Knowledge Graphs",
+            "page": 7,
+            "section": "Experiments",
+            "content": ORIGINAL_PASSAGE,
+        }],
+    )
+
+    assert "question rather than an assertion" in prompt
+    assert "independently reproduced" in prompt
+    assert "most central, testable empirical finding" in prompt
+    assert "matching uploaded paper" in prompt
+
+
+def test_search_queries_prioritise_method_metric_dataset_and_original_identifier():
+    scope = {
+        **_scope_payload(),
+        "paper_title": "Efficiently Embedding Dynamic Knowledge Graphs",
+        "paper_identifiers": ["arXiv:1910.06708"],
+        "model_or_method": "DKGE",
+        "metric": "online update efficiency",
+        "dataset": "dynamic knowledge graphs",
+        "baseline_or_comparator": "static and dynamic KG embedding models",
+        "claim_text": (
+            "DKGE has comparable effectiveness and much better efficiency in online learning "
+            "compared with state-of-the-art static and dynamic KG embedding models on dynamic datasets."
+        ),
+    }
+    queries = dict(_build_search_queries(
+        scope,
+        "Are DKGE's link-prediction results independently reproduced? "
+        "Have later studies reported contradictory findings?",
+    ))
+
+    assert "1910.06708" in queries["original_paper_and_exact_claim"]
+    independent_query = queries["independent_reproduction"].casefold()
+    assert "dkge" in independent_query
+    assert "online update efficiency" in independent_query
+    assert "dynamic knowledge graphs" in independent_query
+    assert "link-prediction" in independent_query
+    contradictory_query = queries["contradictory_or_qualifying_evidence"].casefold()
+    assert "counterexample" in contradictory_query
+    assert "contradictory" in contradictory_query
+
+
+def test_original_paper_mirrors_are_excluded_before_the_external_source_cap():
+    scope = {
+        "paper_title": "Paper X",
+        "paper_identifiers": ["arXiv:2601.00001"],
+    }
+    mirrors = [
+        {
+            "title": "Paper X",
+            "url": f"https://mirror-{index}.example/paper-x",
+            "content": "An indexed copy of the original work.",
+            "raw_content": "Original source passage.",
+        }
+        for index in range(12)
+    ]
+    independent = {
+        "title": "Independent later evaluation",
+        "url": "https://journal.example/independent-evaluation",
+        "content": "A later independent evaluation.",
+        "raw_content": "An independent study evaluated the method on another dataset.",
+    }
+    results = _normalise_search_batches(
+        [("subsequent_work", mirrors + [independent])],
+        scope=scope,
+    )
+
+    assert len(results) == 1
+    assert results[0]["title"] == "Independent later evaluation"
