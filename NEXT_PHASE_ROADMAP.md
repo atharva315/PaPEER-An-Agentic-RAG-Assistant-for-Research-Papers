@@ -5,7 +5,7 @@
 **Local project folder:** C:\PaPEER\rag-papeer-project-main  
 **Historical local/remote checkpoint:** `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`  
 **Main-chat streaming merge commit:** `196e19e6f083fb535d05f6f2f138a36248751f45` (PR #8)  
-**Current status:** Task 2 is complete and merged into `main` through PR #9 at `28d7c7006bd1c588cad143c1a75cad101abd98a9`; feature CI passed 76 tests (2 warnings), post-merge main CI #130 succeeded, and the owner confirmed local main synchronization and passing local tests. Task 3 is active on `feature/claim-verification-redesign`; current head `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2` passed latest-head GitHub Actions run #165 (108 tests, 2 warnings). The branch is currently 53 commits ahead and 3 behind updated `main`; the three behind commits are documentation-only updates to README, project handoff and roadmap. Integrate them safely and rerun CI on the updated feature head before owner local/live acceptance. No Task 3 PR or merge exists.
+**Current status:** Task 2 is complete and merged into `main` through PR #9 at `28d7c7006bd1c588cad143c1a75cad101abd98a9`; feature CI passed 76 tests (2 warnings), post-merge main CI #130 succeeded, and the owner confirmed local main synchronization and passing local tests. Task 3 is active on `feature/claim-verification-redesign`; current head `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2` passed latest-head GitHub Actions run #165 (108 tests, 2 warnings). The branch is currently 53 commits ahead and 5 behind updated `main`; the three behind commits are documentation-only updates to README, project handoff and roadmap. Integrate them safely and rerun CI on the updated feature head before owner local/live acceptance. No Task 3 PR or merge exists.
 
 ## 1. Purpose and execution order
 
@@ -198,7 +198,7 @@ Task 2 has been accepted and merged into `main`. Continue to Task 3 using the ac
 ## 7. Task 3 — claim-verification redesign
 
 **Branch:** `feature/claim-verification-redesign`  
-**Status:** Implementation present; current head `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2` passed latest-head CI run #165 (108 tests, 2 warnings). Owner local/live acceptance is pending; no PR/merge exists. The branch is 3 documentation-only commits behind updated `main` and must integrate those changes safely, then rerun CI.
+**Status:** Implementation present; current head `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2` passed latest-head CI run #165 (108 tests, 2 warnings). Owner local/live acceptance is pending; no PR/merge exists. The branch is 5 documentation-only commits behind updated `main` and must integrate those changes safely, then rerun CI.
 
 ### Existing prototype and observed limitations
 
@@ -271,7 +271,7 @@ Use the following prompt in the new chat:
 
 - Repository `main`: `28d7c7006bd1c588cad143c1a75cad101abd98a9` (Task 2 PR #9 merge).
 - Feature branch: `feature/claim-verification-redesign`, current head `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2`.
-- Comparison against updated `main`: 53 commits ahead, 3 behind; the three later `main` commits contain only README, project-handoff and roadmap documentation updates. The common ancestor is Task 2 merge `28d7c7006bd1c588cad143c1a75cad101abd98a9`.
+- Comparison against updated `main`: 53 commits ahead, 5 behind; the three later `main` commits contain only README, project-handoff and roadmap documentation updates. The common ancestor is Task 2 merge `28d7c7006bd1c588cad143c1a75cad101abd98a9`.
 - Latest feature head `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2` passed GitHub Actions run #165: 108 tests passed, 2 warnings. This supersedes older run #153 / 97-test result.
 - Before PR creation, safely integrate the three documentation-only commits from updated `main` and rerun CI on the resulting feature head. Preserve runtime files and avoid destructive resets.
 - The latest code is documented in `CLAIM_VERIFICATION_DESIGN.md`. It requires owner local/live validation with existing sessions before a PR is opened or merged.
