@@ -692,6 +692,7 @@ def _build_search_queries(scope: dict, user_query: str) -> list[tuple[str, str]]
         for key in ("metric", "dataset", "baseline_or_comparator")
         if str(scope.get(key) or "").strip()
     )
+    claim = " ".join(str(scope.get("claim_text") or "").split())
     claim_anchor = claim[:115]
 
     # Keep the user's topic focus (e.g. "link-prediction results") but do not
@@ -709,7 +710,6 @@ def _build_search_queries(scope: dict, user_query: str) -> list[tuple[str, str]]
         }
     ]
     user_focus = " ".join(focus_words[:12])[:85]
-    claim = " ".join(str(scope.get("claim_text") or "").split())
     quoted_claim = f'"{claim[:165]}"' if claim else ""
 
     def build(*parts: str) -> str:
