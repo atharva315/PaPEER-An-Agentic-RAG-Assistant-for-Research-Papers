@@ -344,14 +344,19 @@ PaPEER is being improved incrementally. Each agreed pipeline change is made and 
 - Requires a Qdrant server version that supports the native text-query/BM25 API (the branch checks for 1.20.0 or newer and fails clearly instead of silently reverting to dense-only search). The project and CI pin `qdrant-client==1.20.0`.
 - If a text index already exists on `page_content`, its tokenizer and other settings are preserved while BM25 scoring is enabled. If existing settings cannot be inspected safely, PaPEER stops instead of rebuilding with guessed defaults.
 - The first retrieval on an unindexed collection has one-time index-build work and additional text-index storage. Later searches reuse the index. Named-document queries use bounded over-fetch (24–60 candidates) before exact client-side title filtering; session-wide queries use 12–40.
+- The owner retested the Meridian L3 question locally. The live Graph trace confirmed dense + native BM25 + RRF on Qdrant 1.20.3, BM25 index reuse, exact named-source post-filtering, and retrieval of the formula, L3 target and rating multiplier. Qdrant tuning is paused unless local testing reveals a new defect.
 
 ### Tavily
 
 - Keeps Tavily Basic search and the existing result limit/tool-call ceiling.
-- Adds agent instructions for precise entity/technical/version queries and primary-source preference where appropriate.
+- Adds agent instructions for precise entity/technical/version queries and primary-source preference where appropriate. For named organizations, the agent supplies an `entity_name` (the shortest distinctive exact name) alongside the optimized query.
 - Preserves Tavily's own result order and relevance scores; scores are exposed to the agent as ranking hints, not treated as proof of authority.
 - Retains original URLs for citations while canonicalizing tracking-only URL variations for deduplication, including across follow-up searches in the same retrieval turn.
 - Surfaces domain and publication date in bounded evidence previews.
+- Checks each result against the supplied named entity in its title, content or URL. Mismatches are marked as diagnostic-only, excluded from relevance/answer/citations, but retained in Graph State for same-turn URL deduplication.
+- The tool trace records `entity_name`, kept/excluded counts and rejected result details; matched source manifests include domain and entity-match provenance.
 - Does not add Advanced search by default, full-page extraction for every result, or another LLM reranking call.
 
-Claim-verification search and verdict logic are intentionally unchanged and remain Task 3. This feature branch has not been merged; local Streamlit/Qdrant/Tavily validation is required before merge.
+Regression fixture `tests/fixtures/tavily_entity_mismatch_results.json` reproduces the previous Meridian false-positive result set (Meridian Health Services on Facebook and two unrelated SEC exhibits). It asserts that zero of those three results enter answer evidence. Tests also cover accepted entity-matching sources, audit provenance and deduplication of rejected URLs across retries.
+
+Claim-verification search and verdict logic are intentionally unchanged and remain Task 3. The Qdrant portion has passed the owner's live Meridian retest; Tavily's new entity gate has passed mocked regression tests but still requires a live Streamlit test with the configured Tavily account. This feature branch has not been merged.
