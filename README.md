@@ -339,11 +339,11 @@ PaPEER is being improved incrementally. Each agreed pipeline change is made and 
 - Retains Gemini `gemini-embedding-001` dense vectors and the existing cosine collection configuration.
 - Adds Qdrant-native BM25 full-text scoring on the existing `page_content` payload field, without a second embedding model or sparse-vector generation.
 - Runs dense and BM25 prefetches in one Query API request and combines their rankings with RRF.
-- Keeps exact source-title filtering as bounded client-side filtering and keeps existing downstream chunk/citation deduplication.
-- Creates the BM25 text index lazily per active session collection. Qdrant builds the index from text already stored in payloads; existing point IDs, dense vectors, collections and document content are not re-created.
+- Applies an exact `metadata.title` filter to both Qdrant prefetches and the fused result when the agent names a document; retains a client-side safety check and existing downstream chunk/citation deduplication. No persistent title index is added.
+- Creates the BM25 text index lazily per active session collection. Qdrant builds the index from text already stored in payloads; existing point IDs, dense vectors, collections and document content are not re-created. The retrieval trace records whether the index was created or reused, Qdrant server version, per-retriever candidate limit and returned RRF scores.
 - Requires a Qdrant server version that supports the native text-query/BM25 API (the branch checks for 1.20.0 or newer and fails clearly instead of silently reverting to dense-only search). The project and CI pin `qdrant-client==1.20.0`.
 - If a text index already exists on `page_content`, its tokenizer and other settings are preserved while BM25 scoring is enabled. If existing settings cannot be inspected safely, PaPEER stops instead of rebuilding with guessed defaults.
-- The first retrieval on an unindexed collection has one-time index-build work and additional text-index storage. Later searches reuse the index.
+- The first retrieval on an unindexed collection has one-time index-build work and additional text-index storage. Later searches reuse the index. Named-document filtering is applied inside Qdrant before fusion, avoiding cross-document candidates consuming the result pool.
 
 ### Tavily
 
