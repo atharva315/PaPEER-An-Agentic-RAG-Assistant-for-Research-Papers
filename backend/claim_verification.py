@@ -520,7 +520,22 @@ def _build_web_evidence(
 def _assessment_prompt(scope: dict, evidence_records: list[dict]) -> str:
     records = []
     remaining = MAX_ASSESSMENT_CONTEXT_CHARS
+
+    # Qdrant documents are supplied first by the pipeline. Interleave document
+    # and web records so a large local corpus cannot consume the entire model
+    # context before later-work evidence is inspected.
+    buckets: dict[str, list[dict]] = {}
     for record in evidence_records:
+        bucket = "live_web" if record.get("source_kind") == "live_web" else "active_session_document"
+        buckets.setdefault(bucket, []).append(record)
+    balanced_records = []
+    max_bucket_size = max((len(items) for items in buckets.values()), default=0)
+    for index in range(max_bucket_size):
+        for items in buckets.values():
+            if index < len(items):
+                balanced_records.append(items[index])
+
+    for record in balanced_records:
         if remaining <= 0:
             break
         content = str(record.get("content") or "")[:min(3_200, remaining)]
