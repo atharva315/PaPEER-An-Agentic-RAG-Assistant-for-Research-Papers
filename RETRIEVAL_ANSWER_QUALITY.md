@@ -189,7 +189,7 @@ Task 2 combines the previously identified Qdrant and Tavily retrieval work. It d
 - Retain the current Gemini dense embedding model, dimensions, task types, cache and cosine vector.
 - Enable native BM25 scoring on the existing `page_content` payload using a Qdrant full-text index. No external sparse embedding model is needed.
 - Execute dense and BM25 prefetches in one Query API request and fuse with RRF.
-- Keep existing bounded source-title filtering and the current final `k` output limit.
+- Apply exact `metadata.title` filtering inside both Qdrant prefetches and the fused query when the agent names a document; keep a local exact-title safety check and the current final `k` output limit.
 - Retain the existing downstream deduplication, relevance assessment and evidence selection.
 - Do not add ColBERT, a cross-encoder, an LLM reranker or another embedding provider.
 
@@ -214,7 +214,7 @@ The BM25 text index is created lazily once per session collection from existing 
 
 ### 13.4 Local test and merge protocol
 
-The feature branch adds `tests/test_task2_retrieval.py` for native BM25 index guards/reuse, dense + BM25 prefetch and RRF, payload metadata preservation, source-title filtering, Tavily Basic configuration, and URL deduplication. All existing tests must continue to pass.
+The feature branch adds `tests/test_task2_retrieval.py` for native BM25 index guards/reuse, dense + BM25 prefetch and RRF, payload metadata preservation, prefetch-level source-title filtering and retrieval trace metadata, plus Tavily Basic configuration and URL deduplication. All existing tests must continue to pass.
 
 After CI, the owner pulls `feature/task-2-retrieval-quality` into the Windows working directory and tests the app against existing Meridian/DKGE sessions and the existing Qdrant cluster. Confirm that page/table metadata survives retrieval, exact named-source behaviour remains sensible, useful evidence is selected, Tavily no longer repeats identical pages, citation URLs remain exact, and existing chat sessions still work. Record first-search index delay and steady-state latency.
 
