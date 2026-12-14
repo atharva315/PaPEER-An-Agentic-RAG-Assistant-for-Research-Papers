@@ -275,8 +275,8 @@ Use the following prompt in the new chat:
 ## 11. Current Task 3 branch checkpoint (14 December 2026)
 
 - Repository `main`: `28d7c7006bd1c588cad143c1a75cad101abd98a9` (Task 2 PR #9 merge).
-- Feature branch: `feature/claim-verification-redesign`, current head `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2`.
-- Comparison against updated `main`: 53 commits ahead, 7 behind; the seven later `main` commits contain only README, project-handoff and roadmap documentation updates. The common ancestor is Task 2 merge `28d7c7006bd1c588cad143c1a75cad101abd98a9`.
-- Latest feature head `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2` passed GitHub Actions run #165: 108 tests passed, 2 warnings. This supersedes older run #153 / 97-test result.
+- Feature branch: `feature/claim-verification-redesign`, latest remote head `88cb5251327c39f3a047febead5dc2f6e0acff8f`.
+- Merge base with `main`: Task 2 merge `28d7c7006bd1c588cad143c1a75cad101abd98a9`. `main` has received documentation-only follow-ups in README, project handoff and roadmap since the Task 3 branch point; fetch current refs and calculate exact ancestry at sync time.
+- Latest code/test CI run #175 passed 111 tests, 2 warnings, at `2a27ec414cd14e844b536c073292b555c7b1dd71`. Subsequent feature commits only updated `CLAIM_VERIFICATION_DESIGN.md`. This supersedes the older 97/108-test runs.
 - Before PR creation, safely integrate the three documentation-only commits from updated `main` and rerun CI on the resulting feature head. Preserve runtime files and avoid destructive resets.
 - The latest code is documented in `CLAIM_VERIFICATION_DESIGN.md`. It requires owner local/live validation with existing sessions before a PR is opened or merged.
