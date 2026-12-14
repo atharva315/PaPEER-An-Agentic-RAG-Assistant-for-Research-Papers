@@ -528,7 +528,7 @@ def web_search(
                         "were NOT added to answer evidence. Do not cite or use these excluded hits. "
                         "Retry with a more specific query or an official domain if one is known; keep "
                         "the same entity_name.\n\n"
-                        f"Excluded search hits (diagnostic only):\\n{excluded_preview}"
+                        f"Excluded search hits (diagnostic only):\n{excluded_preview}"
                     ),
                     tool_call_id=tool_call_id,
                 )
@@ -566,7 +566,7 @@ def web_search(
         entity_summary
         + f"Found {len(web_docs)} usable web result(s) for: {optimized_query}. "
         "Inspect the source identity, domain, date and actual content before deciding whether "
-        "another search is needed.\\n\\n"
+        "another search is needed.\n\n"
         f"{_format_document_previews(web_docs)}"
         f"{excluded_summary}"
     )
