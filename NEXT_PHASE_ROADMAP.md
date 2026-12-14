@@ -133,7 +133,7 @@ GitHub `main` was verified at merge commit `196e19e6f083fb535d05f6f2f138a3624875
 ## 6. Task 2 — Qdrant and ordinary Tavily retrieval quality
 
 **Branch:** `feature/task-2-retrieval-quality`  
-**Status:** Implemented on the feature branch; GitHub CI and owner local validation pending. Not merged into `main`.
+**Status:** Qdrant hybrid retrieval is locally retested and accepted as sufficient for this phase; further Qdrant tuning is paused. Tavily entity-identity gating is implemented on the feature branch and has passed mocked CI. Live Tavily validation remains pending. Not merged into `main`.
 
 Task 2 combines the two retrieval workstreams. The branch keeps the existing retrieval agent, three-tool-call ceiling, Gemini model and embedding model. It improves how Qdrant and the ordinary Tavily tool return evidence. It does not modify claim verification.
 
@@ -154,7 +154,8 @@ Task 2 combines the two retrieval workstreams. The branch keeps the existing ret
 - Existing `page_content` payloads are indexed in place. Do not recreate collections, re-upload documents, regenerate dense vectors, change point IDs, or change the ingestion pipeline.
 - The branch checks the Qdrant server version before creating the index. Native text-query/BM25 support requires server API 1.20.0 or newer. If the connected cluster is older or the payload field has an incompatible existing index, retrieval fails with an explicit compatibility error rather than deleting/replacing data or silently falling back to dense-only results. If a text index already exists without BM25 scoring, its tokenizer and other settings are preserved while BM25 scoring is enabled; if those settings cannot be read safely, the index is not rebuilt with guessed defaults.
 - The first retrieval against a previously unindexed session collection includes the one-time index-build operation and additional text-index storage. Subsequent searches reuse it; no second embedding model is invoked.
-- Qdrant server version and actual existing payload schema still need confirmation during the owner's local test. Do not assume the owner's Cloud cluster version from the Python client version. The returned-chunk metadata and Graph turn audit expose strategy, RRF, server version, BM25 index-created/reused status, candidate limits, source-filter mode and RRF scores.
+- The owner's live Meridian retest confirmed Qdrant Cloud server version 1.20.3, Dense + native BM25 + RRF, existing BM25 index reuse and bounded client-side source-title filtering. The formula, L3 target and rating multiplier were returned with correct citations. Some unrelated chunks remain in the source manifest, but they are not cited in the answer; do not continue Qdrant ranking work unless a new defect appears.
+- The returned-chunk metadata and Graph turn audit expose strategy, RRF, server version, BM25 index-created/reused status, candidate limits, source-filter mode and RRF scores.
 
 ### 6.3 Ordinary Tavily retrieval
 
@@ -164,6 +165,10 @@ Task 2 combines the two retrieval workstreams. The branch keeps the existing ret
 - Retain the exact original URL for citations; separately compute a canonical URL for deduplication (tracking parameters, host casing, optional `www.`, trailing slash and fragment normalization).
 - Deduplicate within one Tavily response and against Tavily pages already retrieved earlier in the same user turn.
 - Preserve available publication date and domain in evidence metadata/previews.
+- For a named entity, pass `entity_name` (the shortest distinctive exact name) to the Tavily tool. Accept result evidence only when that entity is found in the title, content or URL; a shared generic word is insufficient.
+- Keep mismatched results in Graph State as diagnostic-only records for canonical-URL deduplication across retries, but remove them before relevance checks, answer context and citation manifests.
+- Record `entity_name`, match status/method, domain and publication date in the tool/citation trace. Show excluded-hit counts and titles/domains in the tool feedback so the agent can refine its query without treating them as evidence.
+- The previous Meridian query's three unrelated Facebook/SEC hits are captured in `tests/fixtures/tavily_entity_mismatch_results.json`; expected accepted count is zero.
 - Do not enable Advanced search by default, fetch full page content for every result, add another provider, or add another LLM call.
 
 ### 6.4 Task 2 validation and owner workflow
@@ -172,7 +177,7 @@ The feature branch must pass CI, including tests for:
 - Qdrant server-version and existing-index compatibility guards.
 - Reuse of an existing compatible BM25 index.
 - Dense + BM25 prefetch, RRF fusion, metadata reconstruction and bounded client-side source-title filtering.
-- Tavily Basic mode, exact URL retention, canonical deduplication within and across searches, content checks, and source metadata in evidence previews.
+- Tavily Basic mode, exact URL retention, canonical deduplication within and across searches, entity-mismatch rejection, matched-result provenance, rejected-URL deduplication across retries, content checks and source metadata in evidence previews.
 - Existing ingestion, retrieval, streaming, graph and citation tests.
 
 The owner must then fetch/pull `feature/task-2-retrieval-quality` into the Windows working copy, preserve all local secrets/runtime files and existing Qdrant data, and run the application against existing sessions. At minimum, exercise:
@@ -181,7 +186,7 @@ The owner must then fetch/pull `feature/task-2-retrieval-quality` into the Windo
 3. A specific exact-name/identifier/value question.
 4. A multi-document session with one explicitly named source.
 5. An ordinary Tavily current-information question that previously surfaced weak or unrelated sources.
-6. A mixed Qdrant + Tavily question.
+6. A mixed Qdrant + Tavily question. For Tavily, explicitly ask for a recent update about a named entity and inspect that `entity_name` is populated, unrelated hits are excluded, official-source matches are retained, and excluded URLs are not repeated on follow-up searches.
 
 Inspect Graph State/audit and actual result metadata, not just polished answers. Confirm the Qdrant cluster accepts the one-time BM25 index creation, retrieved candidates preserve page/table metadata, repeated URLs are suppressed, sources are relevant, citations resolve, and the app still restores existing sessions. Record latency and any one-time first-search index delay.
 
