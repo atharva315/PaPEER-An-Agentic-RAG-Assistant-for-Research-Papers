@@ -234,20 +234,21 @@ def _bm25_index_schema(existing_index: Any | None) -> models.TextIndexParams:
     )
 
 
-def ensure_bm25_index(collection_name: str) -> None:
-    """Create the native BM25 index once, using text already stored in Qdrant payloads.
+def ensure_bm25_index(collection_name: str) -> bool:
+    """Ensure the native BM25 index exists; return whether this call created it.
 
     Qdrant builds this index from existing page_content values. Dense vectors,
     point IDs, collection names and document payloads are not re-created.
     """
     with _BM25_INDEX_LOCK:
         if collection_name in _BM25_INDEXED_COLLECTIONS:
-            return
+            return False
 
         _require_native_bm25_support()
         collection_info = qdrant_client.get_collection(collection_name)
         payload_schema = getattr(collection_info, "payload_schema", None) or {}
         existing_index = payload_schema.get(BM25_PAYLOAD_FIELD)
+        index_created = False
 
         if existing_index is not None and not _index_has_bm25_scoring(existing_index):
             data_type = getattr(existing_index, "data_type", None)
@@ -273,8 +274,10 @@ def ensure_bm25_index(collection_name: str) -> None:
                 field_schema=_bm25_index_schema(existing_index),
                 wait=True,
             )
+            index_created = True
 
         _BM25_INDEXED_COLLECTIONS.add(collection_name)
+        return index_created
 
 
 def get_collection_name(session_id: str) -> str:
@@ -892,30 +895,44 @@ def search(
     requested_k = max(1, int(k))
     collection_name = get_collection_name(session_id)
     get_vectorstore(session_id)  # Ensure the active session collection exists.
-    ensure_bm25_index(collection_name)
+    index_created = ensure_bm25_index(collection_name)
+    server_version = ".".join(str(part) for part in (_QDRANT_SERVER_VERSION or ()))
 
-    # Fetch a modest candidate pool from both retrievers, fuse it on Qdrant,
-    # then return only the requested number of chunks to the agent.
-    candidate_k = (
-        min(max(requested_k * 6, 24), 60)
-        if source_title
-        else min(max(requested_k * 4, 12), 40)
-    )
+    # Scope both retrievers inside Qdrant when the agent names a source. This
+    # prevents other documents in a multi-document session from consuming the
+    # dense/BM25 candidate pools before the exact-title filter is applied.
+    source_filter = None
+    if source_title:
+        source_filter = models.Filter(
+            must=[
+                models.FieldCondition(
+                    key="metadata.title",
+                    match=models.MatchValue(value=source_title),
+                )
+            ]
+        )
+
+    # Both prefetches use the same bounded pool. Source filtering now occurs
+    # before ranking, so there is no need for the old 6x cross-document over-fetch.
+    candidate_k = min(max(requested_k * 4, 12), 40)
     dense_query = embeddings.embed_query(query)
     response = qdrant_client.query_points(
         collection_name=collection_name,
         prefetch=[
             models.Prefetch(
                 query=dense_query,
+                filter=source_filter,
                 limit=candidate_k,
             ),
             models.Prefetch(
                 query=models.TextQuery(text=query),
                 using=BM25_PAYLOAD_FIELD,
+                filter=source_filter,
                 limit=candidate_k,
             ),
         ],
         query=models.FusionQuery(fusion=models.Fusion.RRF),
+        filter=source_filter,
         limit=candidate_k,
         with_payload=True,
         with_vectors=False,
@@ -932,8 +949,26 @@ def search(
         if not isinstance(metadata, dict):
             metadata = {}
 
+        # Keep a local safety check even though the exact-title filter is also
+        # applied server-side to both prefetches and the fused result.
         if source_title and metadata.get("title") != source_title:
             continue
+
+        metadata = dict(metadata)
+        retrieval_trace = {
+            "strategy": "dense_vector+native_bm25",
+            "fusion": "rrf",
+            "qdrant_server_version": server_version,
+            "bm25_payload_field": BM25_PAYLOAD_FIELD,
+            "bm25_index_created": index_created,
+            "candidate_limit_per_retriever": candidate_k,
+            "requested_result_count": requested_k,
+            "source_title_filter": source_title,
+            "query": query[:500],
+        }
+        if isinstance(getattr(point, "score", None), (int, float)):
+            retrieval_trace["rrf_score"] = float(point.score)
+        metadata["_papeer_retrieval"] = retrieval_trace
 
         candidates.append(
             Document(
