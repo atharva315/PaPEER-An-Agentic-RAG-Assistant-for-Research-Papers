@@ -6,7 +6,7 @@
 **Owner / usage model:** Personal-use project, currently single-user and local-first  
 **Primary stack:** Streamlit, Python 3.12+, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
 **Handoff date:** 14 December 2026  
-**Current milestone:** Part 1, Part 2 and Task 1 are merged into `main`. Task 1 was merged through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7) as merge commit `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e`. It delivers Qdrant source/location grouping, duplicate table collapse, canonical arXiv URL grouping for claim verification, retention of exact alternate URLs, guarded citation repair on `retrieve` and `verify_claim`, Tavily search traces, route audit, and correct parsing of grouped citation IDs. The owner completed the five-question mixed live retest covering Qdrant retrieval, Tavily retrieval, claim verification and direct answer. GitHub Actions passed 48 tests on the final PR check [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661), including parser smoke checks and Python compilation. Remaining issues—retrieval precision/source authority, repeated searches, residual answer redundancy and claim-verification research coverage—are explicitly deferred. Next planned task: improve retrieval quality, then redesign/validate claim verification after retrieval is accepted.
+**Current milestone:** Part 1, Part 2 and Task 1 are merged into `main`. Task 1 was merged through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7) as merge commit `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e`. It delivers Qdrant source/location grouping, duplicate table collapse, canonical arXiv URL grouping for claim verification, retention of exact alternate URLs, guarded citation repair on `retrieve` and `verify_claim`, Tavily search traces, route audit, and correct parsing of grouped citation IDs. The owner completed the five-question mixed live retest covering Qdrant retrieval, Tavily retrieval, claim verification and direct answer. GitHub Actions passed 48 tests on the final PR check [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661), including parser smoke checks and Python compilation. Remaining issues—main-chat streaming, Qdrant retrieval precision, Tavily source authority/freshness and search efficiency, residual answer redundancy, and claim-verification research coverage—are explicitly deferred. The next sequence is main-chat streaming first, Task 2A Qdrant, Task 2B Tavily, then Task 3 claim-verification redesign. See NEXT_PHASE_ROADMAP.md.
 
 ---
 
@@ -41,7 +41,7 @@ https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-R
 
 **Current GitHub state after Task 1 merge (14 December 2026):**
 - Default branch: `main`.
-- `main` merge commit for Task 1: `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e` (PR #7). Latest `main` HEAD after post-merge documentation synchronization: `e4b9025284142b1a7567c320111f65eeb7afb0ab`.
+- `main` merge commit for Task 1: `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e` (PR #7). Verified `main` HEAD immediately before this documentation-only update: `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`. The current documentation update advances origin/main; the next chat must fetch and fast-forward the local checkout before creating a feature branch.
 - Part 2 was merged through [PR #4](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/4); the merge commit is `f7b78e52ff5d5e5cfb10f1ca1141389e11f2dfbe`, and later documentation PRs #5 and #6 brought main to `710e557`.
 - Part 2 feature head: `84857a10bf89db1205abc6518ce64b47cddbdb94`; its final feature-head CI run [49119799279](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49119799279) passed 30 tests.
 - Original agreed rollback baseline remains in Git history: `ed8e8fe1633acc6b9aee6e5b15ba417eb1f0b62c`.
@@ -52,12 +52,13 @@ https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-R
 - Task 1 is merged; create the next feature branch from the latest `main` only after the owner confirms local synchronization.
 
 **Local synchronization checkpoint:**
-- Local project folder: `C:\PaPEER\rag-papeer-project-main`.
-- On 14 December 2026, the owner shared PowerShell output confirming the local branch was `feature/citation-graph-state-traceability`, local HEAD equalled `origin/main` and `origin/feature/citation-graph-state-traceability` at `710e557ccdd208b71f7a27adc131c1f4b8113f9e`, and `git status --short --branch` showed no local changes.
-- The owner completed the final five-question live retest on the Task 1 feature implementation. The local checkout must now be switched to `main` and fast-forwarded to the merge commit; confirm the resulting SHA before starting the next feature branch.
-- Previous recovery copies: branch `backup/local-main-before-sync-20261213` and folder `C:\PaPEER\papeer-local-state-backup-20261213`. Keep them until no longer needed.
+- Local project folder: `C:\\PaPEER\\rag-papeer-project-main`.
+- On 14 December 2026, the owner switched to `main`, pulled the 33 missing commits using `git pull --ff-only origin main`, and verified local `HEAD` and `origin/main` both equalled `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`.
+- The final `git status --short --branch` output was `## main...origin/main`, with no modified/untracked files.
+- This was a clean, verified local sync before the present documentation-only GitHub commits. Pull the updated docs commit(s) fast-forward-only and verify the new local/remote SHA equality before creating the next feature branch.
+- The previous recovery copies (branch `backup/local-main-before-sync-20261213` and folder `C:\\PaPEER\\papeer-local-state-backup-20261213`) are historical safety copies; do not merge them into the project without explicit inspection.
 
-Git fetch/switch/fast-forward changes tracked repository files only. The local `.env`, `sessions.json`, SQLite databases, embedding cache, extracted assets and visual cache are ignored runtime data and must remain in place. Qdrant Cloud collections are remote and are not modified by Git operations. Continue using the same Qdrant URL/API key and session IDs.
+Git fetch/switch/fast-forward changes tracked repository files only. The local `.env`, `sessions.json`, SQLite databases and WAL/SHM files, embedding cache, extracted assets and visual cache are ignored runtime data and must remain in place. Qdrant Cloud collections are remote and are not modified by Git operations. Continue using the same Qdrant URL/API key and session IDs.
 
 ### Git workflow for continued development
 
@@ -131,7 +132,7 @@ app.py is the UI entry point.
 - Each session has a Qdrant collection named papeer_<session_id_with_underscores>.
 - The app displays loaded document titles from the active session's Qdrant collection.
 - The Latest Graph State expander shows serialized state for the active chat, including tool calls and retrieved document previews.
-- The main chat invokes the graph synchronously and renders the completed answer once; token-by-token streaming is not implemented for the main chat.
+- The main chat currently calls `graph.invoke()`, waits for the complete graph result and renders the final answer once; main-chat token streaming is not implemented yet.
 - /btw is a separate streaming side-channel. It is not written to normal chat history and does not query the active Qdrant collection.
 
 Session isolation is implemented by separate LangGraph thread IDs and Qdrant collections. This is not user authentication or a multi-user authorization boundary.
@@ -442,7 +443,7 @@ This exercised the live quota-failure/re-upload workflow and confirmed the final
 - Relevance checking evaluates up to eight bounded evidence previews against the original question. It remains an LLM judgement and should be checked against real examples; the returned reason is retained in graph state.
 - The retrieval agent is bounded to three sequential tool calls; whether this is enough for wide multi-hop questions needs measurement.
 - There is one query rewrite; no iterative multi-query retrieval or explicit section/table expansion is implemented.
-- Final answer generation supplies bounded, source-labelled evidence and requests inline source IDs, exact values, amendment precedence and missing-input handling. There is still no independent citation validator, so citations and factual claims require manual review.
+- Final answer generation supplies bounded, source-labelled evidence and requests inline source IDs, exact values, amendment precedence and missing-input handling. Task 1 now maps citation IDs to returned source records and audits unmapped/missing IDs; it does not independently validate semantic entailment, so cited claims still require factual review.
 - Claim verification currently searches external web/arXiv results; it does not first retrieve the source claim's paragraph from Qdrant or compare it to uploaded paper text.
 
 ### Ingestion/data durability
@@ -535,81 +536,47 @@ For detailed behaviour and known limitations, see [RETRIEVAL_ANSWER_QUALITY.md](
 
 ## 13. Current quality assessment and next development plan (14 December 2026)
 
-### 13.1 Owner-run functional tests
+### 13.1 Latest owner-run five-question mixed retest
 
-The owner completed a 15-question mixed test in the existing session, after earlier Meridian policy and DKGE question testing. It exercised the router's three top-level routes and both retrieval tools without explicitly telling the router which route or tool to use.
+The owner reviewed five recent questions with answer output and full Graph State/audit exports. This qualitative retest covered Qdrant retrieval, Tavily retrieval, claim verification and direct answering.
 
-Observed route coverage:
-- Five stable general-knowledge questions selected `direct_answer`.
-- Meridian policy and DKGE paper questions selected Qdrant retrieval.
-- Gemini embedding-model and LangGraph SQLite questions selected Tavily.
-- The GPT-4 visual-input question used Qdrant context plus Tavily evidence.
-- Bar-exam, DKGE-update, Transformer and RAG-hallucination questions selected `verify_claim`.
+| Test | Observed outcome | What it establishes / what remains |
+|---|---|---|
+| Meridian performance bonus | Qdrant answer returned the correct ₹1,72,800 result; duplicate source-map entry for the page-6 bonus table was collapsed. | Task 1 source/location mapping worked. Candidate-level redundancy remains in scope for Task 2A. |
+| DKGE entity/relation contexts and paths | One [S1] source ID mapped the ArXiv HTML paper, retaining seven contributing chunk indexes. The core explanation was useful but repeated some content. | One-paper grouping and chunk traceability work; answer redundancy remains a quality issue. |
+| LangGraph SQLite persistence/checkpointer/thread_id | Two Tavily calls were recorded, including an official-documentation-targeted search. The answer still included weak/tertiary sources and a questionable constructor assertion. | Task 2B must improve source authority, freshness and exact answer/source alignment. |
+| DKGE longer relation-path claim | Four unique source records were retained; arXiv URL variants were canonicalized and citation IDs mapped. The answer was appropriately inconclusive. | Task 1 traceability works; verification coverage and evidence methodology remain Task 3. |
+| Softmax | Direct-answer route with no retrieval calls or citations; explanation and numerical example were useful. | Direct-answer no-retrieval path works; streaming is still absent from main chat. |
 
-This is a qualitative, small-sample check. It does not prove production accuracy or route precision for arbitrary domains.
+This small test set is not a statistically representative benchmark or proof of production accuracy.
 
-### 13.2 Strengths demonstrated
+### 13.2 Previously demonstrated strengths
 
-- Direct-answer route generally produces useful explanations without unnecessary retrieval. One SQL answer mislabelled a dirty read as phantom data, so direct answers are not error-free.
-- Meridian policy questions generally retrieved the correct amendments, thresholds, approval rules, incident classifications and dates.
-- DKGE document retrieval returned source-specific context and accurate explanations for entity/relation context construction, relation-path handling, attention scoring and gated embedding fusion.
-- The owner confirmed the local Streamlit app could access existing sessions/documents after feature-branch checkout.
-- The first live Qdrant title-filter failure was traced to a missing payload index. The code was changed to bounded candidate over-fetch plus client-side metadata filtering, avoiding any Qdrant schema/index migration. The owner then obtained the correct ₹1,72,800 Meridian bonus result.
+- Part 1's page-aware ingestion and resumable indexing were exercised locally, including a live embedding-quota failure followed by successful same-source re-upload/resume.
+- Part 2's document-aware routing, automatic retrieval tool choice, bounded tool evidence previews, source-title-scoped Qdrant search, relevance check and evidence-preserving query rewrite are merged and covered by mocked tests.
+- Meridian and DKGE Qdrant retrieval, Tavily current-information retrieval, combined Qdrant+Tavily retrieval, direct answers and claim-verification routes have all been exercised in local Streamlit sessions.
+- Task 1 source manifests, source/location grouping, canonical arXiv grouping, exact alternate URLs, conditional citation repair, verification search traces and bounded turn audit are merged and passed final CI.
 
-### 13.3 Remaining weaknesses
+### 13.3 Remaining weaknesses and boundaries
 
-- **Claim verification is the weakest major route.** Several questions received generic "no papers directly superseding this claim" conclusions with no returned paper/source list. Absence of retrieved sources must not be represented as evidence that a claim remains valid.
-- **Web source selection and freshness need work.** The Gemini embedding-model answer mixed current official documentation with outdated/experimental model names. The LangGraph SQLite answer used third-party material even though official documentation should be preferred.
-- **Evidence synthesis can mix model versions and benchmark conditions.** The GPT-4 visual-evaluation answer included useful benchmark data but needed clearer attribution of GPT-4V versus GPT-4o and the specific evaluation setup.
-- **Retrieval precision can improve.** Graph traces showed near-duplicate formatted/flattened table chunks and repeated retrieval of the same source/page.
-- **Some answer reasoning remains imperfect.** The earlier procurement-boundary test showed over-abstention; the direct SQL answer used an incorrect analogy for dirty reads.
-- **Citations and graph state are not yet fully auditable.** The current source labels `[S#]` are generated by prompt convention, but there is no independent validator ensuring each displayed citation maps to the exact source title, section and page. Latest Graph State is a useful snapshot, not yet a durable per-turn source manifest.
-- **Cross-domain reliability is not universal.** The pipeline is domain-agnostic at the text-embedding/retrieval level, but supported ingestion is currently PDF/TXT/Markdown/HTML/ArXiv PDF. Scanned PDF is rejected; OCR, DOCX, PPTX, XLSX, CSV and standalone image ingestion are not implemented. Gemini Vision is off by default and raw image pixels are not embedded as Qdrant vectors.
+- **Main-chat UX:** the normal chat calls graph.invoke() and renders only after graph completion. /btw streams independently, but it is not the normal chat history/checkpoint flow.
+- **Qdrant:** candidate sets can contain overlapping/repeated chunks from the same source/page. Task 1 collapses duplicate table locations in the source manifest; it does not fully optimize candidate ranking or evidence diversity. The bounded client-side title filter can return fewer than k items.
+- **Tavily:** ordinary web retrieval may prefer weak/tertiary results when official documentation or primary sources should dominate; freshness, exact API/version attribution and repeated searches need investigation.
+- **Answer quality:** some outputs remain repetitive or make an API/technical assertion not adequately supported by the selected evidence.
+- **Claim verification:** search coverage and evidence synthesis are not yet reliable. Empty or unsuccessful searches must remain inconclusive, never evidence that a claim remains true.
+- **Citation boundary:** IDs now resolve to real retrieved records and turn audits, but semantic citation/entailment validation is not implemented.
+- **Deployment:** Docker/hosted persistence, production monitoring and multi-user access control remain unvalidated/not implemented.
+- **Ingestion format limits:** scanned PDFs, OCR, DOCX, PPTX, XLSX, CSV and standalone image ingestion are not supported. Gemini Vision is disabled by default and raw image pixels are not Qdrant vectors.
 
 ### 13.4 Agreed next development sequence
 
-Work in this exact order, one focused feature branch at a time:
+Follow [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md) in this order: main-chat streaming; Task 2A Qdrant retrieval precision; Task 2B Tavily web-retrieval quality/efficiency; Task 3 claim-verification redesign. Each is a focused feature branch with tests and owner acceptance before the next begins. The roadmap contains detailed scope, guardrails, validation requirements and the new-chat starter prompt.
 
-1. **Citation and graph-state traceability** on `feature/citation-graph-state-traceability`.
-   - Map every displayed source ID to the actual document or web source.
-   - Document citations should include document title, section and page when metadata supports it.
-   - Web citations should include result title and URL.
-   - Use inline citations or a clear sources list at the end, depending on answer readability.
-   - Extend per-turn diagnostics to retain route, tool calls/arguments, search queries, retrieved source metadata, relevance reason and final source mapping.
-   - Validate with 4–5 genuine questions before moving on.
-
-2. **Qdrant and Tavily retrieval quality/efficiency.**
-   - Inspect actual candidate traces first.
-   - Reduce near-duplicate table records and repeated same-source/page retrieval.
-   - Improve web source authority and freshness.
-   - Evaluate bounded hybrid lexical+dense retrieval and/or a lightweight reranker only where measured accuracy gains justify added latency, cost and complexity.
-   - Preserve existing vector dimensions, Qdrant collections and session isolation.
-
-3. **Claim-verification redesign last.**
-   - Improve query formulation, primary-source discovery, publication-date/version checks, evidence retention and calibrated verdicts.
-   - Distinguish supported, challenged, qualified and inconclusive; do not infer validity from an empty result set.
-   - Do not begin this phase until citation traceability and Qdrant/Tavily retrieval have been tested and accepted.
-
-### 13.5 Data and migration protection
-
-Do not overwrite or delete:
-- `.env`
-- `sessions.json`
-- `checkpoints.db` and SQLite WAL/SHM files
-- `ingestion_jobs.sqlite3` and its WAL/SHM files
-- Existing Qdrant collections, points, payloads or indexes
-- `embedding_cache/`, `document_assets/`, `visual_cache/`
-- Existing session IDs or LangGraph `thread_id` values
-
-A Git fetch/switch/fast-forward of tracked files does not delete ignored local runtime state or remote Qdrant collections. Use the same Qdrant cluster and preserve current session IDs.
-
----
-
-## 14. Task 1 — Citation and Graph State Traceability (feature branch, validation pending)
+## 14. Task 1 — Citation and Graph State Traceability (merged and complete)
 
 **Working branch:** `feature/citation-graph-state-traceability`  
 **Base / rollback checkpoint for this task:** `710e557ccdd208b71f7a27adc131c1f4b8113f9e`  
-**Status:** Source and mocked tests are on this feature branch. GitHub Actions passed 43 tests in run [49158401909](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49158401909). The first five live questions have been analysed and targeted fixes committed. Local Streamlit retesting is pending; do not merge into `main` until the same questions pass the revised criteria.
+**Status:** Merged into `main` through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7), merge commit `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e`. Final feature head: `b07258aa87230baafbe500fce1376476bad5eaf5`. PR CI and post-merge main CI each passed 48 tests (runs [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661) and [49236072242](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49236072242)). The owner completed the final five-question mixed live retest. Task 1 is closed; retrieval precision and claim-verification methodology remain later work.
 
 ### 14.1 Implemented in the current branch working tree
 
@@ -647,15 +614,14 @@ No Qdrant collection, payload, index, point, vector dimension, embedding model, 
 - Direct answers have no retrieved sources and therefore no citation appendix, but still receive a route/answer audit entry.
 - The claim-verification algorithm itself is not redesigned in Task 1; only source retention and traceability are added.
 
-### 14.5 Validation to complete before merge
+### 14.5 Final validation and merge outcome
 
-1. **Completed:** GitHub Actions run [49158401909](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49158401909) passed 43 tests, including parser import smoke tests and Python compilation.
-2. Fast-forward the local feature branch without resetting/cleaning runtime files.
-3. Re-run the same five genuine questions using existing sessions/documents and Qdrant data; do not re-upload already indexed documents.
-4. Check source-location grouping, duplicate-table collapse, inline citation repair, exact page/section/table locators and citation-repair audit flags.
-5. Confirm Test 3 has one paper source entry with its contributing chunk indexes and does not repeat the relation-path explanation.
-6. Confirm Test 5 citations still map to exact Tavily titles/URLs. Its weak source authority is deferred to the Qdrant/Tavily retrieval-quality phase.
-7. Check session restoration, isolation, Qdrant access and response latency. Only after local tests are accepted should a PR be prepared to merge Task 1.
+1. **CI completed:** the final Task 1 PR check [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661) passed 48 tests; the post-merge main check [49236072242](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49236072242) also passed 48 tests, parser smoke imports and Python compilation.
+2. **Grouped citation-parser correction included:** citation labels inside comma-separated groups, for example [S1, S3], are expanded into separate IDs for source-map validation, guarded repair and per-turn audit. Dedicated regression tests cover this behaviour.
+3. **Owner local sync completed:** the owner switched to main, fast-forwarded the 33 missing commits, and verified local HEAD = origin/main = `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82` with a clean working tree before the present documentation-only update.
+4. **Final mixed live retest completed:** the five-question results are recorded in Section 13.1 and below. Existing documents and sessions were used; no new upload was required.
+5. **Merge completed:** PR #7 is merged. The former feature branch is historical context only; the next implementation must branch from the latest synchronized main.
+6. **Scope boundary:** tests and local examples validate the tested code paths, not universal answer accuracy. A valid source-ID mapping does not prove semantic entailment. Task 2A/2B and Task 3 remain unimplemented.
 
 ### 14.6 Findings from the first five live questions (14 December 2026)
 
@@ -669,4 +635,15 @@ The owner tested five genuine questions in the existing Streamlit session and at
 | 4 — GPT-4 visual-input report | Source IDs mapped to the technical report's actual pages/sections. The answer correctly stated that the retrieved report did not provide specific visual-only reasoning limitations. | Citation/page traceability worked as intended. Missing visual-specific evidence must not be filled by invention. |
 | 5 — LangGraph SQLite persistence | Citation IDs resolved to the actual three Tavily titles and URLs. However, Tavily returned third-party blogs/Q&A rather than official LangGraph documentation. | Citation mapping worked; source authority and ranking are Tavily retrieval-quality issues deferred to the next milestone. |
 
-The fixes directly address duplicate table source IDs, repeated one-paper source-map entries, missing inline citation labels and answer redundancy. The 43-test CI pass is mocked/unit validation; local retesting of all five questions is still required. Task 1 remains unmerged.
+The fixes directly address duplicate table source IDs, repeated one-paper source-map entries, missing inline citation labels and answer redundancy. Task 1 is merged and the latest five-question mixed retest is recorded in Section 13.1. Residual answer repetition is a future quality issue, not a Task 1 merge blocker.
+
+
+### 14.7 Latest five-question mixed retest after the final fixes
+
+- **Meridian bonus:** Qdrant returned the correct ₹1,72,800 result; the page-6 table location was no longer duplicated in the source manifest.
+- **DKGE contexts/paths:** one [S1] source ID covered the same ArXiv HTML paper and retained seven contributing chunk indexes; answer repetition remained.
+- **LangGraph SQLite:** two Tavily searches were audited, including an official-docs-targeted query; weak/tertiary sources and a questionable constructor claim remained for Task 2B.
+- **DKGE relation-path claim:** four unique sources were recorded with canonical arXiv grouping and mapped citation IDs; the answer appropriately remained inconclusive. Search coverage and methodology are deferred to Task 3.
+- **Softmax:** direct_answer ran without retrieval; the explanation and example were useful.
+
+For the future work order and detailed acceptance criteria, see [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md).
