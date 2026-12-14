@@ -207,19 +207,40 @@ def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch)
     assert "Do not add a later comparison section" in captured["prompt"]
 
 
+def _mock_hybrid_qdrant_search(monkeypatch, docs, captured):
+    class FakeEmbeddings:
+        def embed_query(self, query):
+            captured["embedded_query"] = query
+            return [0.1, 0.2, 0.3]
+
+    class FakeQdrant:
+        def query_points(self, **kwargs):
+            captured["request"] = kwargs
+            return SimpleNamespace(points=[
+                SimpleNamespace(payload={
+                    "page_content": doc.page_content,
+                    "metadata": doc.metadata,
+                })
+                for doc in docs
+            ])
+
+    monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: object())
+    monkeypatch.setattr(vector_store, "ensure_bm25_index", lambda collection: None)
+    monkeypatch.setattr(vector_store, "embeddings", FakeEmbeddings())
+    monkeypatch.setattr(vector_store, "qdrant_client", FakeQdrant())
+
+
 def test_vector_search_scopes_source_title_without_qdrant_payload_filter(monkeypatch):
     captured = {}
-
-    class FakeVectorStore:
-        def similarity_search(self, query, *, k):
-            captured.update({"query": query, "k": k})
-            return [
-                _doc("Policy evidence.", title="Policy Manual", page=4),
-                _doc("Research evidence.", title="Research Paper", page=9),
-                _doc("More policy evidence.", title="Policy Manual", page=5),
-            ]
-
-    monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: FakeVectorStore())
+    _mock_hybrid_qdrant_search(
+        monkeypatch,
+        [
+            _doc("Policy evidence.", title="Policy Manual", page=4),
+            _doc("Research evidence.", title="Research Paper", page=9),
+            _doc("More policy evidence.", title="Policy Manual", page=5),
+        ],
+        captured,
+    )
 
     result = vector_store.search(
         "expense reimbursement threshold",
@@ -230,16 +251,20 @@ def test_vector_search_scopes_source_title_without_qdrant_payload_filter(monkeyp
 
     assert len(result) == 2
     assert all(doc.metadata["title"] == "Policy Manual" for doc in result)
-    assert captured["query"] == "expense reimbursement threshold"
-    assert captured["k"] == 24  # bounded over-fetch for a source-scoped search
+    assert captured["embedded_query"] == "expense reimbursement threshold"
+    assert captured["request"]["collection_name"] == "papeer_session_123"
+    assert captured["request"]["limit"] == 24  # bounded over-fetch for a source-scoped search
+    assert captured["request"]["with_payload"] is True
+    assert captured["request"]["with_vectors"] is False
 
 
 def test_vector_search_source_scope_returns_empty_when_title_not_in_candidates(monkeypatch):
-    class FakeVectorStore:
-        def similarity_search(self, query, *, k):
-            return [_doc("Research evidence.", title="Research Paper")]
-
-    monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: FakeVectorStore())
+    captured = {}
+    _mock_hybrid_qdrant_search(
+        monkeypatch,
+        [_doc("Research evidence.", title="Research Paper")],
+        captured,
+    )
 
     result = vector_store.search(
         "policy reimbursement",
@@ -249,20 +274,21 @@ def test_vector_search_source_scope_returns_empty_when_title_not_in_candidates(m
     )
 
     assert result == []
+    assert captured["request"]["limit"] == 24
 
 
-def test_vector_search_without_source_filter_keeps_original_top_k(monkeypatch):
+def test_vector_search_without_source_filter_uses_bounded_candidate_pool_and_top_k(monkeypatch):
     captured = {}
+    _mock_hybrid_qdrant_search(
+        monkeypatch,
+        [_doc(f"Evidence chunk {index}", title="Policy Manual", page=index) for index in range(1, 7)],
+        captured,
+    )
 
-    class FakeVectorStore:
-        def similarity_search(self, query, *, k):
-            captured["k"] = k
-            return []
+    result = vector_store.search("general question", session_id="session-123", k=4)
 
-    monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: FakeVectorStore())
-    vector_store.search("general question", session_id="session-123", k=4)
-
-    assert captured["k"] == 4
+    assert captured["request"]["limit"] == 16
+    assert len(result) == 4
 
 
 def test_direct_answer_uses_original_question(monkeypatch):
