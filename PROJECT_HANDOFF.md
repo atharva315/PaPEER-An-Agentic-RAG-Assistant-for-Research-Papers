@@ -723,8 +723,8 @@ The branch replaces dense-only retrieval in `backend/vector_store.search()` with
 - Dense embeddings are unchanged: `gemini-embedding-001`, 3,072 dimensions, task-aware document/query embedding and existing cache.
 - BM25 uses Qdrant's full-text index on the existing `page_content` payload field. It does not use a second embedding model or FastEmbed sparse vectors.
 - Dense and BM25 prefetches are fused via `models.Fusion.RRF` in one `query_points` request.
-- Candidate pool: bounded to 12–40 for session-wide requests; 24–60 when a title scope is requested. The tool still returns at most the requested `k` (default 4, max 10).
-- Exact title filtering remains client-side because existing collections may not have a `metadata.title` keyword index.
+- Candidate pool: bounded to 12–40 per retriever for both session-wide and named-document requests. Named-document filters are applied before dense/BM25 ranking. The tool still returns at most the requested `k` (default 4, max 10).
+- When `source_title` is supplied, apply exact `metadata.title` filtering to each dense/BM25 prefetch and to the fused query. Retain a client-side exact-title safety check. No persistent `metadata.title` index is added.
 - Existing page content, metadata, point IDs, dense vectors, collection names and deterministic ingestion IDs are retained.
 
 ### 16.2 BM25 index creation and compatibility
@@ -735,7 +735,7 @@ The branch replaces dense-only retrieval in `backend/vector_store.search()` with
 - An older server or incompatible pre-existing index causes a clear compatibility error; the branch does not delete or replace an incompatible index.
 - If an existing text index on `page_content` is present without BM25 scoring, the branch preserves its tokenizer, lowercase, phrase-matching and other existing index settings while enabling BM25 scoring. If the settings cannot be read safely, it stops rather than rebuilding with guessed defaults.
 - The one-time index build adds work on the first search of a collection and extra index storage. It does not add a second Gemini embedding call or external reranker.
-- The actual Qdrant Cloud server version and existing payload index schema must be verified during local testing.
+- The actual Qdrant Cloud server version and existing payload index schema must be verified during local testing. Each returned chunk carries internal retrieval metadata; the tool preview and turn audit now record the Dense + native BM25 strategy, RRF fusion, server version, index-created/reused status, candidate limit and RRF scores.
 
 ### 16.3 Ordinary Tavily retrieval improvements
 
@@ -755,6 +755,6 @@ The branch replaces dense-only retrieval in `backend/vector_store.search()` with
 
 ### 16.5 Validation and handoff protocol
 
-The new `tests/test_task2_retrieval.py` covers BM25 index compatibility/reuse, hybrid prefetch + RRF, metadata preservation, source-title filtering, Basic Tavily mode, source metadata and URL deduplication. Existing tests must continue passing in CI.
+The new `tests/test_task2_retrieval.py` covers BM25 index compatibility/reuse, hybrid prefetch + RRF, metadata preservation, prefetch-level source-title filtering, retrieval trace metadata, Basic Tavily mode, source metadata and URL deduplication. Existing tests must continue passing in CI.
 
 After CI, the owner will fetch `feature/task-2-retrieval-quality` into `C:\PaPEER\rag-papeer-project-main`, inspect and protect the working tree and runtime files, and test against existing sessions/Qdrant collections. Do not merge to `main` until local validation and owner acceptance. If any issue occurs, keep work on this feature branch and diagnose before changing more code.
