@@ -346,7 +346,16 @@ def web_search(
         return [ToolMessage(content="No web results found.", tool_call_id=tool_call_id)]
 
     web_docs = []
+    # Avoid reintroducing the same Tavily page when the agent issues a
+    # targeted follow-up search during this retrieval turn.
     seen_urls: set[str] = set()
+    for existing_doc in current_docs or []:
+        metadata = existing_doc.metadata or {}
+        if metadata.get("search_query") and metadata.get("url"):
+            canonical = _canonicalize_web_url(str(metadata["url"]))
+            if canonical:
+                seen_urls.add(canonical)
+
     for result in results["results"]:
         url = str(result.get("url") or "").strip()
         canonical_url = _canonicalize_web_url(url) if url else None
