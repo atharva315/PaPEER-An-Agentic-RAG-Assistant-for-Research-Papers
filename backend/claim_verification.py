@@ -590,15 +590,23 @@ def run_claim_verification(
     docs: list[Document] = []
     qdrant_attempts: list[dict] = []
 
-    def _record_qdrant_attempt(search_type: str, query_text: str, *, status: str, error: Exception | None = None) -> None:
+    def _record_qdrant_attempt(
+        search_type: str,
+        query_text: str,
+        *,
+        status: str,
+        raw_result_count: int = 0,
+        usable_unique_source_count: int = 0,
+        error: Exception | None = None,
+    ) -> None:
         qdrant_attempts.append({
             "provider": "Qdrant",
             "search_type": search_type,
             "query": query_text[:380],
             "status": status,
             "error_type": type(error).__name__ if error else None,
-            "raw_result_count": 0,
-            "usable_unique_source_count": 0,
+            "raw_result_count": raw_result_count,
+            "usable_unique_source_count": usable_unique_source_count,
         })
 
     if session_id and available_documents:
@@ -612,13 +620,19 @@ def run_claim_verification(
                 })
             except (RuntimeError, LookupError):
                 pass
-            docs = list(qdrant_search(
+            initial_raw_docs = list(qdrant_search(
                 query=initial_query,
                 session_id=session_id,
                 k=MAX_DOCUMENT_CANDIDATES,
             ) or [])
-            docs = list(dedupe_docs(docs))
-            _record_qdrant_attempt("original_source_retrieval", initial_query, status="success")
+            docs = list(dedupe_docs(initial_raw_docs))
+            _record_qdrant_attempt(
+                "original_source_retrieval",
+                initial_query,
+                status="success",
+                raw_result_count=len(initial_raw_docs),
+                usable_unique_source_count=len(docs),
+            )
         except Exception as exc:
             _record_qdrant_attempt("original_source_retrieval", initial_query, status="failed", error=exc)
     elif not available_documents:
@@ -630,7 +644,7 @@ def run_claim_verification(
             "original_source_retrieval", user_query, status="skipped_no_session_id"
         )
 
-    initial_manifest, initial_evidence = _build_document_evidence(
+    _, initial_evidence = _build_document_evidence(
         docs,
         document_manifest_builder,
         group_docs_for_citations,
@@ -693,16 +707,19 @@ def run_claim_verification(
                 })
             except (RuntimeError, LookupError):
                 pass
-            focused_docs = list(qdrant_search(
+            focused_raw_docs = list(qdrant_search(
                 query=focused_qdrant_query,
                 session_id=session_id,
                 k=MAX_DOCUMENT_CANDIDATES,
             ) or [])
+            focused_docs = list(dedupe_docs(focused_raw_docs))
             docs = list(dedupe_docs(docs + focused_docs))
             _record_qdrant_attempt(
                 "claim_focused_source_retrieval",
                 focused_qdrant_query,
                 status="success",
+                raw_result_count=len(focused_raw_docs),
+                usable_unique_source_count=len(focused_docs),
             )
         except Exception as exc:
             _record_qdrant_attempt(
@@ -717,11 +734,6 @@ def run_claim_verification(
         document_manifest_builder,
         group_docs_for_citations,
     )
-    for attempt in qdrant_attempts:
-        if attempt["status"] == "success":
-            attempt["raw_result_count"] = len(docs)
-            attempt["usable_unique_source_count"] = len(document_evidence)
-            attempt["returned_source_ids"] = [item["evidence_id"] for item in document_evidence]
     successful_qdrant_attempts = sum(1 for item in qdrant_attempts if item["status"] == "success")
     failed_qdrant_attempts = sum(1 for item in qdrant_attempts if item["status"] == "failed")
     if successful_qdrant_attempts and failed_qdrant_attempts:
