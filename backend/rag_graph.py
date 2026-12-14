@@ -311,8 +311,10 @@ def retrieve_from_vectorstore(
         if effective_source:
             message = (
                 f"No matching chunks from '{effective_source}' appeared in the bounded candidate "
-                f"set for query: {query}. Try one session-wide Qdrant search without source_title "
-                "to check whether the relevant passage is ranked outside that document-scoped candidate set."
+                f"set for query: {query}. Try one more specific query while keeping "
+                f"source_title='{effective_source}'. Do not remove this source scope when the user "
+                "explicitly asked to use only that document; report insufficient evidence if the "
+                "targeted retry still returns no matching chunks."
             )
         else:
             message = f"No relevant document chunks found in the active chat for query: {query}"
@@ -455,7 +457,10 @@ RETRIEVE_SYSTEM = (
     "Available tools:\n"
     "1. retrieve_from_vectorstore: searches the active chat's Qdrant collection. Use it for "
     "uploaded-document content. If the user clearly names one uploaded document, pass its exact "
-    "title as source_title. If only one document is loaded, the tool scopes to it automatically.\n"
+    "title as source_title. If only one document is loaded, the tool scopes to it automatically. "
+    "If a source-scoped search returns no matching chunks, retry with a more specific query while "
+    "keeping the same source_title. Never drop an explicit user-requested source restriction merely "
+    "to obtain results from a different uploaded document.\n"
     "2. web_search: searches Tavily for current or supplementary information. Use it for live "
     "facts or when web evidence is explicitly needed.\n\n"
     "Web-search guidance: formulate targeted queries with exact organization/product/paper names, "
