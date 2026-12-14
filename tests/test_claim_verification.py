@@ -358,7 +358,11 @@ def test_no_search_results_never_confirms_original_claim():
 
 
 def test_missing_active_qdrant_collection_is_skipped_without_creating_or_searching_it():
-    result, captured = _run(qdrant_collection_exists=False)
+    result, captured = _run(
+        qdrant_collection_exists=False,
+        search_results=[],
+        assessments=[],
+    )
 
     assert captured["qdrant_calls"] == []
     assert result["claim_coverage"]["qdrant_status"] == "skipped_collection_missing"
