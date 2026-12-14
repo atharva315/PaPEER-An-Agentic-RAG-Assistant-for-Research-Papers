@@ -92,4 +92,4 @@ jobs:
         run: python -m compileall -q backend app.py tests scripts
 
       - name: Run ingestion and retrieval unit tests
-        run: python -m pytest tests -q
+        run: pytest -q tests/
