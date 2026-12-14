@@ -596,20 +596,34 @@ def verify_claim_node(state: RAGState) -> dict:
     verification_results = _normalise_verification_results(general_results, arxiv_results)
     verification_manifest = _build_external_citation_manifest(verification_results)
 
+    def unique_result_count(results: list[dict]) -> int:
+        identities = {
+            _external_source_identity(
+                str(item.get("url") or ""),
+                str(item.get("title") or ""),
+                str(item.get("content") or item.get("snippet") or ""),
+            )
+            for item in results
+            if item.get("url")
+        }
+        return len(identities)
+
     verification_trace = [
         {
             "provider": "Tavily",
             "search_type": "general_web",
             "query": general_query,
             "raw_result_count": len(general_results),
-            "usable_unique_source_count": len(verification_results),
+            "usable_unique_source_count": unique_result_count(general_results),
+            "combined_unique_source_count": len(verification_results),
         },
         {
             "provider": "Tavily",
             "search_type": "arxiv_targeted",
             "query": arxiv_query,
             "raw_result_count": len(arxiv_results),
-            "usable_unique_source_count": len(verification_results),
+            "usable_unique_source_count": unique_result_count(arxiv_results),
+            "combined_unique_source_count": len(verification_results),
         },
     ]
 
