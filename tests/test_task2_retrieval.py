@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.documents import Document
 from langchain_core.messages import ToolMessage
-from qdrant_client import models
+from qdrant_client.http import models
 
 from backend import rag_graph, vector_store
 
