@@ -23,6 +23,15 @@ def _doc(content: str, *, title: str = "Policy Manual", page: int = 7, kind: str
     )
 
 
+def test_router_prompt_includes_direct_paper_claim_verification_requests():
+    system_prompt = rag_graph.ROUTER_PROMPT.messages[0].prompt.template
+
+    assert "verify, test, check, assess or challenge" in system_prompt
+    assert "independently reproduced" in system_prompt
+    assert "contradicted, qualified" in system_prompt
+    assert "does not need to use the exact phrase 'still valid'" in system_prompt
+
+
 def test_router_receives_original_question_and_uploaded_document_titles(monkeypatch):
     captured = {}
 
