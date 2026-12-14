@@ -103,6 +103,7 @@ def _run(
     raw_content=True,
     qdrant_docs=None,
     qdrant_error=None,
+    qdrant_collection_exists=True,
     tavily_error=None,
     available_documents=None,
     session_id="session-claim-123",
@@ -179,6 +180,7 @@ def _run(
         tavily_client_factory=tavily_factory,
         tavily_api_key="test-key",
         qdrant_search=fake_qdrant_search,
+        qdrant_collection_exists=lambda active_session: qdrant_collection_exists,
         dedupe_docs=rag_graph._dedupe_docs,
         document_manifest_builder=rag_graph._build_document_citation_manifest,
         group_docs_for_citations=rag_graph._group_docs_for_citations,
@@ -354,6 +356,16 @@ def test_no_search_results_never_confirms_original_claim():
     assert result["claim_evidence_matrix"][0]["relationship"] == "original_source"
 
 
+
+def test_missing_active_qdrant_collection_is_skipped_without_creating_or_searching_it():
+    result, captured = _run(qdrant_collection_exists=False)
+
+    assert captured["qdrant_calls"] == []
+    assert result["claim_coverage"]["qdrant_status"] == "skipped_collection_missing"
+    assert result["claim_verdict_code"] == "inconclusive"
+    assert result["verification_trace"][0]["status"] == "skipped_collection_missing"
+
+
 def test_qdrant_and_tavily_failures_are_traced_and_do_not_create_a_positive_verdict():
     result, captured = _run(
         qdrant_error=RuntimeError("Qdrant unavailable"),
@@ -389,6 +401,7 @@ def test_failed_claim_extraction_does_not_treat_user_instruction_as_the_claim():
         tavily_client_factory=lambda **kwargs: (_ for _ in ()).throw(AssertionError("Tavily must not run")),
         tavily_api_key="test-key",
         qdrant_search=lambda **kwargs: (_ for _ in ()).throw(AssertionError("Qdrant must not run")),
+        qdrant_collection_exists=lambda active_session: False,
         dedupe_docs=rag_graph._dedupe_docs,
         document_manifest_builder=rag_graph._build_document_citation_manifest,
         group_docs_for_citations=rag_graph._group_docs_for_citations,
