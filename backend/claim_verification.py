@@ -346,6 +346,8 @@ def _build_document_evidence(
             "published_date": entry.get("published_date") or metadata.get("published_date"),
             "publication_source_type": "uploaded document; original publication status not independently verified",
             "content": full_text,
+            "source_identity": _source_identity(entry.get("url") or entry.get("source") or "", entry.get("title") or ""),
+            "quote_verification_available": True,
             "manifest_entry": entry,
         })
     return manifest, evidence
@@ -373,6 +375,10 @@ def _build_web_evidence(
                 entry.get("url") or ""
             ),
             "search_types": list(result.get("search_types") or []),
+            "source_identity": result.get("source_identity") or _source_identity(
+                entry.get("url") or "", entry.get("title") or "", str(full_text)
+            ),
+            "quote_verification_available": bool(result.get("raw_content")),
             "content": str(full_text)[:MAX_SOURCE_TEXT_CHARS],
             "manifest_entry": entry,
         })
@@ -395,6 +401,12 @@ def _assessment_prompt(scope: dict, evidence_records: list[dict]) -> str:
             "reported_date": record.get("published_date"),
             "publication_source_type": record.get("publication_source_type"),
             "search_types": record.get("search_types", []),
+            "quote_verification_available": bool(record.get("quote_verification_available")),
+            "passage_source": (
+                "extracted source-page content"
+                if record.get("quote_verification_available")
+                else "search snippet only; quotation cannot be validated as a source passage"
+            ),
             "passage": content,
         })
 
@@ -411,7 +423,9 @@ def _assessment_prompt(scope: dict, evidence_records: list[dict]) -> str:
         "- fails_to_reproduce: a replication or independent test does not reproduce the finding;\n"
         "- unrelated: topical overlap without a direct test of the proposition.\n"
         "Set directness to direct, indirect or background. Map relevant evidence to the supplied "
-        "subclaim IDs only. Do not label a paper as peer-reviewed unless the supplied record itself "
+        "subclaim IDs only. Direct evidence must be mapped to at least one supplied subclaim ID. "
+        "A search snippet without extracted source-page content can be used only as discovery/context "
+        "and must not be described as direct quote-verified evidence. Do not label a paper as peer-reviewed unless the supplied record itself "
         "explicitly establishes that status. Study design must be unknown unless it is evident "
         "from the supplied passage.\n"
         "CRITICAL QUOTE RULE: evidence_excerpt must be a verbatim, contiguous quotation copied "
@@ -835,20 +849,24 @@ def run_claim_verification(
         if source is None or evidence_id in validated_by_id:
             continue
         excerpt = str(assessment.get("evidence_excerpt") or "").strip()[:600]
-        quote_verified = _is_verifiable_evidence_excerpt(source.get("content", ""), excerpt)
+        valid_subclaim_ids = {
+            item["id"] for item in scope.get("subclaims") or []
+        }
+        subclaim_ids = list(dict.fromkeys(
+            item for item in assessment.get("subclaim_ids") or []
+            if item in valid_subclaim_ids
+        ))
+        quote_verified = (
+            bool(source.get("quote_verification_available"))
+            and bool(subclaim_ids)
+            and _is_verifiable_evidence_excerpt(source.get("content", ""), excerpt)
+        )
         relationship = str(assessment.get("relationship") or "unrelated")
         if relationship not in _ALLOWED_RELATIONS:
             relationship = "unrelated"
         directness = str(assessment.get("directness") or "background")
         if directness not in _ALLOWED_DIRECTNESS:
             directness = "background"
-        valid_subclaim_ids = {
-            item["id"] for item in scope.get("subclaims") or []
-        }
-        subclaim_ids = [
-            item for item in assessment.get("subclaim_ids") or []
-            if item in valid_subclaim_ids
-        ]
         validated_by_id[evidence_id] = {
             "evidence_id": evidence_id,
             "relationship": relationship if quote_verified else "unverified",
@@ -865,6 +883,12 @@ def run_claim_verification(
         }
 
     matrix: list[dict] = []
+    original_source_ids = set(scope.get("original_source_evidence_ids") or [])
+    original_identifiers = {
+        str(value).casefold()
+        for value in (scope.get("paper_identifiers") or [])
+    }
+    original_title = _normalise_text(scope.get("paper_title") or "")
     for source in evidence_records:
         item = validated_by_id.get(source["evidence_id"])
         if item is None:
@@ -881,17 +905,31 @@ def run_claim_verification(
                 "study_design": "unknown",
             }
 
-        if (
-            source["evidence_id"] in scope.get("original_source_evidence_ids", [])
-            and scope.get("original_source_excerpt")
-        ):
+        source_identity = str(source.get("source_identity") or "").casefold()
+        same_original_paper = bool(
+            (original_title and _normalise_text(source.get("title") or "") == original_title)
+            or (source_identity and source_identity in original_identifiers)
+            or source["evidence_id"] in original_source_ids
+        )
+        if same_original_paper:
+            exact_original_excerpt = (
+                source["evidence_id"] in original_source_ids
+                and bool(scope.get("original_source_excerpt"))
+            )
             item = {
                 **item,
                 "relationship": "original_source",
-                "directness": "direct",
-                "evidence_excerpt": scope["original_source_excerpt"],
-                "quote_verified": True,
-                "assessment": "This is a verbatim passage from the active session's uploaded source; it records the original claim, not independent validation.",
+                "directness": "direct" if exact_original_excerpt else "background",
+                "subclaim_ids": [],
+                "evidence_excerpt": (
+                    scope["original_source_excerpt"] if exact_original_excerpt else None
+                ),
+                "quote_verified": exact_original_excerpt,
+                "assessment": (
+                    "This is a verbatim passage from the original source; it records what the paper claimed, not independent validation."
+                    if exact_original_excerpt else
+                    "This record appears to be the original paper. It establishes source identity but is not independent confirmation of the claim."
+                ),
             }
 
         row = {
