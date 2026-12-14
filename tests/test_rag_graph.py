@@ -281,7 +281,7 @@ def _mock_hybrid_qdrant_search(monkeypatch, docs, captured):
     monkeypatch.setattr(vector_store, "qdrant_client", FakeQdrant())
 
 
-def test_vector_search_scopes_source_title_without_qdrant_payload_filter(monkeypatch):
+def test_vector_search_scopes_source_title_inside_both_qdrant_prefetches(monkeypatch):
     captured = {}
     _mock_hybrid_qdrant_search(
         monkeypatch,
@@ -304,7 +304,13 @@ def test_vector_search_scopes_source_title_without_qdrant_payload_filter(monkeyp
     assert all(doc.metadata["title"] == "Policy Manual" for doc in result)
     assert captured["embedded_query"] == "expense reimbursement threshold"
     assert captured["request"]["collection_name"] == "papeer_session_123"
-    assert captured["request"]["limit"] == 12  # bounded over-fetch for a source-scoped search
+    assert captured["request"]["limit"] == 12
+    assert captured["request"]["filter"].must[0].key == "metadata.title"
+    assert captured["request"]["filter"].must[0].match.value == "Policy Manual"
+    assert all(
+        item.filter.must[0].match.value == "Policy Manual"
+        for item in captured["request"]["prefetch"]
+    )
     assert captured["request"]["with_payload"] is True
     assert captured["request"]["with_vectors"] is False
 
@@ -570,6 +576,37 @@ def test_turn_audit_captures_current_turn_tool_calls_and_results():
     assert trace["tool_calls"][0]["arguments"]["query"] == "L5 attendance 2027"
     assert trace["tool_results"][0]["tool"] == "retrieve_from_vectorstore"
     assert "page=3" in trace["tool_results"][0]["result_preview"]
+
+    retrieval_doc = _doc("L3 bonus target is 10%", page=6, kind="Table")
+    retrieval_doc.metadata["_papeer_retrieval"] = {
+        "strategy": "dense_vector+native_bm25",
+        "fusion": "rrf",
+        "qdrant_server_version": "1.20.3",
+        "bm25_payload_field": "page_content",
+        "bm25_index_created": True,
+        "candidate_limit_per_retriever": 16,
+        "requested_result_count": 4,
+        "source_title_filter": "Policy Manual",
+        "query": "L3 bonus target",
+        "rrf_score": 0.03125,
+    }
+    audit = rag_graph._build_turn_audit_record(
+        {
+            "route": "retrieve",
+            "original_query": "L3 bonus target",
+            "retrieved_docs": [retrieval_doc, retrieval_doc],
+            "messages": [user, call, tool_result],
+            "retrieval_attempts": 1,
+        },
+        "L3 target is 10% [S1]",
+        [{"citation_id": "S1"}],
+    )
+    assert len(audit["document_retrieval_trace"]) == 1
+    assert audit["document_retrieval_trace"][0]["strategy"] == "dense_vector+native_bm25"
+    assert audit["document_retrieval_trace"][0]["fusion"] == "rrf"
+    assert audit["document_retrieval_trace"][0]["qdrant_server_version"] == "1.20.3"
+    assert audit["document_retrieval_trace"][0]["bm25_index_created"] is True
+    assert audit["document_retrieval_trace"][0]["returned_chunks"] == 2
 
 
 def test_claim_answer_maps_superseding_paper_to_matching_tavily_url():
