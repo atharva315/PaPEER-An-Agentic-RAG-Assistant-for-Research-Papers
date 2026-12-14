@@ -238,17 +238,34 @@ def _preferred_url(urls: list[str]) -> str:
 
 
 def _publication_source_type(url: str) -> str:
-    host = urlsplit(str(url or "")).netloc.casefold()
-    if "arxiv.org" in host or "ar5iv" in host:
+    host = urlsplit(str(url or "")).hostname or ""
+    host = host.casefold().rstrip(".")
+
+    def is_domain_or_subdomain(domain: str) -> bool:
+        return host == domain or host.endswith(f".{domain}")
+
+    if (
+        is_domain_or_subdomain("arxiv.org")
+        or is_domain_or_subdomain("ar5iv.org")
+    ):
         return "arXiv/preprint copy; peer-review status not established"
-    if any(domain in host for domain in (
-        "acm.org", "ieee.org", "springer.com", "sciencedirect.com",
-        "nature.com", "wiley.com", "aclweb.org", "aclanthology.org",
-        "proceedings.mlr.press", "neurips.cc", "openreview.net",
-    )):
+
+    venue_domains = (
+        "acm.org",
+        "ieee.org",
+        "springer.com",
+        "sciencedirect.com",
+        "nature.com",
+        "wiley.com",
+        "aclweb.org",
+        "aclanthology.org",
+        "proceedings.mlr.press",
+        "neurips.cc",
+        "openreview.net",
+    )
+    if any(is_domain_or_subdomain(domain) for domain in venue_domains):
         return "publisher or venue-hosted record; acceptance status must be checked"
     return "web search record; publication type not established"
-
 
 def _normalise_search_batches(batches: list[tuple[str, list[dict]]]) -> list[dict]:
     combined: list[dict] = []
@@ -311,10 +328,11 @@ def _normalise_search_batches(batches: list[tuple[str, list[dict]]]) -> list[dic
                 existing["score"] = max(float(previous or 0), float(result["score"]))
             if existing.get("title") == "Untitled web result" and title != "Untitled web result":
                 existing["title"] = title
-            existing["evidence_count"] = len(existing["snippet_samples"])
+            existing["evidence_count"] += 1
 
     for item in combined:
         item["url"] = _preferred_url(item["source_urls"]) or item["url"]
+        item["publication_source_type"] = _publication_source_type(item["url"])
         item["snippet_samples"] = item["snippet_samples"][:3]
 
     return combined[:MAX_CLAIM_SOURCES]
