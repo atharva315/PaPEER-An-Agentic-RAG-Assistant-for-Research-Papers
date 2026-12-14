@@ -328,7 +328,8 @@ def retrieve_from_vectorstore(
             else "already present/reused"
         )
         source_filter_text = (
-            f"; exact source filter={retrieval_trace['source_title_filter']}"
+            f"; exact source filter={retrieval_trace['source_title_filter']} "
+            "(bounded client-side post-filter)"
             if retrieval_trace.get("source_title_filter")
             else ""
         )
@@ -1387,6 +1388,7 @@ def _collect_document_retrieval_traces(docs: list[Document] | None) -> list[dict
                     "candidate_limit_per_retriever",
                     "requested_result_count",
                     "source_title_filter",
+                    "source_filter_mode",
                     "query",
                 )
             }
