@@ -706,7 +706,7 @@ def test_claim_answer_maps_original_and_later_evidence_to_matching_sources():
 
     assert "**Verdict: Partially Supported**" in result["answer"]
     assert "Original claim passage" in result["answer"]
-    assert "**C1 — Partially Supported**" in result["answer"]
+    assert "**C1 — Partially Supported:**" in result["answer"]
     assert "**Independent follow-up evaluation** [W1]" in result["answer"]
     assert "https://doi.org/10.1000/later-paper" in result["answer"]
     assert "### Verification source map" in result["answer"]
