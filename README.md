@@ -6,7 +6,7 @@ A personal, multi-session research assistant that lets you upload academic paper
 
 PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, and SQLite**.
 
-> **Project status (14 December 2026):** Part 1 (document ingestion/resumable indexing), Part 2 (document-aware routing/retrieval feedback) and Task 1 (citation/graph-state traceability) are merged into `main`. Task 1 was merged through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7), merge commit `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e`. The final PR and post-merge main CI runs passed 48 tests ([PR run](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661), [main run](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49236072242)). The owner confirmed local `main` and `origin/main` were clean and equal at `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82` immediately before this documentation-only update. **Next order:** main-chat streaming first; Task 2A Qdrant precision; Task 2B Tavily source quality/freshness and search efficiency; Task 3 claim-verification redesign. These are planned, not implemented. See [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md). Docker/hosted deployment remains unvalidated.
+> **Project status (14 December 2026):** Part 1 (document ingestion/resumable indexing), Part 2 (document-aware routing/retrieval feedback) and Task 1 (citation/graph-state traceability) are merged into `main`. Task 1 was merged through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7), merge commit `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e`; its final PR and post-merge CI runs passed 48 tests ([PR run](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661), [main run](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49236072242)). **Main-chat streaming is implemented on the separate `feature/main-chat-streaming` branch, not yet merged.** Its latest GitHub Actions run [49244166106](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244166106) passed 55 tests, Python compilation and parser smoke checks. The owner must still pull this feature branch into the Windows checkout and complete live Qdrant/web/claim-verification/direct-answer checks before acceptance and merge. The local checkout was not accessed by this development session. **Next order after streaming acceptance:** Task 2A Qdrant precision; Task 2B Tavily source quality/freshness and search efficiency; Task 3 claim-verification redesign. See [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md). Docker/hosted deployment remains unvalidated.
 
 ---
 
@@ -18,6 +18,7 @@ PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Ta
 | Agentic retrieval | A LangGraph retrieval agent chooses between the active session's Qdrant collection and Tavily. Automatic tool choice lets it stop when evidence is sufficient; tool results include bounded previews, and the graph retains a three-call ceiling per retrieval cycle. |
 | Claim verification | Implemented as a prototype using general-web and ArXiv-targeted Tavily searches. Search results are grouped by canonical paper identity (including arXiv URL variants), exact returned URLs are retained, and claim-verification searches are recorded in the graph audit. Verdict quality and search coverage still require separate validation. |
 | Direct answers | Stable general-knowledge questions are answered using Gemini without a Qdrant or Tavily retrieval step. |
+| Main-chat streaming (feature branch) | User-safe progress and answer events stream through LangGraph custom mode. Direct/retrieval prose uses one Gemini streaming call; claim verification keeps its structured verdict method and progressively renders the completed formatted result. Streamlit replaces transient output with the exact final answer read from the same session checkpoint. Local live validation and merge are pending. |
 | Multi-session chats | Each chat has a unique session/thread ID, its own LangGraph checkpoint thread, and its own Qdrant collection. |
 | Chat naming and restoration | The first user question is used to generate a session title. Session metadata is stored in `sessions.json`; LangGraph conversation state is stored in SQLite. |
 | Document ingestion | Uses page-aware PyMuPDF4LLM/PyMuPDF extraction for PDF and ArXiv, Unstructured for Markdown/HTML, and the existing text loader for TXT. Images and table/figure descriptions are retained as searchable records. Qdrant indexing is batched, resumable and duplicate-safe, with persistent per-session job status. |
@@ -58,9 +59,13 @@ Router (Gemini structured output)
                                   v
                            Generate final answer
                                   |
-                                  v
-                      Store checkpoint and display
-                      one completed answer in Streamlit
+                     user-safe custom status/answer events
+                                  |
+                    citation repair + source-map + audit
+                                  |
+                    persist completed graph checkpoint
+                                  |
+                 Streamlit displays the exact saved answer
 ```
 
 ### Routing decisions
@@ -91,11 +96,15 @@ The number of chunks retrieved is selected by the agent through the retriever to
 
 ### Response rendering and graph inspection
 
-The main chat currently calls `graph.invoke()`, reads the final `answer` field once, and renders it once. The main answer is therefore displayed after graph execution completes; **token-by-token streaming is not currently implemented for the main chat**.
+On `feature/main-chat-streaming`, the normal chat uses `graph.stream(..., stream_mode="custom", version="v2")` through `backend.streaming.stream_graph_response()`. The UI consumes only explicitly authored `status` and `answer_delta` events; it does not forward general `messages` or `updates` events, retrieval-agent messages, tool arguments or model reasoning.
 
-The `Latest Graph State` expander displays the active chat's latest checkpoint snapshot. It includes message types, message content previews, tool-call names/arguments where present, retrieved document previews, and the other state fields. LangGraph may retain multiple internal checkpoints during a turn; the UI intentionally shows one latest snapshot rather than a separate panel for every internal message.
+For `direct_answer` and `retrieve`, `generate_answer_node()` calls `llm.stream()` once and emits the visible text chunks. It then completes the existing citation validation/repair, deterministic source-map creation and audit recording. For `verify_claim`, the existing structured-output verification call is unchanged: safe progress labels are shown during Tavily and arXiv searches/assessment, then the completed formatted result is emitted in display segments. That route is not misrepresented as token generation. Deterministic fallback answers are also displayed through the custom event channel.
 
-The `/btw` side channel is separate and streams its generated response. It does not read or write the chat's Qdrant collection or LangGraph checkpoint history.
+After the graph stream ends, the helper reads `answer` from `graph.get_state(config)` for the same `thread_id`. Streamlit replaces the transient text with that exact checkpointed final answer and appends the same string to `st.session_state.chats`. If streaming fails or the graph does not save a final answer, the partial text is marked interrupted and is not stored as a completed assistant turn. The UI reports time to first visible answer chunk and total request time.
+
+The `Latest Graph State` expander continues to show the active chat's latest checkpoint snapshot. The separate `/btw` side channel keeps its existing streaming implementation and is unchanged by this milestone.
+
+This implementation is currently on the feature branch; do not infer that `main` has streaming until the owner completes live testing and merges it.
 
 ---
 
