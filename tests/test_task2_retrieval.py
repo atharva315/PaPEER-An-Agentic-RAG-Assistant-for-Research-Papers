@@ -337,7 +337,7 @@ def test_tavily_rejects_previous_meridian_entity_mismatch_results(monkeypatch):
         entity_name=fixture["entity_name"],
     )
 
-    assert len(result) == 1
+    assert len(result) == 2
     assert isinstance(result[0], ToolMessage)
     message = result[0].content
     assert "**0 matched the requested entity 'Meridian Arcworks'**" in message
@@ -347,6 +347,10 @@ def test_tavily_rejects_previous_meridian_entity_mismatch_results(monkeypatch):
     assert "sec.gov" in message
     assert "Meridian Health Services" in message
     assert "Meridian Arcworks" in message
+    excluded_docs = result[1].update["retrieved_docs"]
+    assert len(excluded_docs) == 3
+    assert all(doc.metadata["excluded_entity_mismatch"] for doc in excluded_docs)
+    assert rag_graph._dedupe_docs(excluded_docs) == []
     assert fixture["expected"]["accepted_results"] == 0
     assert fixture["expected"]["excluded_results"] == 3
 
@@ -391,15 +395,80 @@ def test_tavily_keeps_exact_entity_match_and_marks_match_provenance(monkeypatch)
     assert "excluded 1 mismatched result(s)" in result[0].content
 
     docs = result[1].update["retrieved_docs"]
-    assert len(docs) == 1
-    assert docs[0].metadata["entity_name"] == "Meridian Arcworks"
-    assert docs[0].metadata["entity_match"] is True
-    assert docs[0].metadata["entity_match_method"] == "url_compact"
-    manifest = rag_graph._build_document_citation_manifest(docs)
+    assert len(docs) == 2
+    usable_docs = rag_graph._dedupe_docs(docs)
+    assert len(usable_docs) == 1
+    assert usable_docs[0].metadata["entity_name"] == "Meridian Arcworks"
+    assert usable_docs[0].metadata["entity_match"] is True
+    assert usable_docs[0].metadata["entity_match_method"] == "url_compact"
+    manifest = rag_graph._build_document_citation_manifest(usable_docs)
     assert manifest[0]["domain"] == "meridianarcworks.com"
     assert manifest[0]["entity_name"] == "Meridian Arcworks"
     assert manifest[0]["entity_match"] is True
     assert manifest[0]["entity_match_method"] == "url_compact"
+
+
+def test_tavily_mismatch_urls_are_deduplicated_on_follow_up_search(monkeypatch):
+    fixture_path = Path(__file__).parent / "fixtures" / "tavily_entity_mismatch_results.json"
+    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+
+    class FirstSearch:
+        def __init__(self, api_key):
+            pass
+
+        def search(self, query, *, max_results, search_depth):
+            return {"results": fixture["results"]}
+
+    monkeypatch.setattr(rag_graph, "TavilyClient", FirstSearch)
+    first = rag_graph.web_search.func(
+        optimized_query=fixture["optimized_query"],
+        max_results=3,
+        current_docs=[],
+        tool_call_id="call-first-mismatch",
+        entity_name=fixture["entity_name"],
+    )
+    rejected_docs = first[1].update["retrieved_docs"]
+    assert len(rejected_docs) == 3
+
+    class SecondSearch:
+        def __init__(self, api_key):
+            pass
+
+        def search(self, query, *, max_results, search_depth):
+            return {
+                "results": [
+                    {
+                        "title": "Same Meridian Health Services post",
+                        "url": fixture["results"][0]["url"] + "?utm_source=retry",
+                        "content": fixture["results"][0]["content"],
+                        "score": 0.99,
+                    },
+                    {
+                        "title": "FY26 performance bonus update",
+                        "url": "https://www.meridianarcworks.com/news/bonus-update",
+                        "content": "The FY26 performance bonus programme was updated.",
+                        "score": 0.91,
+                    },
+                ]
+            }
+
+    monkeypatch.setattr(rag_graph, "TavilyClient", SecondSearch)
+    second = rag_graph.web_search.func(
+        optimized_query="Meridian Arcworks official FY26 bonus update",
+        max_results=3,
+        current_docs=rejected_docs,
+        tool_call_id="call-second-search",
+        entity_name="Meridian Arcworks",
+    )
+
+    assert len(second) == 2
+    assert isinstance(second[0], ToolMessage)
+    assert "kept 1 result(s) matching 'Meridian Arcworks'" in second[0].content
+    updated_docs = second[1].update["retrieved_docs"]
+    assert len(updated_docs) == 4
+    usable_docs = rag_graph._dedupe_docs(updated_docs)
+    assert len(usable_docs) == 1
+    assert usable_docs[0].metadata["title"] == "FY26 performance bonus update"
 
 
 def test_web_search_trace_records_the_named_entity_argument():
