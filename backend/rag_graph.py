@@ -222,6 +222,9 @@ def _format_document_previews(
             extra_details.append(f"published={metadata['published_date']}")
         if isinstance(metadata.get("search_score"), (int, float)):
             extra_details.append(f"tavily_score={metadata['search_score']:.3f}")
+        retrieval_trace = metadata.get("_papeer_retrieval") or {}
+        if isinstance(retrieval_trace.get("rrf_score"), (int, float)):
+            extra_details.append(f"rrf_score={retrieval_trace['rrf_score']:.4f}")
         detail_text = f"; {'; '.join(extra_details)}" if extra_details else ""
         previews.append(
             f"[Result {index}] title={title}; source={source}; "
@@ -316,8 +319,33 @@ def retrieve_from_vectorstore(
         return [ToolMessage(content=message, tool_call_id=tool_call_id)]
 
     scope = f" (document: {effective_source})" if effective_source else " (all documents in this chat)"
+    retrieval_trace = (docs[0].metadata or {}).get("_papeer_retrieval") or {}
+    trace_line = ""
+    if retrieval_trace:
+        index_status = (
+            "created during this search"
+            if retrieval_trace.get("bm25_index_created")
+            else "already present/reused"
+        )
+        source_filter_text = (
+            f"; exact source filter={retrieval_trace['source_title_filter']}"
+            if retrieval_trace.get("source_title_filter")
+            else ""
+        )
+        trace_line = (
+            "Qdrant retrieval trace: strategy=dense vector + native BM25; "
+            f"fusion={str(retrieval_trace.get('fusion', 'rrf')).upper()}; "
+            f"server={retrieval_trace.get('qdrant_server_version', 'unknown')}; "
+            f"BM25 field={retrieval_trace.get('bm25_payload_field', 'page_content')} "
+            f"({index_status}); "
+            f"candidate limit per retriever={retrieval_trace.get('candidate_limit_per_retriever')}; "
+            f"final result limit={retrieval_trace.get('requested_result_count')}"
+            f"{source_filter_text}.\n\n"
+        )
+
     summary = (
-        f"Retrieved {len(docs)} chunk(s) from the active chat's Qdrant collection{scope}. "
+        trace_line
+        + f"Retrieved {len(docs)} chunk(s) from the active chat's Qdrant collection{scope}. "
         "Inspect the evidence preview before deciding whether another search is needed.\n\n"
         f"{_format_document_previews(docs)}"
     )
@@ -1234,7 +1262,7 @@ def _collect_current_turn_tool_trace(messages: list) -> dict:
             results.append({
                 "tool_call_id": call_id or None,
                 "tool": names_by_id.get(call_id, "unknown_tool"),
-                "result_preview": content_to_text(message.content)[:700],
+                "result_preview": content_to_text(message.content)[:1200],
             })
 
     return {"tool_calls": calls[-10:], "tool_results": results[-10:]}
@@ -1329,6 +1357,54 @@ def _repair_missing_inline_citations(
     return answer, True, False
 
 
+def _collect_document_retrieval_traces(docs: list[Document] | None) -> list[dict]:
+    """Summarize each distinct Qdrant hybrid search recorded on retrieved chunks."""
+    traces: list[dict] = []
+    positions: dict[tuple, int] = {}
+
+    for doc in docs or []:
+        metadata = doc.metadata or {}
+        raw_trace = metadata.get("_papeer_retrieval")
+        if not isinstance(raw_trace, dict):
+            continue
+
+        key = (
+            raw_trace.get("query"),
+            raw_trace.get("source_title_filter"),
+            raw_trace.get("candidate_limit_per_retriever"),
+            raw_trace.get("requested_result_count"),
+        )
+        position = positions.get(key)
+        if position is None:
+            trace = {
+                field: raw_trace.get(field)
+                for field in (
+                    "strategy",
+                    "fusion",
+                    "qdrant_server_version",
+                    "bm25_payload_field",
+                    "bm25_index_created",
+                    "candidate_limit_per_retriever",
+                    "requested_result_count",
+                    "source_title_filter",
+                    "query",
+                )
+            }
+            trace["returned_chunks"] = 0
+            trace["rrf_scores"] = []
+            positions[key] = len(traces)
+            traces.append(trace)
+            position = len(traces) - 1
+
+        trace = traces[position]
+        trace["returned_chunks"] += 1
+        score = raw_trace.get("rrf_score")
+        if isinstance(score, (int, float)) and len(trace["rrf_scores"]) < 10:
+            trace["rrf_scores"].append(float(score))
+
+    return traces[-10:]
+
+
 def _build_turn_audit_record(
     state: RAGState,
     answer: str,
@@ -1361,6 +1437,9 @@ def _build_turn_audit_record(
         "rewrite_count": int(state.get("rewrite_count") or 0),
         "is_relevant": state.get("is_relevant"),
         "relevance_reason": state.get("relevance_reason"),
+        "document_retrieval_trace": _collect_document_retrieval_traces(
+            state.get("retrieved_docs") or []
+        ),
         "citation_manifest": manifest,
         "citation_ids_in_answer": references,
         "unmapped_citation_ids": [reference for reference in references if reference not in valid_ids],
