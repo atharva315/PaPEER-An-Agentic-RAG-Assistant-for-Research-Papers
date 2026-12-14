@@ -394,7 +394,15 @@ def web_search(
         )
 
     if not web_docs:
-        return [ToolMessage(content="Tavily returned no results with usable URLs.", tool_call_id=tool_call_id)]
+        return [
+            ToolMessage(
+                content=(
+                    "Tavily returned no new usable, unique pages for this retrieval turn. "
+                    "Previously retrieved Tavily URLs were not added again."
+                ),
+                tool_call_id=tool_call_id,
+            )
+        ]
 
     summary = (
         f"Found {len(web_docs)} web result(s) for: {optimized_query}. "
