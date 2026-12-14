@@ -338,12 +338,12 @@ def _matches_original_paper(source: dict, scope: dict) -> bool:
 def _requested_source_title(user_query: str, document_titles: list[str]) -> str | None:
     """Resolve an explicitly named arXiv/DOI or exact paper title to one uploaded source title."""
     arxiv_ids = re.findall(
-        r"(?<![0-9])(\\d{4}\\.\\d{4,5})(?:v\\d+)?(?![0-9])",
+        r"(?<![0-9])(\d{4}\.\d{4,5})(?:v\d+)?(?![0-9])",
         user_query or "",
         flags=re.IGNORECASE,
     )
     requested_digits = {
-        re.sub(r"\\D", "", value)
+        re.sub(r"\D", "", value)
         for value in arxiv_ids
         if value
     }
@@ -351,7 +351,7 @@ def _requested_source_title(user_query: str, document_titles: list[str]) -> str 
         matches = []
         for title in document_titles:
             title_text = str(title or "").strip()
-            title_digits = re.sub(r"\\D", "", title_text)
+            title_digits = re.sub(r"\D", "", title_text)
             if any(identifier and identifier in title_digits for identifier in requested_digits):
                 matches.append(title_text)
         unique_matches = list(dict.fromkeys(matches))
