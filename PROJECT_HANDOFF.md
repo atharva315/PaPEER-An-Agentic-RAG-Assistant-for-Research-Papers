@@ -89,7 +89,8 @@ PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/
 │   ├── test_document_ingestion.py  # 11 parser/ingestion tests
 │   ├── test_vector_store_indexing.py # 6 mocked indexing/recovery tests
 │   ├── test_rag_graph.py             # Mocked routing/retrieval/answer-path tests
-│   └── test_main_chat_streaming.py    # Stream transport, route generation, and SQLite checkpoint tests
+│   ├── test_main_chat_streaming.py    # Stream transport, route generation, and SQLite checkpoint tests
+│   └── test_task2_retrieval.py         # Native Qdrant BM25/RRF and Tavily retrieval tests
 ├── documents/                      # Repository placeholder for local source documents
 ├── requirements.txt               # Core dependency declarations
 ├── requirements-ingestion.txt     # Pinned PDF + Markdown/HTML ingestion dependencies
@@ -732,6 +733,7 @@ The branch replaces dense-only retrieval in `backend/vector_store.search()` with
 - Qdrant indexes the already stored payload text. No document re-upload, dense re-embedding, collection recreation or ingestion-pipeline change is required.
 - Before creating the index, the branch reads the connected Qdrant server version and requires 1.20.0 or newer for the native text-query/BM25 Query API.
 - An older server or incompatible pre-existing index causes a clear compatibility error; the branch does not delete or replace an incompatible index.
+- If an existing text index on `page_content` is present without BM25 scoring, the branch preserves its tokenizer, lowercase, phrase-matching and other existing index settings while enabling BM25 scoring. If the settings cannot be read safely, it stops rather than rebuilding with guessed defaults.
 - The one-time index build adds work on the first search of a collection and extra index storage. It does not add a second Gemini embedding call or external reranker.
 - The actual Qdrant Cloud server version and existing payload index schema must be verified during local testing.
 
