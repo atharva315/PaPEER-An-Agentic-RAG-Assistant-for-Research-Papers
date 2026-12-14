@@ -6,7 +6,7 @@
 **Owner / usage model:** Personal-use project, currently single-user and local-first  
 **Primary stack:** Streamlit, Python 3.12+, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
 **Handoff date:** 14 December 2026  
-**Current milestone:** Part 1, Part 2 and Task 1 are merged into `main`. Task 1 was merged through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7) as merge commit `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e`. It delivers Qdrant source/location grouping, duplicate table collapse, canonical arXiv URL grouping for claim verification, retention of exact alternate URLs, guarded citation repair on `retrieve` and `verify_claim`, Tavily search traces, route audit, and correct parsing of grouped citation IDs. The owner completed the five-question mixed live retest covering Qdrant retrieval, Tavily retrieval, claim verification and direct answer. GitHub Actions passed 48 tests on the final PR check [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661), including parser smoke checks and Python compilation. Remaining issues—main-chat streaming, Qdrant retrieval precision, Tavily source authority/freshness and search efficiency, residual answer redundancy, and claim-verification research coverage—are explicitly deferred. The next sequence is main-chat streaming first, Task 2A Qdrant, Task 2B Tavily, then Task 3 claim-verification redesign. See NEXT_PHASE_ROADMAP.md.
+**Current milestone:** Part 1, Part 2, Task 1 and Milestone S (main-chat streaming) are merged into `main`. Task 1 was merged through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7), and main-chat streaming was merged through [PR #8](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/8) as merge commit `196e19e6f083fb535d05f6f2f138a36248751f45`. Streaming uses safe LangGraph custom events for normal chat while retaining citation/source-map/audit finalization and checkpoint-consistent final answers. PR CI run [49244988080](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244988080) passed 55 tests, compilation and parser smoke checks. The owner confirmed visible streaming in the local Streamlit app and supplied a mixed Meridian Qdrant+Tavily result (recorded in Section 15); this confirms the user-facing streaming path for that retrieval scenario. The local Windows checkout still needs a safe fast-forward-only sync to the current `main`. Remaining improvement work is Qdrant retrieval precision (Task 2A), Tavily result quality/efficiency (Task 2B), residual answer quality and claim-verification research coverage (Task 3). See NEXT_PHASE_ROADMAP.md.
 
 ---
 
@@ -32,7 +32,7 @@ Recent work focused on reliable, structure-aware document ingestion:
 - Streamlit progress and status display.
 - Automated tests for PDF parsing and indexing recovery.
 
-The original ingestion release passed 17 tests. The later Part 2 feature branch added mocked routing/retrieval regression coverage; its final GitHub Actions run (run 49119799279) passed 30 tests. The owner also performed local Streamlit testing against existing Meridian and DKGE session data. These checks establish the tested paths, not universal cross-domain accuracy or live claim-verification reliability. Main-chat streaming is now implemented on `feature/main-chat-streaming` and passed 55 tests plus parser-import and compilation checks in GitHub Actions run [49244166106](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244166106). The owner’s local two-question acceptance test is still pending; streaming has not been merged into `main`.
+The original ingestion release passed 17 tests. The later Part 2 feature branch added mocked routing/retrieval regression coverage; its final GitHub Actions run (run 49119799279) passed 30 tests. The owner also performed local Streamlit testing against existing Meridian and DKGE session data. Main-chat streaming is now merged through PR #8; its PR and feature-branch CI each passed 55 tests, parser smoke checks and compilation (runs [49244988080](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244988080) and [49244166106](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244166106)). The owner confirmed visible local streaming for a mixed Meridian Qdrant+Tavily question. The Windows local Git checkout still needs to fast-forward to current `origin/main`. These checks establish tested paths, not universal cross-domain accuracy or live claim-verification reliability.
 
 ## 2. Repository and Git state
 
@@ -41,7 +41,9 @@ https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-R
 
 **Current GitHub state after Task 1 merge (14 December 2026):**
 - Default branch: `main`.
-- `main` merge commit for Task 1: `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e` (PR #7). The previously recorded local/remote baseline before the most recent docs-only update was `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`. At the time `feature/main-chat-streaming` was created, the actual live `origin/main` HEAD was `c4c90d4b14c2eb8839cd4325d7da5fe1121740b0`; that exact commit was used as the feature branch base. The SHA supplied in the development prompt did not match the live GitHub SHA, so the live SHA was authoritative.
+- `main` merge commit for Task 1: `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e` (PR #7).
+- Main-chat streaming merge commit: `196e19e6f083fb535d05f6f2f138a36248751f45` (PR #8), with feature head `d1b19c2c20ddd86fb70e239cd4a3b9ab116a064a`.
+- At the time `feature/main-chat-streaming` was created, the actual live `origin/main` HEAD was `c4c90d4b14c2eb8839cd4325d7da5fe1121740b0`; that exact commit was used as the feature branch base.
 - Part 2 was merged through [PR #4](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/4); the merge commit is `f7b78e52ff5d5e5cfb10f1ca1141389e11f2dfbe`, and later documentation PRs #5 and #6 brought main to `710e557`.
 - Part 2 feature head: `84857a10bf89db1205abc6518ce64b47cddbdb94`; its final feature-head CI run [49119799279](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49119799279) passed 30 tests.
 - Original agreed rollback baseline remains in Git history: `ed8e8fe1633acc6b9aee6e5b15ba417eb1f0b62c`.
@@ -49,13 +51,13 @@ https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-R
 - Initial Task 1 commit: `dbdc1f197aa0fe88f35048414d475cdf21002ffd` (38 tests).
 - Final Task 1 feature head merged by PR #7: `b07258aa87230baafbe500fce1376476bad5eaf5`. The PR check [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661) passed 48 tests, parser smoke checks and Python compilation.
 - Task 1 merged through PR #7 into `main`; the PR merge commit is recorded above. The feature branch is retained as historical implementation context, not as the base for the next task.
-- Task 1 is merged. `feature/main-chat-streaming` has been created from the verified live `main` commit above. It contains the main-chat streaming implementation and documentation, but is not merged. The owner must complete the local acceptance test before the PR is accepted and merged.
+- Task 1 and Milestone S are merged. PR #8 merged `feature/main-chat-streaming` into `main`. The feature branch remains as historical development context; continue development from current `main` after the owner synchronizes the local checkout.
 
 **Local synchronization checkpoint:**
 - Local project folder: `C:\PaPEER\rag-papeer-project-main`.
-- On 14 December 2026, the owner previously switched to `main`, pulled 33 missing commits using `git pull --ff-only origin main`, and verified local `HEAD` and `origin/main` both equalled `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`.
-- That is a historical synchronization checkpoint only. This development session cannot inspect the Windows folder `C:\PaPEER\rag-papeer-project-main`; no claim is made that the current local checkout is synchronized with today’s remote `main` or feature branch.
-- Before local feature testing, inspect the working tree. If it is clean, safely fast-forward local `main` and check out the feature branch. If it is dirty, stop and inspect the changes; do not discard or stash them blindly. No `git clean` or `git reset --hard` is required.
+- On 14 December 2026, the owner previously verified local `HEAD` and `origin/main` at `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`; this is historical only.
+- After PR #8, GitHub `main` was verified at `196e19e6f083fb535d05f6f2f138a36248751f45`. This session cannot execute commands inside `C:\PaPEER\rag-papeer-project-main`, so the local checkout has not yet been verified at this SHA.
+- Next action: inspect `git status --short --branch`; if clean, switch to `main`, fetch and fast-forward-only pull, then verify `git rev-parse HEAD` equals `git rev-parse origin/main`. If dirty, stop and inspect changes; do not discard or stash blindly. No `git clean` or `git reset --hard` is required.
 - The previous recovery copies (branch `backup/local-main-before-sync-20261213` and folder `C:\PaPEER\papeer-local-state-backup-20261213`) are historical safety copies; do not merge them into the project without explicit inspection.
 
 Git fetch/switch/fast-forward changes tracked repository files only. The local `.env`, `sessions.json`, SQLite databases and WAL/SHM files, embedding cache, extracted assets and visual cache are ignored runtime data and must remain in place. Qdrant Cloud collections are remote and are not modified by Git operations. Continue using the same Qdrant URL/API key and session IDs.
@@ -134,7 +136,7 @@ app.py is the UI entry point.
 - Each session has a Qdrant collection named papeer_<session_id_with_underscores>.
 - The app displays loaded document titles from the active session's Qdrant collection.
 - The Latest Graph State expander shows serialized state for the active chat, including tool calls and retrieved document previews.
-- On `feature/main-chat-streaming`, the main chat calls `graph.stream(..., stream_mode="custom", version="v2")` through `backend.streaming.stream_graph_response()`; the branch is not yet merged into `main`.
+- The main chat calls `graph.stream(..., stream_mode="custom", version="v2")` through `backend.streaming.stream_graph_response()`; this is merged into `main` through PR #8.
 - The UI forwards only explicitly authored `status` and `answer_delta` events. It ignores LangGraph message/update events, retrieval-agent messages and raw tool arguments.
 - After graph completion, the helper reads the final `answer` from the checkpoint for the same session `thread_id`. The UI replaces transient output with that exact text and appends the same string to normal chat history. On an interrupted/error run, partial text is not stored as a completed answer.
 - /btw remains a separate streaming side-channel, is not written to normal chat history, and is unchanged by this feature.
@@ -544,9 +546,9 @@ For detailed behaviour and known limitations, see [RETRIEVAL_ANSWER_QUALITY.md](
 
 ## 13. Current quality assessment and next development plan (14 December 2026)
 
-### 13.1 Latest owner-run five-question mixed retest
+### 13.1 Latest owner-run mixed retests
 
-The owner reviewed five recent questions with answer output and full Graph State/audit exports. This qualitative retest covered Qdrant retrieval, Tavily retrieval, claim verification and direct answering.
+The earlier five-question test covered Qdrant retrieval, Tavily retrieval, claim verification and direct answering with answer output and full Graph State/audit exports. After Milestone S merged, the owner additionally confirmed visible progressive output for a mixed Meridian Qdrant+Tavily request and supplied the completed answer (details in Section 15).
 
 | Test | Observed outcome | What it establishes / what remains |
 |---|---|---|
@@ -554,7 +556,7 @@ The owner reviewed five recent questions with answer output and full Graph State
 | DKGE entity/relation contexts and paths | One [S1] source ID mapped the ArXiv HTML paper, retaining seven contributing chunk indexes. The core explanation was useful but repeated some content. | One-paper grouping and chunk traceability work; answer redundancy remains a quality issue. |
 | LangGraph SQLite persistence/checkpointer/thread_id | Two Tavily calls were recorded, including an official-documentation-targeted search. The answer still included weak/tertiary sources and a questionable constructor assertion. | Task 2B must improve source authority, freshness and exact answer/source alignment. |
 | DKGE longer relation-path claim | Four unique source records were retained; arXiv URL variants were canonicalized and citation IDs mapped. The answer was appropriately inconclusive. | Task 1 traceability works; verification coverage and evidence methodology remain Task 3. |
-| Softmax | Direct-answer route with no retrieval calls or citations; explanation and numerical example were useful. | Direct-answer no-retrieval path works. The latest direct-answer streaming implementation is covered by mocked/integration CI; live UI acceptance is pending. |
+| Softmax | Direct-answer route with no retrieval calls or citations; explanation and numerical example were useful. | Direct-answer no-retrieval path works; streaming is covered by mocked tests and compiled-graph/SQLite integration CI. |
 
 This small test set is not a statistically representative benchmark or proof of production accuracy.
 
@@ -567,7 +569,7 @@ This small test set is not a statistically representative benchmark or proof of 
 
 ### 13.3 Remaining weaknesses and boundaries
 
-- **Main-chat UX:** `feature/main-chat-streaming` adds custom-event progress and progressive final-answer rendering for direct/retrieval routes, plus safe progress and progressive formatting of the structured claim-verification result. The final displayed/saved text is read from the same session checkpoint. GitHub Actions run #65 passed 55 tests, compile and parser smoke checks; the owner’s local two-question test and acceptance are pending. `/btw` is unchanged.
+- **Main-chat UX:** main-chat streaming is merged through PR #8. Custom events progressively render direct/retrieval answer text and safe progress for claim verification; the final display is read from the same session checkpoint. PR CI run #68 passed 55 tests, compile and parser smoke checks. The owner reported visible streaming for a mixed Meridian Qdrant+Tavily test. `/btw` is unchanged.
 - **Qdrant:** candidate sets can contain overlapping/repeated chunks from the same source/page. Task 1 collapses duplicate table locations in the source manifest; it does not fully optimize candidate ranking or evidence diversity. The bounded client-side title filter can return fewer than k items.
 - **Tavily:** ordinary web retrieval may prefer weak/tertiary results when official documentation or primary sources should dominate; freshness, exact API/version attribution and repeated searches need investigation.
 - **Answer quality:** some outputs remain repetitive or make an API/technical assertion not adequately supported by the selected evidence.
@@ -578,7 +580,7 @@ This small test set is not a statistically representative benchmark or proof of 
 
 ### 13.4 Agreed next development sequence
 
-Complete owner acceptance of `feature/main-chat-streaming` first. Only after its two-question local test passes and the owner accepts the behavior should the streaming PR be merged into `main`. Then proceed in order: Task 2A Qdrant retrieval precision; Task 2B Tavily web-retrieval quality/efficiency; Task 3 claim-verification redesign. Each is a separate feature branch with tests and owner acceptance before the next begins. The roadmap contains detailed scope, guardrails and validation requirements.
+Milestone S main-chat streaming is merged into `main` through PR #8. The remaining immediate operational step is to fast-forward the local Windows checkout to merge commit `196e19e6f083fb535d05f6f2f138a36248751f45` and verify local/remote SHA equality. After the sync, pause development as requested. When development resumes, proceed in order: Task 2A Qdrant retrieval precision; Task 2B Tavily web-retrieval quality/efficiency; Task 3 claim-verification redesign. Each remains a separate feature branch with its own baseline, tests and owner acceptance. The latest Meridian test result is a diagnostic baseline for the first two tasks, not permission to start them now.
 
 ## 14. Task 1 — Citation and Graph State Traceability (merged and complete)
 
@@ -655,3 +657,46 @@ The fixes directly address duplicate table source IDs, repeated one-paper source
 - **Softmax:** direct_answer ran without retrieval; the explanation and example were useful.
 
 For the future work order and detailed acceptance criteria, see [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md).
+
+
+## 15. Milestone S — Main-chat streaming (merged)
+
+**PR:** [#8 — Implement progressive main-chat streaming](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/8)  
+**Feature branch:** `feature/main-chat-streaming`  
+**Feature head:** `d1b19c2c20ddd86fb70e239cd4a3b9ab116a064a`  
+**Merge commit / current main at merge:** `196e19e6f083fb535d05f6f2f138a36248751f45`  
+**Status:** Merged. Owner reported visible progressive output in local Streamlit for a mixed Meridian Qdrant+Tavily question.
+
+### Implemented behaviour
+
+- Main chat runs LangGraph with `stream_mode="custom"`, `version="v2"`; only explicit `status` and `answer_delta` events are forwarded to the Streamlit UI.
+- `direct_answer` and `retrieve` generate answer text with one Gemini `llm.stream()` call. Citation repair, deterministic source map, citation manifest, turn audit and the final assistant message are completed after model text generation.
+- `verify_claim` keeps the pre-existing structured verifier methodology; safe search/assessment status is displayed and the already-computed formatted result is progressively rendered. This is not described as verifier-token streaming.
+- The streaming helper reads `answer` from the completed checkpoint using the same existing session `thread_id`. Streamlit replaces transient output with that checkpoint answer and appends the same answer to chat history.
+- Interrupted/failed generation is not appended as a successful completed assistant turn. The UI reports first visible answer-chunk and total time.
+- Existing session UUIDs/thread IDs and the separate `/btw` side channel are retained.
+- No changes were made to retrieval algorithms, Qdrant schema/data, embeddings, ingestion or claim-verification methodology.
+
+### Automated validation
+
+- GitHub Actions feature-branch push run #65: 55 tests passed, parser smoke imports and Python compilation passed.
+- GitHub Actions pull-request run #68: 55 tests passed, parser smoke imports and Python compilation passed.
+- New tests cover safe custom-event filtering, stream assembly, exceptions/empty checkpoint, one generation for direct/retrieve, citation and audit finalization, structured verify-claim formatting, and a real compiled LangGraph with temporary SQLite checkpoint persistence.
+
+### Owner local result and remaining verification boundary
+
+The owner confirmed that progressive output appeared in the local app and supplied the final answer from this mixed request: calculate the L3 performance bonus using the uploaded Meridian Arcworks Policy Manual and search for official live-web updates.
+
+Observed final-answer details:
+- The uploaded manual records the payout formula `bonus target × individual multiplier × company multiplier`.
+- The retrieved L3 target was 10% of CTC; the individual multiplier depends on the employee rating, and the company multiplier is announced separately.
+- The answer did not produce a numeric payout. No concrete CTC, actual employee rating-to-multiplier mapping, or announced company multiplier value was present in the returned answer.
+- Three manual source records were mapped to the formula/section and two tables (page 6 and page 14).
+- Three Tavily records were mapped, but the described items were a Facebook post about Meridian Health Services and SEC exhibits for unrelated agreements. They did not establish a Meridian Arcworks policy update.
+
+This user test confirms visible streaming for a mixed Qdrant+Tavily retrieval turn. It is not a broad accuracy benchmark. The returned evidence is a useful baseline for Task 2A (policy evidence coverage/table rows and numeric input completeness) and Task 2B (why unrelated web results were selected, authoritative-domain preference and relevance). Do not infer from the empty/irrelevant result set that no policy update exists.
+
+### Local synchronization pending
+
+GitHub `main` is verified at `196e19e6f083fb535d05f6f2f138a36248751f45`. This development session cannot access the owner’s Windows checkout, so local synchronization is not claimed. Follow the safe fast-forward-only commands given at the end of this handoff/chat, verify exact local/origin SHA equality and a clean status, then stop development. Task 2A, Task 2B and Task 3 must remain untouched until development resumes.
+
