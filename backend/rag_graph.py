@@ -402,7 +402,7 @@ def _match_named_entity(
             continue
         value_terms = set(normalised_value.split())
 
-        if entity in normalised_value:
+        if f" {entity} " in f" {normalised_value} ":
             return f"{field_name}_exact_phrase"
         if len(entity_terms) > 1 and all(term in value_terms for term in entity_terms):
             return f"{field_name}_all_terms"
