@@ -40,7 +40,7 @@ def test_router_receives_original_question_and_uploaded_document_titles(monkeypa
         "available_documents": ["Meridian Arcworks Policy Manual", "Research Paper A"],
     })
 
-    assert result == {"route": "retrieve"}
+    assert result == {"route": "retrieve", "web_only_mode": False}
     assert captured["query"] == "calculate the policy bonus"
     assert "Meridian Arcworks Policy Manual" in captured["available_documents"]
     assert "Research Paper A" in captured["available_documents"]
@@ -169,6 +169,90 @@ def test_query_rewrite_preserves_first_pass_evidence(monkeypatch):
     assert result["messages"][0].name == "internal_retrieval_query"
 
 
+def test_source_scoped_retrieval_no_match_keeps_document_scope(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(
+        rag_graph,
+        "vs_search",
+        lambda **kwargs: captured.update(kwargs) or [],
+    )
+
+    result = rag_graph.retrieve_from_vectorstore.func(
+        query="L3 bonus formula",
+        k=4,
+        session_id="session-123",
+        current_docs=[],
+        available_documents=[
+            "Meridian_Arcworks_Policy_Manual",
+            "GPT-4 Technical Report",
+        ],
+        tool_call_id="call-scoped-no-match",
+        source_title="Meridian_Arcworks_Policy_Manual",
+    )
+
+    assert captured["source_title"] == "Meridian_Arcworks_Policy_Manual"
+    assert len(result) == 1
+    assert isinstance(result[0], ToolMessage)
+    assert "keeping source_title='Meridian_Arcworks_Policy_Manual'" in result[0].content
+    assert "Do not remove this source scope" in result[0].content
+    assert "session-wide" not in result[0].content
+    assert "Never drop an explicit user-requested source restriction" in rag_graph.RETRIEVE_SYSTEM
+
+
+def test_retrieval_tool_preview_and_audit_include_qdrant_hybrid_trace(monkeypatch):
+    retrieval_trace = {
+        "strategy": "dense_vector+native_bm25",
+        "fusion": "rrf",
+        "qdrant_server_version": "1.20.3",
+        "bm25_payload_field": "page_content",
+        "bm25_index_created": True,
+        "candidate_limit_per_retriever": 20,
+        "requested_result_count": 5,
+        "source_title_filter": "Meridian_Arcworks_Policy_Manual",
+        "source_filter_mode": "client_side_exact_post_filter",
+        "query": "L3 bonus formula",
+        "rrf_score": 0.03125,
+    }
+    document = Document(
+        page_content="L3 bonus target is 10% of CTC.",
+        metadata={
+            "title": "Meridian_Arcworks_Policy_Manual",
+            "source": "Meridian_Arcworks_Policy_Manual.pdf",
+            "page_number": 6,
+            "element_type": "Table",
+            "_papeer_retrieval": retrieval_trace,
+        },
+    )
+    monkeypatch.setattr(rag_graph, "vs_search", lambda **kwargs: [document])
+
+    tool_result = rag_graph.retrieve_from_vectorstore.func(
+        query="L3 bonus formula",
+        k=5,
+        session_id="session-123",
+        current_docs=[],
+        available_documents=["Meridian_Arcworks_Policy_Manual"],
+        tool_call_id="call-hybrid",
+        source_title="Meridian_Arcworks_Policy_Manual",
+    )
+
+    assert isinstance(tool_result[0], ToolMessage)
+    assert "strategy=dense vector + native BM25" in tool_result[0].content
+    assert "fusion=RRF" in tool_result[0].content
+    assert "server=1.20.3" in tool_result[0].content
+    assert "created during this search" in tool_result[0].content
+    assert "candidate limit per retriever=20" in tool_result[0].content
+    assert "bounded client-side post-filter" in tool_result[0].content
+    assert "rrf_score=0.0312" in tool_result[0].content
+
+    traces = rag_graph._collect_document_retrieval_traces([document, document])
+    assert len(traces) == 1
+    assert traces[0]["strategy"] == "dense_vector+native_bm25"
+    assert traces[0]["fusion"] == "rrf"
+    assert traces[0]["source_filter_mode"] == "client_side_exact_post_filter"
+    assert traces[0]["returned_chunks"] == 2
+    assert traces[0]["rrf_scores"] == [0.03125, 0.03125]
+
+
 def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch):
     captured = {}
 
@@ -207,19 +291,40 @@ def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch)
     assert "Do not add a later comparison section" in captured["prompt"]
 
 
-def test_vector_search_scopes_source_title_without_qdrant_payload_filter(monkeypatch):
+def _mock_hybrid_qdrant_search(monkeypatch, docs, captured):
+    class FakeEmbeddings:
+        def embed_query(self, query):
+            captured["embedded_query"] = query
+            return [0.1, 0.2, 0.3]
+
+    class FakeQdrant:
+        def query_points(self, **kwargs):
+            captured["request"] = kwargs
+            return SimpleNamespace(points=[
+                SimpleNamespace(payload={
+                    "page_content": doc.page_content,
+                    "metadata": doc.metadata,
+                })
+                for doc in docs
+            ])
+
+    monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: object())
+    monkeypatch.setattr(vector_store, "ensure_bm25_index", lambda collection: None)
+    monkeypatch.setattr(vector_store, "embeddings", FakeEmbeddings())
+    monkeypatch.setattr(vector_store, "qdrant_client", FakeQdrant())
+
+
+def test_vector_search_scopes_source_title_with_bounded_client_side_post_filter(monkeypatch):
     captured = {}
-
-    class FakeVectorStore:
-        def similarity_search(self, query, *, k):
-            captured.update({"query": query, "k": k})
-            return [
-                _doc("Policy evidence.", title="Policy Manual", page=4),
-                _doc("Research evidence.", title="Research Paper", page=9),
-                _doc("More policy evidence.", title="Policy Manual", page=5),
-            ]
-
-    monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: FakeVectorStore())
+    _mock_hybrid_qdrant_search(
+        monkeypatch,
+        [
+            _doc("Policy evidence.", title="Policy Manual", page=4),
+            _doc("Research evidence.", title="Research Paper", page=9),
+            _doc("More policy evidence.", title="Policy Manual", page=5),
+        ],
+        captured,
+    )
 
     result = vector_store.search(
         "expense reimbursement threshold",
@@ -230,16 +335,22 @@ def test_vector_search_scopes_source_title_without_qdrant_payload_filter(monkeyp
 
     assert len(result) == 2
     assert all(doc.metadata["title"] == "Policy Manual" for doc in result)
-    assert captured["query"] == "expense reimbursement threshold"
-    assert captured["k"] == 24  # bounded over-fetch for a source-scoped search
+    assert captured["embedded_query"] == "expense reimbursement threshold"
+    assert captured["request"]["collection_name"] == "papeer_session_123"
+    assert captured["request"]["limit"] == 24
+    assert captured["request"].get("filter") is None
+    assert all(item.filter is None for item in captured["request"]["prefetch"])
+    assert captured["request"]["with_payload"] is True
+    assert captured["request"]["with_vectors"] is False
 
 
 def test_vector_search_source_scope_returns_empty_when_title_not_in_candidates(monkeypatch):
-    class FakeVectorStore:
-        def similarity_search(self, query, *, k):
-            return [_doc("Research evidence.", title="Research Paper")]
-
-    monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: FakeVectorStore())
+    captured = {}
+    _mock_hybrid_qdrant_search(
+        monkeypatch,
+        [_doc("Research evidence.", title="Research Paper")],
+        captured,
+    )
 
     result = vector_store.search(
         "policy reimbursement",
@@ -249,20 +360,26 @@ def test_vector_search_source_scope_returns_empty_when_title_not_in_candidates(m
     )
 
     assert result == []
+    assert captured["request"]["limit"] == 24
+    assert captured["request"].get("filter") is None
+    assert captured["request"]["prefetch"][0].filter is None
+    assert captured["request"]["prefetch"][1].filter is None
 
 
-def test_vector_search_without_source_filter_keeps_original_top_k(monkeypatch):
+def test_vector_search_without_source_filter_uses_bounded_candidate_pool_and_top_k(monkeypatch):
     captured = {}
+    _mock_hybrid_qdrant_search(
+        monkeypatch,
+        [_doc(f"Evidence chunk {index}", title="Policy Manual", page=index) for index in range(1, 7)],
+        captured,
+    )
 
-    class FakeVectorStore:
-        def similarity_search(self, query, *, k):
-            captured["k"] = k
-            return []
+    result = vector_store.search("general question", session_id="session-123", k=4)
 
-    monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: FakeVectorStore())
-    vector_store.search("general question", session_id="session-123", k=4)
-
-    assert captured["k"] == 4
+    assert captured["request"]["limit"] == 16
+    assert captured["request"].get("filter") is None
+    assert all(item.filter is None for item in captured["request"]["prefetch"])
+    assert len(result) == 4
 
 
 def test_direct_answer_uses_original_question(monkeypatch):
@@ -490,6 +607,37 @@ def test_turn_audit_captures_current_turn_tool_calls_and_results():
     assert trace["tool_calls"][0]["arguments"]["query"] == "L5 attendance 2027"
     assert trace["tool_results"][0]["tool"] == "retrieve_from_vectorstore"
     assert "page=3" in trace["tool_results"][0]["result_preview"]
+
+    retrieval_doc = _doc("L3 bonus target is 10%", page=6, kind="Table")
+    retrieval_doc.metadata["_papeer_retrieval"] = {
+        "strategy": "dense_vector+native_bm25",
+        "fusion": "rrf",
+        "qdrant_server_version": "1.20.3",
+        "bm25_payload_field": "page_content",
+        "bm25_index_created": True,
+        "candidate_limit_per_retriever": 16,
+        "requested_result_count": 4,
+        "source_title_filter": "Policy Manual",
+        "query": "L3 bonus target",
+        "rrf_score": 0.03125,
+    }
+    audit = rag_graph._build_turn_audit_record(
+        {
+            "route": "retrieve",
+            "original_query": "L3 bonus target",
+            "retrieved_docs": [retrieval_doc, retrieval_doc],
+            "messages": [user, call, tool_result],
+            "retrieval_attempts": 1,
+        },
+        "L3 target is 10% [S1]",
+        [{"citation_id": "S1"}],
+    )
+    assert len(audit["document_retrieval_trace"]) == 1
+    assert audit["document_retrieval_trace"][0]["strategy"] == "dense_vector+native_bm25"
+    assert audit["document_retrieval_trace"][0]["fusion"] == "rrf"
+    assert audit["document_retrieval_trace"][0]["qdrant_server_version"] == "1.20.3"
+    assert audit["document_retrieval_trace"][0]["bm25_index_created"] is True
+    assert audit["document_retrieval_trace"][0]["returned_chunks"] == 2
 
 
 def test_claim_answer_maps_superseding_paper_to_matching_tavily_url():

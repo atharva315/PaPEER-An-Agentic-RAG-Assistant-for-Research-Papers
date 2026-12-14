@@ -8,6 +8,7 @@ import os
 import random
 import re
 import sqlite3
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -21,6 +22,7 @@ from langchain_core.embeddings import Embeddings
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_qdrant import QdrantVectorStore
 from qdrant_client import QdrantClient
+from qdrant_client.http import models
 from qdrant_client.models import Distance, VectorParams
 
 from backend.config import (
@@ -128,6 +130,154 @@ qdrant_client = QdrantClient(
     api_key=QDRANT_API_KEY,
     timeout=120,
 )
+
+# BM25 is computed by Qdrant from the existing page_content payload. This avoids
+# a second embedding model, sparse-vector backfill, and changes to stored vectors.
+BM25_PAYLOAD_FIELD = "page_content"
+BM25_MIN_SERVER_VERSION = (1, 20, 0)
+_BM25_INDEXED_COLLECTIONS: set[str] = set()
+_BM25_INDEX_LOCK = threading.RLock()
+_QDRANT_SERVER_VERSION: tuple[int, int, int] | None = None
+
+
+class QdrantBM25CompatibilityError(RuntimeError):
+    """Raised when a Qdrant collection/server cannot support native BM25 search."""
+
+
+def _require_native_bm25_support() -> tuple[int, int, int]:
+    """Confirm the connected server supports BM25 scoring on text payload indexes."""
+    global _QDRANT_SERVER_VERSION
+
+    if _QDRANT_SERVER_VERSION is None:
+        info = qdrant_client.info()
+        raw_version = (
+            info.get("version")
+            if isinstance(info, dict)
+            else getattr(info, "version", None)
+        )
+        match = re.search(r"(\d+)\.(\d+)\.(\d+)", str(raw_version or ""))
+        if not match:
+            raise QdrantBM25CompatibilityError(
+                "Could not determine the Qdrant server version. Native BM25 retrieval "
+                "requires Qdrant server 1.20.0 or newer."
+            )
+        _QDRANT_SERVER_VERSION = tuple(int(part) for part in match.groups())
+
+    if _QDRANT_SERVER_VERSION < BM25_MIN_SERVER_VERSION:
+        version = ".".join(str(part) for part in _QDRANT_SERVER_VERSION)
+        raise QdrantBM25CompatibilityError(
+            f"Qdrant server {version} does not support native BM25 scoring. "
+            "PaPEER hybrid retrieval requires Qdrant server 1.20.0 or newer. "
+            "Upgrade the Qdrant Cloud cluster before using hybrid retrieval; "
+            "existing dense vectors and collections do not need to be recreated."
+        )
+
+    return _QDRANT_SERVER_VERSION
+
+
+def _index_has_bm25_scoring(index_info: Any) -> bool:
+    """Return whether an existing payload index already provides BM25 scoring."""
+    data_type = getattr(index_info, "data_type", None)
+    if isinstance(index_info, dict):
+        data_type = index_info.get("data_type", data_type)
+    data_type = getattr(data_type, "value", data_type)
+    if str(data_type).lower() != "text":
+        return False
+
+    params = getattr(index_info, "params", None)
+    if isinstance(index_info, dict):
+        params = index_info.get("params", params)
+    scoring = getattr(params, "scoring", None)
+    if isinstance(params, dict):
+        scoring = params.get("scoring", scoring)
+    if scoring is True:
+        return True
+
+    scoring_type = getattr(scoring, "type", scoring)
+    if isinstance(scoring, dict):
+        scoring_type = scoring.get("type", scoring_type)
+    scoring_type = getattr(scoring_type, "value", scoring_type)
+    return str(scoring_type).lower() == "bm25"
+
+
+def _bm25_index_schema(existing_index: Any | None) -> models.TextIndexParams:
+    """Build a BM25 text-index schema without changing an existing text tokenizer."""
+    if existing_index is None:
+        return models.TextIndexParams(
+            type=models.TextIndexType.TEXT,
+            tokenizer=models.TokenizerType.WORD,
+            lowercase=True,
+            scoring=True,
+        )
+
+    params = getattr(existing_index, "params", None)
+    if isinstance(existing_index, dict):
+        params = existing_index.get("params", params)
+
+    if params is None:
+        raise QdrantBM25CompatibilityError(
+            "The existing page_content text index does not expose its settings. "
+            "PaPEER will not rebuild it with guessed tokenizer options."
+        )
+
+    if hasattr(params, "model_copy"):
+        return params.model_copy(update={"scoring": True})
+
+    if isinstance(params, dict):
+        preserved_params = dict(params)
+        preserved_params["scoring"] = True
+        return models.TextIndexParams.model_validate(preserved_params)
+
+    raise QdrantBM25CompatibilityError(
+        "Could not safely preserve the existing page_content text-index settings. "
+        "PaPEER will not replace the index automatically."
+    )
+
+
+def ensure_bm25_index(collection_name: str) -> bool:
+    """Ensure the native BM25 index exists; return whether this call created it.
+
+    Qdrant builds this index from existing page_content values. Dense vectors,
+    point IDs, collection names and document payloads are not re-created.
+    """
+    with _BM25_INDEX_LOCK:
+        if collection_name in _BM25_INDEXED_COLLECTIONS:
+            return False
+
+        _require_native_bm25_support()
+        collection_info = qdrant_client.get_collection(collection_name)
+        payload_schema = getattr(collection_info, "payload_schema", None) or {}
+        existing_index = payload_schema.get(BM25_PAYLOAD_FIELD)
+        index_created = False
+
+        if existing_index is not None and not _index_has_bm25_scoring(existing_index):
+            data_type = getattr(existing_index, "data_type", None)
+            if isinstance(existing_index, dict):
+                data_type = existing_index.get("data_type", data_type)
+            data_type = getattr(data_type, "value", data_type)
+            if str(data_type).lower() not in {"text", "none"}:
+                raise QdrantBM25CompatibilityError(
+                    f"Qdrant payload field '{BM25_PAYLOAD_FIELD}' already has an "
+                    f"incompatible index type ({data_type}). PaPEER will not replace it "
+                    "automatically."
+                )
+
+            logger.info(
+                "Enabling native BM25 scoring on existing Qdrant text index: %s",
+                collection_name,
+            )
+
+        if existing_index is None or not _index_has_bm25_scoring(existing_index):
+            qdrant_client.create_payload_index(
+                collection_name=collection_name,
+                field_name=BM25_PAYLOAD_FIELD,
+                field_schema=_bm25_index_schema(existing_index),
+                wait=True,
+            )
+            index_created = True
+
+        _BM25_INDEXED_COLLECTIONS.add(collection_name)
+        return index_created
 
 
 def get_collection_name(session_id: str) -> str:
@@ -733,23 +883,90 @@ def search(
     k: int = 4,
     source_title: str | None = None,
 ) -> list[Document]:
-    """Search a session collection, optionally scoping results to one document title.
+    """Run dense + native BM25 retrieval and fuse rankings with Qdrant RRF.
 
-    Existing Qdrant collections may not have a payload index for metadata.title.
-    To avoid requiring a remote collection update, source scoping is applied
-    locally after one bounded similarity search over the active session.
+    The BM25 full-text index reads the existing page_content payload field.
+    Exact source-title scoping remains a bounded client-side post-filter because
+    Qdrant Cloud strict mode can reject unindexed metadata.title filters.
     """
-    candidate_k = min(max(k * 6, 24), 60) if source_title else k
-    candidates = get_vectorstore(session_id).similarity_search(
-        query,
-        k=candidate_k,
+    if not query or not query.strip():
+        return []
+
+    requested_k = max(1, int(k))
+    collection_name = get_collection_name(session_id)
+    get_vectorstore(session_id)  # Ensure the active session collection exists.
+    index_created = ensure_bm25_index(collection_name)
+    server_version = ".".join(str(part) for part in (_QDRANT_SERVER_VERSION or ()))
+
+    # Qdrant Cloud strict mode may reject exact filtering on metadata.title
+    # unless a persistent keyword payload index exists. Preserve the project's
+    # no-extra-index design: over-fetch a bounded candidate set, then apply the
+    # exact source-title check locally after RRF.
+    candidate_k = (
+        min(max(requested_k * 6, 24), 60)
+        if source_title
+        else min(max(requested_k * 4, 12), 40)
+    )
+    dense_query = embeddings.embed_query(query)
+    response = qdrant_client.query_points(
+        collection_name=collection_name,
+        prefetch=[
+            models.Prefetch(
+                query=dense_query,
+                limit=candidate_k,
+            ),
+            models.Prefetch(
+                query=models.TextQuery(text=query),
+                using=BM25_PAYLOAD_FIELD,
+                limit=candidate_k,
+            ),
+        ],
+        query=models.FusionQuery(fusion=models.Fusion.RRF),
+        limit=candidate_k,
+        with_payload=True,
+        with_vectors=False,
     )
 
-    if not source_title:
-        return candidates
+    candidates: list[Document] = []
+    for point in response.points:
+        payload = point.payload or {}
+        page_content = payload.get(BM25_PAYLOAD_FIELD)
+        if not isinstance(page_content, str) or not page_content.strip():
+            continue
 
-    matching_docs = [
-        doc for doc in candidates
-        if (doc.metadata or {}).get("title") == source_title
-    ]
-    return matching_docs[:k]
+        metadata = payload.get("metadata") or {}
+        if not isinstance(metadata, dict):
+            metadata = {}
+
+        # Apply the exact source-title filter locally after RRF. This avoids
+        # requiring an additional persistent payload index under Qdrant Cloud strict mode.
+        if source_title and metadata.get("title") != source_title:
+            continue
+
+        metadata = dict(metadata)
+        retrieval_trace = {
+            "strategy": "dense_vector+native_bm25",
+            "fusion": "rrf",
+            "qdrant_server_version": server_version,
+            "bm25_payload_field": BM25_PAYLOAD_FIELD,
+            "bm25_index_created": index_created,
+            "candidate_limit_per_retriever": candidate_k,
+            "requested_result_count": requested_k,
+            "source_title_filter": source_title,
+            "source_filter_mode": "client_side_exact_post_filter" if source_title else "none",
+            "query": query[:500],
+        }
+        if isinstance(getattr(point, "score", None), (int, float)):
+            retrieval_trace["rrf_score"] = float(point.score)
+        metadata["_papeer_retrieval"] = retrieval_trace
+
+        candidates.append(
+            Document(
+                page_content=page_content,
+                metadata=metadata,
+            )
+        )
+        if len(candidates) >= requested_k:
+            break
+
+    return candidates

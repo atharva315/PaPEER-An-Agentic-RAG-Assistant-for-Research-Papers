@@ -8,6 +8,7 @@ on:
       - feature/retrieval-answer-quality
       - feature/citation-graph-state-traceability
       - feature/main-chat-streaming
+      - feature/task-2-retrieval-quality
     paths:
       - "backend/**"
       - "app.py"
@@ -65,7 +66,22 @@ jobs:
       - name: Install project and ingestion test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install pytest python-dotenv beautifulsoup4 markdown langchain-core langchain-community langchain-text-splitters langchain-classic langchain-qdrant qdrant-client langchain-google-genai langgraph langgraph-checkpoint-sqlite tavily-python -r requirements-ingestion.txt
+          python -m pip install pytest python-dotenv beautifulsoup4 markdown langchain-core langchain-community langchain-text-splitters langchain-classic langchain-qdrant qdrant-client==1.20.0 langchain-google-genai langgraph langgraph-checkpoint-sqlite tavily-python -r requirements-ingestion.txt
+
+      - name: Verify Qdrant SDK native BM25 models
+        run: |
+          python - <<'PY'
+          import qdrant_client
+          from importlib.metadata import version
+          from qdrant_client.http import models
+          print("qdrant-client version:", version("qdrant-client"))
+          print("qdrant-client module:", qdrant_client.__file__)
+          print("HTTP models module:", models.__file__)
+          print("TextQuery available:", hasattr(models, "TextQuery"))
+          print("TextIndexParams fields:", sorted(models.TextIndexParams.model_fields))
+          assert hasattr(models, "TextQuery"), "Pinned Qdrant SDK must expose native TextQuery"
+          assert "scoring" in models.TextIndexParams.model_fields, "Pinned Qdrant SDK must expose BM25 scoring"
+          PY
 
       - name: Smoke-test parser imports
         run: |
@@ -76,4 +92,4 @@ jobs:
         run: python -m compileall -q backend app.py tests scripts
 
       - name: Run ingestion and retrieval unit tests
-        run: python -m pytest tests -q
+        run: pytest -q tests/
