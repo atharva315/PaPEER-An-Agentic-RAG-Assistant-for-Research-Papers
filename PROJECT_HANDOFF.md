@@ -6,7 +6,7 @@
 **Owner / usage model:** Personal-use project, currently single-user and local-first  
 **Primary stack:** Streamlit, Python 3.12+, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
 **Handoff date:** 14 December 2026  
-**Current milestone:** Part 1, Part 2, Task 1 and Milestone S (main-chat streaming) are merged into `main`. Task 1 was merged through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7), and main-chat streaming was merged through [PR #8](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/8) as merge commit `196e19e6f083fb535d05f6f2f138a36248751f45`. Streaming uses safe LangGraph custom events for normal chat while retaining citation/source-map/audit finalization and checkpoint-consistent final answers. PR CI run [49244988080](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244988080) passed 55 tests, compilation and parser smoke checks. The owner confirmed visible streaming in the local Streamlit app and supplied a mixed Meridian Qdrant+Tavily result (recorded in Section 15). The owner subsequently reported completing the preceding local `main` synchronization. **Task 2 is now being implemented on `feature/task-2-retrieval-quality`**: Qdrant dense + native BM25 + RRF and lightweight Tavily Basic result-quality improvements. This feature branch is not merged; it requires CI and owner local validation before any merge. Task 3 claim-verification redesign remains separate and untouched. See NEXT_PHASE_ROADMAP.md.
+**Current milestone:** Part 1, Part 2, Task 1, Milestone S (main-chat streaming) and Task 2 (Qdrant + ordinary Tavily retrieval quality) are merged into `main`. Task 2 was squash-merged through [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9) at `28d7c7006bd1c588cad143c1a75cad101abd98a9`; feature CI passed 76 tests (2 warnings), post-merge main CI run #130 passed, and the owner confirmed local main synchronization and passing local tests. **Task 3 claim-verification redesign is active on `feature/claim-verification-redesign`**, based on the Task 2 merge commit. CI run #153 passed 97 tests (2 warnings) at `67488301cfe12c0e07f569338e07df3abadaefb4`, but the latest remote branch head is `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2` (15 commits newer); the current head needs a fresh CI run. Owner local/live validation remains pending. No Task 3 PR or merge exists. See `CLAIM_VERIFICATION_DESIGN.md` and `NEXT_PHASE_ROADMAP.md`.
 
 ---
 
@@ -51,7 +51,7 @@ https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-R
 - Initial Task 1 commit: `dbdc1f197aa0fe88f35048414d475cdf21002ffd` (38 tests).
 - Final Task 1 feature head merged by PR #7: `b07258aa87230baafbe500fce1376476bad5eaf5`. The PR check [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661) passed 48 tests, parser smoke checks and Python compilation.
 - Task 1 merged through PR #7 into `main`; the PR merge commit is recorded above. The feature branch is retained as historical implementation context, not as the base for the next task.
-- Task 1 and Milestone S are merged. PR #8 merged `feature/main-chat-streaming` into `main`. Task 2 is now being implemented on `feature/task-2-retrieval-quality`; do not base this work on the older feature branch.
+- Task 1, Milestone S and Task 2 are merged. PR #8 merged main-chat streaming; PR #9 merged Task 2 retrieval quality. The active work is Task 3 on `feature/claim-verification-redesign`.
 
 **Local synchronization checkpoint:**
 - Local project folder: `C:\PaPEER\rag-papeer-project-main`.
@@ -709,7 +709,7 @@ GitHub `main` was verified at `196e19e6f083fb535d05f6f2f138a36248751f45`. The ow
 
 
 
-## 16. Task 2 — Qdrant + ordinary Tavily retrieval improvements (feature branch)
+## 16. Task 2 — Qdrant + ordinary Tavily retrieval improvements (merged into main)
 
 **Branch:** `feature/task-2-retrieval-quality`  
 **Status:** Implementation committed on the feature branch. Do not merge yet; CI and owner local testing must pass first.
@@ -763,6 +763,46 @@ The branch replaces dense-only retrieval in `backend/vector_store.search()` with
 
 The new `tests/test_task2_retrieval.py` covers BM25 index compatibility/reuse, hybrid prefetch + RRF, metadata preservation, bounded client-side source-title filtering, retrieval trace metadata, Tavily Basic mode, canonical URL deduplication, named-entity mismatch rejection, matched-result provenance and rejected-URL deduplication across retries. It now also tests deterministic web-only detection, a Tavily-only tool surface, isolation from the mixed retrieval model, preservation of the web-only call budget across rewrites, and suppression of document-source leakage when no web evidence supports the request. The fixture `tests/fixtures/tavily_entity_mismatch_results.json` preserves the earlier three-result Meridian failure case.
 
-GitHub Actions run [#127](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49319015721) passed **76 tests** (2 warnings), including the new strict web-only routing/source-isolation regressions, Qdrant SDK compatibility, parser-import smoke tests and compilation. The Qdrant portion is locally retested and paused. The exact-entity rejection gate was confirmed by the owner's live Meridian trace; the new strict web-only path now has CI coverage and still needs one local live Tavily retest with the configured API before Task 2 can be merged.
+GitHub Actions run [#127](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49319015721) passed **76 tests** (2 warnings), including strict web-only routing/source-isolation regressions, Qdrant SDK compatibility, parser-import smoke tests and compilation. Task 2 was merged into `main` through [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9), squash commit `28d7c7006bd1c588cad143c1a75cad101abd98a9`. Post-merge main CI run [#130](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49327143217) passed, and the owner confirmed local main synchronization and passing local tests. The feature branch is retained as history and should not be reapplied.
 
 After CI, the owner will fetch `feature/task-2-retrieval-quality` into `C:\PaPEER\rag-papeer-project-main`, inspect and protect the working tree and runtime files, and test against existing sessions/Qdrant collections. Do not merge to `main` until local validation and owner acceptance. If any issue occurs, keep work on this feature branch and diagnose before changing more code.
+
+
+## 17. Task 2 merge and Task 3 current handoff (14 December 2026)
+
+### Task 2 final status
+
+Task 2 was merged into `main` through [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9) as squash commit `28d7c7006bd1c588cad143c1a75cad101abd98a9`. Its feature CI passed 76 tests (2 warnings), post-merge main CI run [#130](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49327143217) succeeded, and the owner confirmed local main synchronization and passing local tests. Task 2 includes Qdrant dense + native BM25 + RRF, bounded exact source-title post-filtering, Tavily canonical URL deduplication, named-entity checks, diagnostic-only mismatched hits, and structural Tavily-only isolation for explicit live-web-only turns. The Task 2 feature branch is historical; do not reapply it.
+
+### Task 3 current remote baseline
+
+- Active branch: `feature/claim-verification-redesign`.
+- Base: `main` at Task 2 merge `28d7c7006bd1c588cad143c1a75cad101abd98a9`.
+- Current remote head: `fafd5d4af11bad2d03399bf2d30d6fa891d4cfa2`.
+- Branch comparison: 53 commits ahead of current `main`, zero behind.
+- The last successful GitHub Actions run [#153](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49342504201) passed 97 tests and 2 warnings at `67488301cfe12c0e07f569338e07df3abadaefb4`. The branch now includes 15 later commits. That CI result does not validate the latest head; rerun the workflow after inspecting the current branch.
+- No Task 3 PR or merge exists. Keep `main` unchanged until latest-head CI and owner local/live acceptance both pass.
+
+### Task 3 implementation outline
+
+`backend/claim_verification.py` retrieves candidate original passages from the active session's existing Qdrant collection, extracts a traceable proposition and scope, decomposes compound claims, runs four focused Tavily Basic search categories, canonicalizes DOI/arXiv/URL identities, and asks Gemini to assess sources against the claim. Python validates source IDs, subclaim IDs and 8–35-word exact source-page quotations before considering a relationship. Python then derives the overall/subclaim outcome rather than trusting the model's top-level verdict. The route adds claim-specific coverage, evidence-matrix, scope and verdict fields to the existing graph audit. No new Qdrant collection or point write is intended.
+
+### Required review and acceptance
+
+1. Inspect the Windows checkout at `C:\PaPEER\rag-papeer-project-main` before switching branches. Preserve `.env`, `sessions.json`, `checkpoints.db` and WAL/SHM, `ingestion_jobs.sqlite3` and WAL/SHM, caches, extracted assets, session/thread IDs and all remote Qdrant data. Never use `git clean` or `git reset --hard`.
+2. Fetch the current remote feature branch only after confirming the working tree state. Do not assume the old CI commit is the current head.
+3. Inspect the post-`67488301` commit diff and current code, then run `uv run --no-sync pytest -q tests/` and CI at the exact feature head.
+4. Live-test known supporting, contradictory, qualifying and inconclusive claims using existing sessions and indexed papers—do not re-upload documents just for testing.
+5. Inspect `claim_scope`, `claim_evidence_matrix`, `claim_subclaim_outcomes`, `claim_coverage`, `verification_trace`, `citation_manifest` and `turn_audit`. Open the actual source pages and confirm quotation provenance, original-paper identity, publication/version status and study comparability.
+6. Keep a clear limitation visible: an exact quotation proves the words occur in a source, not that the model's relationship interpretation is semantically entailed by the passage. Treat the verifier as research assistance, not expert validation.
+7. Merge only after the owner explicitly accepts latest-head CI, local behavior, actual evidence/source quality, session isolation and latency.
+
+### Existing files to read
+
+- `CLAIM_VERIFICATION_DESIGN.md` — full algorithm, constraints, evidence gate, verdict rules, coverage and acceptance cases.
+- `backend/claim_verification.py` — implementation.
+- `backend/models.py` — structured claim/evidence contracts.
+- `backend/rag_graph.py` — route integration, formatted answer and audit state.
+- `tests/test_claim_verification.py`, `tests/test_rag_graph.py`, `tests/test_main_chat_streaming.py` — focused and integration regression coverage.
+
+**Current local state is not verified by this handoff.** GitHub inspection does not expose the Windows working tree or live Gemini/Tavily/Qdrant runtime. Do not claim local synchronization or live acceptance without fresh owner-provided results.
