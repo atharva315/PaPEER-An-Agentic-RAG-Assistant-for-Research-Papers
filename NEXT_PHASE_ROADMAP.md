@@ -144,8 +144,8 @@ Task 2 combines the two retrieval workstreams. The branch keeps the existing ret
 - Keep Gemini `gemini-embedding-001`, its 3,072-dimensional vectors, retrieval task types, cache namespace, cosine metric and default dense vector.
 - Add Qdrant-native BM25 scoring on the existing LangChain `page_content` payload field. Qdrant creates a full-text index with BM25 scoring enabled and computes keyword scores from text already stored in payloads.
 - Execute dense and BM25 prefetches in a single Qdrant Query API request and combine rankings with `Fusion.RRF`.
-- Keep the current `k` response limit and bounded candidate pool (larger only when exact source-title scoping is used).
-- Keep exact source-title scoping as bounded client-side filtering. Do not add a server-side metadata filter or require a new `metadata.title` index.
+- Keep the current `k` response limit and use the same bounded candidate pool (12–40) for both retrievers. Exact source scoping occurs before ranking, so larger cross-document over-fetch is not required.
+- When the agent supplies `source_title`, apply an exact `metadata.title` filter to both dense and BM25 prefetches and to the fused query. Keep a client-side exact-title safety check. Do not add a persistent `metadata.title` index.
 - Keep the existing `_dedupe_docs`, relevance evaluator and evidence-preview path after retrieval. Do not add ColBERT, a cross-encoder, a second LLM reranker, or another embedding provider.
 
 ### 6.2 Native BM25 index and protected data
@@ -154,7 +154,7 @@ Task 2 combines the two retrieval workstreams. The branch keeps the existing ret
 - Existing `page_content` payloads are indexed in place. Do not recreate collections, re-upload documents, regenerate dense vectors, change point IDs, or change the ingestion pipeline.
 - The branch checks the Qdrant server version before creating the index. Native text-query/BM25 support requires server API 1.20.0 or newer. If the connected cluster is older or the payload field has an incompatible existing index, retrieval fails with an explicit compatibility error rather than deleting/replacing data or silently falling back to dense-only results. If a text index already exists without BM25 scoring, its tokenizer and other settings are preserved while BM25 scoring is enabled; if those settings cannot be read safely, the index is not rebuilt with guessed defaults.
 - The first retrieval against a previously unindexed session collection includes the one-time index-build operation and additional text-index storage. Subsequent searches reuse it; no second embedding model is invoked.
-- Qdrant server version and actual existing payload schema still need confirmation during the owner's local test. Do not assume the owner's Cloud cluster version from the Python client version.
+- Qdrant server version and actual existing payload schema still need confirmation during the owner's local test. Do not assume the owner's Cloud cluster version from the Python client version. The returned-chunk metadata and Graph turn audit expose strategy, RRF, server version, BM25 index-created/reused status, candidate limits and RRF scores.
 
 ### 6.3 Ordinary Tavily retrieval
 
@@ -171,7 +171,7 @@ Task 2 combines the two retrieval workstreams. The branch keeps the existing ret
 The feature branch must pass CI, including tests for:
 - Qdrant server-version and existing-index compatibility guards.
 - Reuse of an existing compatible BM25 index.
-- Dense + BM25 prefetch, RRF fusion, metadata reconstruction and source-title filtering.
+- Dense + BM25 prefetch, RRF fusion, metadata reconstruction and prefetch-level exact source-title filtering.
 - Tavily Basic mode, exact URL retention, canonical deduplication within and across searches, content checks, and source metadata in evidence previews.
 - Existing ingestion, retrieval, streaming, graph and citation tests.
 
