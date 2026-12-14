@@ -41,15 +41,15 @@ https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-R
 
 **Current GitHub state after Task 1 merge (14 December 2026):**
 - Default branch: `main`.
-- `main` merge commit: `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e` (PR #7; Task 1 merged).
+- `main` merge commit for Task 1: `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e` (PR #7). Latest `main` HEAD after post-merge documentation synchronization: `e4b9025284142b1a7567c320111f65eeb7afb0ab`.
 - Part 2 was merged through [PR #4](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/4); the merge commit is `f7b78e52ff5d5e5cfb10f1ca1141389e11f2dfbe`, and later documentation PRs #5 and #6 brought main to `710e557`.
 - Part 2 feature head: `84857a10bf89db1205abc6518ce64b47cddbdb94`; its final feature-head CI run [49119799279](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49119799279) passed 30 tests.
 - Original agreed rollback baseline remains in Git history: `ed8e8fe1633acc6b9aee6e5b15ba417eb1f0b62c`.
 - Task 1 working branch: `feature/citation-graph-state-traceability`, created from `main` at `710e557ccdd208b71f7a27adc131c1f4b8113f9e`.
 - Initial Task 1 commit: `dbdc1f197aa0fe88f35048414d475cdf21002ffd` (38 tests).
-- Task 1 closure code/test revision before the grouped-citation parser correction passed 46 tests in run [49229990891](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49229990891).
-- Final grouped-citation parser code/test commit: `71a243d1a2feba8cecfed21c97dde262cde0645c`; GitHub Actions run [49234661986](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49234661986) passed 48 tests, parser smoke checks and Python compilation. The latest documentation-only revision includes the same code and tests; its CI must be verified before merge.
-- Task 1 PR #7 merged feature head `b07258aa87230baafbe500fce1376476bad5eaf5` into `main`; PR CI run [49235452661] passed 48 tests. `main` now contains the accepted Task 1 implementation.
+- Final Task 1 feature head merged by PR #7: `b07258aa87230baafbe500fce1376476bad5eaf5`. The PR check [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661) passed 48 tests, parser smoke checks and Python compilation.
+- Task 1 merged through PR #7 into `main`; the PR merge commit is recorded above. The feature branch is retained as historical implementation context, not as the base for the next task.
+- Task 1 is merged; create the next feature branch from the latest `main` only after the owner confirms local synchronization.
 
 **Local synchronization checkpoint:**
 - Local project folder: `C:\PaPEER\rag-papeer-project-main`.
