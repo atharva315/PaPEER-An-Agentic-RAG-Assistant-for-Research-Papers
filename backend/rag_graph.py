@@ -940,9 +940,15 @@ def _format_source_map_entry(entry: dict) -> str:
         url = _clean_source_value(entry.get("url"), 1000)
         if url:
             details.append(f"URL: {url}")
-        source_urls = list(dict.fromkeys(entry.get("source_urls") or []))
-        if len(source_urls) > 1:
-            details.append(f"{len(source_urls)} returned URL variants consolidated")
+        source_urls = list(dict.fromkeys(
+            item for item in (entry.get("source_urls") or []) if item
+        ))
+        alternate_urls = [
+            item for item in source_urls
+            if item != url
+        ]
+        if alternate_urls:
+            details.append("other returned URLs: " + " | ".join(alternate_urls[:5]))
     else:
         source = _clean_source_value(entry.get("source"), 500)
         if source:
