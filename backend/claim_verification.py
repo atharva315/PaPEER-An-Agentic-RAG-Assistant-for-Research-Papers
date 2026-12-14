@@ -134,31 +134,47 @@ def _polarity_markers(value: str) -> set[str]:
     ))
 
 
-def _comparison_directions(value: str) -> set[str]:
-    groups = {
-        "positive_comparison": {
-            "above", "higher", "greater", "exceed", "exceeds", "exceeding",
-            "exceeded", "outperform", "outperforms", "outperforming",
-            "outperformed", "better", "superior", "more",
-        },
-        "negative_comparison": {
-            "below", "lower", "less", "underperform", "underperforms",
-            "underperformed", "worse", "inferior", "fewer",
-        },
-        "increase": {
-            "increase", "increases", "increased", "increasing", "rise",
-            "rises", "rose", "improve", "improves", "improved", "improving",
-        },
-        "decrease": {
-            "decrease", "decreases", "decreased", "decreasing", "decline",
-            "declines", "declined", "reduce", "reduces", "reduced", "reducing",
-        },
-        "equality": {"same", "equal", "equals", "equivalent"},
+_COMPARISON_TOKEN_GROUPS = {
+    "comparison_positive": {
+        "above", "higher", "greater", "exceed", "exceeds", "exceeding",
+        "exceeded", "outperform", "outperforms", "outperforming",
+        "outperformed", "better", "superior", "more",
+    },
+    "comparison_negative": {
+        "below", "lower", "less", "underperform", "underperforms",
+        "underperformed", "worse", "inferior", "fewer",
+    },
+    "increase": {
+        "increase", "increases", "increased", "increasing", "rise",
+        "rises", "rose", "improve", "improves", "improved", "improving",
+    },
+    "decrease": {
+        "decrease", "decreases", "decreased", "decreasing", "decline",
+        "declines", "declined", "reduce", "reduces", "reduced", "reducing",
+    },
+    "equality": {"same", "equal", "equals", "equivalent"},
+}
+_COMPARISON_TOKEN_MAP = {
+    variant: group
+    for group, variants in _COMPARISON_TOKEN_GROUPS.items()
+    for variant in variants
+}
+
+
+def _normalise_claim_terms(value: str) -> set[str]:
+    """Collapse known comparison inflections while retaining claim-specific tokens."""
+    return {
+        _COMPARISON_TOKEN_MAP.get(token, token)
+        for token in re.findall(r"[a-z0-9]+", _normalise_text(value))
+        if token not in _CLAIM_STOP_WORDS
     }
+
+
+def _comparison_directions(value: str) -> set[str]:
     words = set(re.findall(r"[a-z]+", _normalise_text(value)))
     return {
         direction
-        for direction, variants in groups.items()
+        for direction, variants in _COMPARISON_TOKEN_GROUPS.items()
         if words & variants
     }
 
@@ -184,11 +200,8 @@ def _claim_matches_original_excerpt(claim_text: str, source_excerpt: str) -> boo
     if _comparison_directions(claim) != _comparison_directions(excerpt):
         return False
 
-    claim_terms = {
-        token for token in re.findall(r"[a-z0-9]+", claim)
-        if token not in _CLAIM_STOP_WORDS
-    }
-    excerpt_terms = set(re.findall(r"[a-z0-9]+", excerpt))
+    claim_terms = _normalise_claim_terms(claim)
+    excerpt_terms = _normalise_claim_terms(excerpt)
     if len(claim_terms) < 3:
         return False
     overlap = len(claim_terms & excerpt_terms) / len(claim_terms)
@@ -239,14 +252,8 @@ def _subclaim_is_grounded_in_claim(subclaim_text: str, claim_text: str) -> bool:
     if child in parent:
         return True
 
-    child_terms = {
-        token for token in re.findall(r"[a-z0-9]+", child)
-        if token not in _CLAIM_STOP_WORDS
-    }
-    parent_terms = {
-        token for token in re.findall(r"[a-z0-9]+", parent)
-        if token not in _CLAIM_STOP_WORDS
-    }
+    child_terms = _normalise_claim_terms(child)
+    parent_terms = _normalise_claim_terms(parent)
     if len(child_terms) < 3:
         return False
 
