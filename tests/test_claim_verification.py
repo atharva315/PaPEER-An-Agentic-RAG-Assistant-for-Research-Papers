@@ -8,6 +8,7 @@ from backend import rag_graph
 from backend.claim_verification import (
     _is_verifiable_evidence_excerpt,
     _normalise_search_batches,
+    _canonical_identifier,
     _source_identity,
     run_claim_verification,
 )
@@ -483,3 +484,10 @@ def test_verifiable_evidence_quote_requires_eight_to_thirty_five_exact_words():
     assert _is_verifiable_evidence_excerpt(source, "An independent evaluation on Dataset Y found that Model X version 2 achieved")
     assert not _is_verifiable_evidence_excerpt(source, "An independent evaluation on Dataset Y")
     assert not _is_verifiable_evidence_excerpt(source, "The quotation does not occur in the source and is not exact at all.")
+
+
+def test_original_paper_identifier_normalization_matches_doi_and_arxiv_variants():
+    assert _canonical_identifier("DOI: 10.5555/EXAMPLE.PAPER.") == "doi:10.5555/example.paper"
+    assert _canonical_identifier("https://doi.org/10.5555/example.paper") == "doi:10.5555/example.paper"
+    assert _canonical_identifier("arXiv:2601.00001v3") == "arxiv:2601.00001"
+    assert _canonical_identifier("2601.00001") == "arxiv:2601.00001"

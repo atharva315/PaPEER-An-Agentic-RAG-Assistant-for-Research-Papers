@@ -625,6 +625,44 @@ def test_turn_audit_captures_current_turn_tool_calls_and_results():
     assert audit["document_retrieval_trace"][0]["returned_chunks"] == 2
 
 
+
+
+def test_claim_answer_does_not_repeat_user_instruction_as_a_claim_after_extraction_failure():
+    request = "Check whether the paper's central finding is still valid."
+    result = rag_graph.generate_answer_node({
+        "route": "verify_claim",
+        "query": request,
+        "original_query": request,
+        "claim_scope": {
+            "claim_found": False,
+            "claim_text": "",
+            "extraction_status": "failed:RuntimeError",
+            "original_source_found": False,
+            "original_source_evidence_ids": [],
+        },
+        "claim_verdict_code": "inconclusive",
+        "claim_verdict": "Inconclusive",
+        "claim_verdict_summary": "Extraction failed.",
+        "claim_coverage": {
+            "qdrant_status": "skipped_no_uploaded_documents",
+            "tavily_queries_attempted": 0,
+            "tavily_queries_succeeded": 0,
+            "unique_web_sources": 0,
+            "sources_with_raw_content": 0,
+        },
+        "claim_evidence_matrix": [],
+        "verification_results": [],
+        "verification_queries": [],
+        "messages": [HumanMessage(content=request)],
+    })
+
+    assert "> No testable claim could be extracted from the request." in result["answer"]
+    assert f"> {request}" not in result["answer"]
+    assert "No external claim search was run" in result["answer"]
+    assert "failed:RuntimeError" in result["answer"]
+    assert result["claim_verdict_code"] if "claim_verdict_code" in result else True
+
+
 def test_claim_answer_maps_original_and_later_evidence_to_matching_sources():
     result = rag_graph.generate_answer_node({
         "route": "verify_claim",
