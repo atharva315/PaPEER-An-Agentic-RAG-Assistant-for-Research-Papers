@@ -1739,7 +1739,17 @@ def generate_answer_node(state: RAGState) -> dict:
             )
         manifest = document_manifest + external_manifest
 
-        claim_text = str(scope.get("claim_text") or query).strip()
+        claim_found = bool(scope.get("claim_found"))
+        claim_text = (
+            str(scope.get("claim_text") or "").strip()
+            if claim_found else
+            "No testable claim could be extracted from the request."
+        )
+        if not claim_found:
+            verdict_summary = (
+                "Claim extraction did not produce a testable proposition. No external claim search "
+                "was run, so this result does not establish whether any underlying paper finding is true or false."
+            )
         answer_parts = [
             "**Claim Verification Result**",
             "",
@@ -1854,6 +1864,8 @@ def generate_answer_node(state: RAGState) -> dict:
             "",
             "**Search coverage and limitations**",
             "",
+            f"- Claim extraction: {scope.get('extraction_status', 'not recorded')}; "
+            f"{'a testable proposition was extracted' if claim_found else 'no testable proposition was extracted'}.",
             f"- Active-session Qdrant: {coverage.get('qdrant_status', 'not recorded')}; "
             f"{coverage.get('unique_web_sources', 0)} unique web source(s) were retained.",
             f"- Tavily Basic searches: {succeeded} of {attempts} query attempts succeeded; "

@@ -73,6 +73,18 @@ def _valid_source_field(value: str | None, source_text: str) -> str | None:
     return cleaned[:300] if _normalise_text(cleaned) in _normalise_text(source_text) else None
 
 
+def _canonical_identifier(value: str) -> str:
+    """Normalize an explicit DOI or arXiv identifier for original-work matching."""
+    raw = str(value or "").strip()
+    doi_match = re.search(r"(10\.\d{4,9}/[^\s\"<>?#]+)", raw, flags=re.IGNORECASE)
+    if doi_match:
+        return f"doi:{doi_match.group(1).rstrip('.,;:)]}').casefold()}"
+    arxiv_match = re.search(r"(\d{4}\.\d{4,5})(?:v\d+)?", raw, flags=re.IGNORECASE)
+    if arxiv_match and ("arxiv" in raw.casefold() or raw.strip() == arxiv_match.group(0)):
+        return f"arxiv:{arxiv_match.group(1)}"
+    return _normalise_text(raw)
+
+
 def _source_identity(url: str, title: str = "", content: str = "") -> str:
     # Canonical identifiers must come from the result URL itself. A DOI or
     # arXiv reference mentioned in a result's body may refer to a cited paper,
@@ -922,7 +934,7 @@ def run_claim_verification(
     matrix: list[dict] = []
     original_source_ids = set(scope.get("original_source_evidence_ids") or [])
     original_identifiers = {
-        str(value).casefold()
+        _canonical_identifier(value)
         for value in (scope.get("paper_identifiers") or [])
     }
     original_title = _normalise_text(scope.get("paper_title") or "")
@@ -942,7 +954,7 @@ def run_claim_verification(
                 "study_design": "unknown",
             }
 
-        source_identity = str(source.get("source_identity") or "").casefold()
+        source_identity = _canonical_identifier(source.get("source_identity") or "")
         same_original_paper = bool(
             (original_title and _normalise_text(source.get("title") or "") == original_title)
             or (source_identity and source_identity in original_identifiers)
