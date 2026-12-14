@@ -2,7 +2,7 @@
 
 **Working branch:** `feature/citation-graph-state-traceability`  
 **Base commit:** `710e557ccdd208b71f7a27adc131c1f4b8113f9e`  
-**Status:** The closure implementation is on `feature/citation-graph-state-traceability`; it is not merged into `main`. GitHub Actions passed 46 tests on commit `32316b4f308d8d7da40f53c33f723110baed419f` in run [49229146995](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49229146995), including parser smoke tests and compilation. A further assertion now checks that alternate returned arXiv/Semantic Scholar URLs remain visible in the source map; its latest CI result is pending verification. Seven live questions exposed and validated retrieval and direct-answer behaviour, while Test 6 uncovered the claim-verification citation gap that this closure patch addresses. Local mixed retesting is pending. The feature is not merged into `main`.  
+**Status:** The closure implementation is on `feature/citation-graph-state-traceability`; it is not merged into `main`. GitHub Actions passed 46 tests on branch revision `13a94cfbeba5bc8b97f88dfbe3dd3e3bd2e68d5a` in run [49229606350](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49229606350), including the alternate-source-URL display assertion, parser smoke tests and compilation. Seven live questions exercised retrieval, claim verification and direct answer; Test 6 exposed the claim-verification citation gap addressed by the closure patch. Local mixed retesting is pending. The feature is not merged into `main`.  
 **Scope:** Task 1 — source-ID mapping in user-facing answers and per-turn LangGraph evidence/audit records.
 
 ## 1. Goals
