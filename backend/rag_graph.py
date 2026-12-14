@@ -226,6 +226,10 @@ def _format_document_previews(
         extra_details = []
         if metadata.get("domain"):
             extra_details.append(f"domain={metadata['domain']}")
+        if metadata.get("entity_name") and metadata.get("entity_match"):
+            extra_details.append(
+                f"entity_match={metadata['entity_name']} ({metadata.get('entity_match_method', 'matched')})"
+            )
         if metadata.get("published_date"):
             extra_details.append(f"published={metadata['published_date']}")
         if isinstance(metadata.get("search_score"), (int, float)):
@@ -509,7 +513,7 @@ def web_search(
 
     if not web_docs:
         if excluded_entity_mismatches:
-            excluded_preview = "\\n".join(
+            excluded_preview = "\n".join(
                 f"- {item['title']} ({item['domain'] or 'unknown domain'}; "
                 f"Tavily score={item['score'] if item['score'] is not None else 'not supplied'}): "
                 f"{item['reason']}"
@@ -549,9 +553,11 @@ def web_search(
     excluded_summary = ""
     if excluded_entity_mismatches:
         excluded_summary = (
-            "\\n\\nExcluded mismatched hits (diagnostic only; not answer evidence):\\n"
-            + "\\n".join(
-                f"- {item['title']} ({item['domain'] or 'unknown domain'}): {item['reason']}"
+            "\n\nExcluded mismatched hits (diagnostic only; not answer evidence):\n"
+            + "\n".join(
+                f"- {item['title']} ({item['domain'] or 'unknown domain'}; "
+                f"Tavily score={item['score'] if item['score'] is not None else 'not supplied'}): "
+                f"{item['reason']}"
                 for item in excluded_entity_mismatches[:max_results]
             )
         )
