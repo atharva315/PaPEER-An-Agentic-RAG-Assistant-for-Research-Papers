@@ -115,27 +115,48 @@ The retrieval graph test module covers:
 - Claim-verification paper-to-Tavily-URL mapping.
 - Final answer inclusion of a deterministic source map.
 
-These are mocked/unit tests. They do not call live Gemini, Tavily or Qdrant. The combined repository suite passed 43 tests in run [49158401909](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49158401909). The initial five-question live review is documented below; the latest fixes have not yet been retested in the owner's local Streamlit session.
+These are mocked/unit tests; they do not call live Gemini, Tavily or Qdrant. The final Task 1 implementation passed 48 tests in the PR check [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661), and the post-merge main check [49236072242](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49236072242) also passed 48 tests, parser smoke imports and Python compilation. The owner then completed the final five-question mixed live retest documented in Section 9.
 
 ## 7. Validation plan
 
-After CI passes (completed), validate the feature locally with 4–5 genuine questions in the existing session (do not re-upload already indexed documents). For each answer, compare:
+The merge gate is complete. The owner validated the feature locally using the existing session and documents (no re-upload was needed). For each answer, the review compared:
 1. Inline `[S#]` labels with the source map appended to the answer.
 2. Source map title, page, section and element type with the actual loaded document.
 3. The graph's `citation_manifest` with the source map shown to the user.
 4. The newest `turn_audit` entry with the actual route, tool calls, queries and result previews.
 5. Response latency against the existing Part 2 baseline.
 
-Do not merge this feature until the source labels and graph audit match the actual retrieved records in those local tests.
+The source labels and graph audit were accepted for the tested cases, and Task 1 was merged through PR #7. Semantic entailment between each citation and its sentence remains outside this milestone.
 
 ## 8. Initial five-question live review and resulting fixes
 
 The owner tested five genuine questions in the existing Streamlit session and attached the answer outputs plus full Graph State snapshots.
 
-- **Policy bonus calculation:** The answer and ₹1,72,800 calculation were correct. The source map duplicated the page-6 bonus table as two IDs (formatted and flattened versions with identical table metadata). The current branch now deduplicates that exact table location and keeps the better structured representation.
+- **Policy bonus calculation:** The answer and ₹1,72,800 calculation were correct. The source map duplicated the page-6 bonus table as two IDs (formatted and flattened versions with identical table metadata). The merged implementation deduplicates that exact table location and keeps the better structured representation.
 - **Exactly ₹50 lakh procurement threshold:** The interpretation was correct, including the fact that the policy did not define “at or above”, but the answer omitted inline citation IDs. A guarded citation-only repair is now attempted for missing/unknown IDs. Three overlapping Qdrant retrieval calls were observed and are deferred to the retrieval-efficiency milestone.
 - **DKGE entity/relation contexts:** The main explanation was broadly correct but repeated its relation-path discussion. The source map listed seven entries for the same ArXiv HTML URL. Those chunks now share one source ID while retaining their chunk indexes, and the grounded prompt explicitly discourages repeating explanations under multiple headings.
 - **GPT-4 visual inputs:** Source IDs mapped to the technical report's actual pages/sections. The answer correctly stated that the retrieved report did not provide specific visual-only reasoning limitations; this absence must not be filled with invention.
 - **LangGraph SQLite persistence:** All citation IDs mapped to the actual Tavily result titles and URLs, but the returned results were third-party blogs/Q&A rather than official LangGraph documentation. Source authority/ranking is a Tavily retrieval-quality issue deferred to the next milestone.
 
-The branch now has 26 RAG graph tests and 43 total automated tests. CI is mocked/unit validation; local re-testing of all five questions remains required. Task 1 is not merged.
+Task 1 is merged into main. The final PR and post-merge main CI runs each passed 48 tests. The first five-question review above is historical test evidence; the final mixed retest and current remaining limitations are recorded in Section 9.
+
+
+## 9. Final merge status and latest live retest (14 December 2026)
+
+**Task 1 is complete and merged.** PR #7 merged the final feature head `b07258aa87230baafbe500fce1376476bad5eaf5` into main with merge commit `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e`. The final PR check and the post-merge main check each passed 48 tests; parser smoke imports and Python compilation also passed.
+
+A later audit review found that the citation parser originally matched only standalone labels such as `[S1]`, not grouped labels such as `[S1, S3]`. That gap was fixed in the merged implementation: grouped labels are expanded into individual IDs and the same parser is used by source-map validation, citation repair and turn-audit extraction. Dedicated regression tests cover the grouped-ID cases.
+
+The owner also ran a five-question mixed retest after the fixes:
+
+| Test | Result |
+|---|---|
+| Meridian performance bonus | Correct ₹1,72,800 answer; duplicate page-6 table source entry collapsed. |
+| DKGE entity/relation contexts | One source ID mapped the same ArXiv HTML paper and retained seven contributing chunk indexes; some answer repetition remained. |
+| LangGraph SQLite persistence | Two Tavily searches were traced, including an official-docs-targeted search; mapped sources included weak/tertiary material and the answer contained a questionable constructor assertion. |
+| DKGE relation-path claim | Four unique source records were mapped, arXiv URL variants were grouped, and the verdict was appropriately inconclusive rather than treating missing direct evidence as proof. |
+| Softmax | Correct direct-answer route with no retrieval calls or source manifest. |
+
+This review confirms that citation-to-record mapping and graph audit behaviour worked for the tested paths. It does not establish semantic citation entailment, general factual accuracy or scientific claim-verification reliability.
+
+**Next sequence:** main-chat streaming output first; then Task 2A Qdrant retrieval precision; Task 2B ordinary Tavily source authority/freshness and search efficiency; finally Task 3 claim-verification redesign. The scope and acceptance requirements are in [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md).
