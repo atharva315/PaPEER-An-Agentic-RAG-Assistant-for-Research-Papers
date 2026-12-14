@@ -89,23 +89,22 @@ def _normalise_paper_title(value: str) -> str:
     """Normalize common search-engine wrappers without fuzzy title matching."""
     title = _normalise_text(value)
     title = re.sub(
-        r"^\\s*\\[(?:pdf|arxiv[^]]*|\\d{4}\\.\\d{4,5}(?:v\\d+)?)\\]\\s*",
+        r"^\s*\[(?:pdf|arxiv[^]]*|\d{4}\.\d{4,5}(?:v\d+)?)\]\s*",
         "",
         title,
         flags=re.IGNORECASE,
     )
-    title = re.sub(r"^\\s*(?:pdf|preprint)\\s*[:\\-]\\s*", "", title)
+    title = re.sub(r"^\s*(?:pdf|preprint)\s*[:\-]\s*", "", title)
     title = re.sub(
-        r"\\s*(?:\\||[-–—])\\s*(?:arxiv|semantic scholar|google scholar|researchgate|"
-        r"acm digital library|ieee xplore|springer link|crossref|pubmed)\\s*$",
+        r"\s*(?:\||[-–—])\s*(?:arxiv|semantic scholar|google scholar|researchgate|"
+        r"acm digital library|ieee xplore|springer link|crossref|pubmed)\s*$",
         "",
         title,
         flags=re.IGNORECASE,
     )
-    title = re.sub(r"\\s*\\[pdf\\]\\s*$", "", title, flags=re.IGNORECASE)
-    title = re.sub(r"\\.pdf\\s*$", "", title, flags=re.IGNORECASE)
+    title = re.sub(r"\s*\[pdf\]\s*$", "", title, flags=re.IGNORECASE)
+    title = re.sub(r"\.pdf\s*$", "", title, flags=re.IGNORECASE)
     return " ".join(re.findall(r"[a-z0-9]+", title))
-
 
 def _matches_original_paper(source: dict, scope: dict) -> bool:
     """Require an exact normalized title or explicit DOI/arXiv identity match."""
