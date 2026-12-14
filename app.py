@@ -543,12 +543,18 @@ if prompt := st.chat_input("Ask about your papers, verify a claim, or search the
 
         response_text: str | None = None
         streamed_parts: list[str] = []
+        first_answer_chunk_seconds: list[float | None] = [None]
+        request_started_at = time.perf_counter()
 
         with st.chat_message("assistant"):
             answer_placeholder = st.empty()
             status_placeholder = st.empty()
 
             def render_answer_delta(delta: str) -> None:
+                if first_answer_chunk_seconds[0] is None:
+                    first_answer_chunk_seconds[0] = (
+                        time.perf_counter() - request_started_at
+                    )
                 streamed_parts.append(delta)
                 status_placeholder.empty()
                 answer_placeholder.markdown("".join(streamed_parts) + "▌")
@@ -565,7 +571,15 @@ if prompt := st.chat_input("Ask about your papers, verify a claim, or search the
                     on_delta=render_answer_delta,
                     on_status=render_status,
                 )
-                status_placeholder.empty()
+                total_elapsed_seconds = time.perf_counter() - request_started_at
+                first_chunk_label = (
+                    f"First answer chunk: {first_answer_chunk_seconds[0]:.2f}s"
+                    if first_answer_chunk_seconds[0] is not None
+                    else "No progressive answer text was emitted"
+                )
+                status_placeholder.caption(
+                    f"{first_chunk_label} · Total: {total_elapsed_seconds:.2f}s"
+                )
                 # Replace the transient stream with the exact answer recovered
                 # from the completed LangGraph checkpoint (including citations).
                 answer_placeholder.markdown(response_text)
