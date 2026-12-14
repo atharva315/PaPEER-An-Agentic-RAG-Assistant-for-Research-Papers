@@ -886,8 +886,8 @@ def search(
     """Run dense + native BM25 retrieval and fuse rankings with Qdrant RRF.
 
     The BM25 full-text index reads the existing page_content payload field.
-    Source-title scoping remains a bounded client-side filter so existing
-    collections do not need metadata payload-index migrations.
+    Exact source-title scoping remains a bounded client-side post-filter because
+    Qdrant Cloud strict mode can reject unindexed metadata.title filters.
     """
     if not query or not query.strip():
         return []
@@ -898,41 +898,30 @@ def search(
     index_created = ensure_bm25_index(collection_name)
     server_version = ".".join(str(part) for part in (_QDRANT_SERVER_VERSION or ()))
 
-    # Scope both retrievers inside Qdrant when the agent names a source. This
-    # prevents other documents in a multi-document session from consuming the
-    # dense/BM25 candidate pools before the exact-title filter is applied.
-    source_filter = None
-    if source_title:
-        source_filter = models.Filter(
-            must=[
-                models.FieldCondition(
-                    key="metadata.title",
-                    match=models.MatchValue(value=source_title),
-                )
-            ]
-        )
-
-    # Both prefetches use the same bounded pool. Source filtering now occurs
-    # before ranking, so there is no need for the old 6x cross-document over-fetch.
-    candidate_k = min(max(requested_k * 4, 12), 40)
+    # Qdrant Cloud strict mode may reject exact filtering on metadata.title
+    # unless a persistent keyword payload index exists. Preserve the project's
+    # no-extra-index design: over-fetch a bounded candidate set, then apply the
+    # exact source-title check locally after RRF.
+    candidate_k = (
+        min(max(requested_k * 6, 24), 60)
+        if source_title
+        else min(max(requested_k * 4, 12), 40)
+    )
     dense_query = embeddings.embed_query(query)
     response = qdrant_client.query_points(
         collection_name=collection_name,
         prefetch=[
             models.Prefetch(
                 query=dense_query,
-                filter=source_filter,
                 limit=candidate_k,
             ),
             models.Prefetch(
                 query=models.TextQuery(text=query),
                 using=BM25_PAYLOAD_FIELD,
-                filter=source_filter,
                 limit=candidate_k,
             ),
         ],
         query=models.FusionQuery(fusion=models.Fusion.RRF),
-        filter=source_filter,
         limit=candidate_k,
         with_payload=True,
         with_vectors=False,
@@ -964,6 +953,7 @@ def search(
             "candidate_limit_per_retriever": candidate_k,
             "requested_result_count": requested_k,
             "source_title_filter": source_title,
+            "source_filter_mode": "client_side_exact_post_filter" if source_title else "none",
             "query": query[:500],
         }
         if isinstance(getattr(point, "score", None), (int, float)):
