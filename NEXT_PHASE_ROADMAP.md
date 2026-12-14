@@ -5,7 +5,7 @@
 **Local project folder:** C:\PaPEER\rag-papeer-project-main  
 **Historical local/remote checkpoint:** `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`  
 **Main-chat streaming merge commit:** `196e19e6f083fb535d05f6f2f138a36248751f45` (PR #8)  
-**Current status:** Milestone S main-chat streaming is merged into `main`. GitHub Actions PR run [49244988080](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244988080) passed 55 tests, parser smoke checks and compilation. The owner confirmed visible streaming in the local app for a mixed Meridian Qdrant+Tavily request. GitHub `main` is at the merge commit above; the Windows local checkout still needs a safe fast-forward-only sync. After sync, stop development as requested. Tasks 2A, 2B and 3 remain planned; do not start them during this handoff.
+**Current status:** Milestone S main-chat streaming is merged into `main`. GitHub Actions PR run [49244988080](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244988080) passed 55 tests, parser smoke checks and compilation. The owner reported completing the preceding local `main` sync. Task 2 is now active on `feature/task-2-retrieval-quality`; it combines Qdrant dense + native BM25 + RRF and lightweight Tavily Basic improvements. This branch is not merged and still requires CI plus owner local testing. Task 3 claim-verification redesign remains separate and untouched.
 
 ## 1. Purpose and execution order
 
@@ -13,11 +13,10 @@ This document transfers the complete current position of PaPEER into a fresh dev
 
 The next work must follow this order:
 
-1. **Task 2A — Qdrant document-retrieval precision** — diagnose and improve document candidate quality, ranking, redundancy and evidence coverage using a measured baseline.
-2. **Task 2B — Tavily web-retrieval quality and efficiency** — improve authority, freshness, result selection and repeated-search behaviour for ordinary web retrieval.
-3. **Task 3 — claim-verification redesign** — redesign the evidence-gathering and verdict process only after retrieval improvements are tested and accepted.
+1. **Task 2 — combined Qdrant + ordinary Tavily retrieval improvement** — implement the agreed dense + native BM25 + RRF path and lightweight Tavily Basic quality improvements on one feature branch; test and obtain owner acceptance before merging.
+2. **Task 3 — claim-verification redesign** — redesign the verification evidence-gathering and verdict process only after Task 2 is tested and accepted.
 
-Do not combine all of these into one large feature branch. Complete, test, document and merge each focused milestone before starting the next. Task 2A and 2B are separate logical workstreams; keep their changes attributable and measurable. Task 3 must not begin before both Task 2 workstreams are accepted.
+Task 2 is one implementation milestone and one feature branch. Keep Task 3 separate; do not modify the `verify_claim` path during Task 2.
 
 This ordering is intentional: streaming improves the user-facing interaction without changing the retrieval methodology; retrieval then improves the evidence foundation; claim verification depends on that evidence foundation.
 
@@ -131,75 +130,66 @@ This confirms visible streaming for a mixed retrieval turn; it is not a broad ac
 
 ### Local synchronization pending
 
-GitHub `main` was verified at merge commit `196e19e6f083fb535d05f6f2f138a36248751f45`. This development session cannot access the Windows checkout; the local sync is not claimed. Safely fast-forward local `main`, verify exact `HEAD`/`origin/main` SHA equality and a clean working tree, then stop development as requested. Task 2A, Task 2B and Task 3 remain planned and must not be started during this handoff.
+GitHub `main` was verified at merge commit `196e19e6f083fb535d05f6f2f138a36248751f45`. The owner subsequently reported completing the local `main` synchronization. The current development branch is `feature/task-2-retrieval-quality`; it must be fetched and tested locally before any merge. This chat cannot access the Windows checkout directly.
 
-## 6. Task 2A — Qdrant document-retrieval precision
+## 6. Task 2 — Qdrant and ordinary Tavily retrieval quality
 
-**Suggested branch:** `feature/qdrant-retrieval-precision`  
-**Status:** Planned; start only after the owner resumes development and the local `main` synchronization is verified.
+**Branch:** `feature/task-2-retrieval-quality`  
+**Status:** Implemented on the feature branch; GitHub CI and owner local validation pending. Not merged into `main`.
 
-### Observed reason for this work
+Task 2 combines the two retrieval workstreams. The branch keeps the existing retrieval agent, three-tool-call ceiling, Gemini model and embedding model. It improves how Qdrant and the ordinary Tavily tool return evidence. It does not modify claim verification.
 
-Meridian and DKGE questions generally retrieved useful document-specific evidence. The traces nevertheless showed repeat/overlapping retrieval of the same source/page and, in earlier tests, formatted and flattened versions of the same table. Task 1 now collapses identical table locations in the citation manifest, but that does not guarantee the Qdrant candidate set itself is free from redundant or poorly ranked passages.
+### 6.1 Qdrant target architecture
 
-Part 2's source-title filter is a bounded client-side post-filter. It can return fewer than k results if the requested title is not represented in its over-fetched candidate set. The relevance check is LLM-based and bounded; its judgement and evidence coverage need live measurement.
+`Dense vector prefetch + native BM25 text prefetch → Qdrant RRF fusion → existing deduplication/relevance/evidence selection`
 
-### Scope to investigate
+- Keep Gemini `gemini-embedding-001`, its 3,072-dimensional vectors, retrieval task types, cache namespace, cosine metric and default dense vector.
+- Add Qdrant-native BM25 scoring on the existing LangChain `page_content` payload field. Qdrant creates a full-text index with BM25 scoring enabled and computes keyword scores from text already stored in payloads.
+- Execute dense and BM25 prefetches in a single Qdrant Query API request and combine rankings with `Fusion.RRF`.
+- Keep the current `k` response limit and bounded candidate pool (larger only when exact source-title scoping is used).
+- Keep exact source-title scoping as bounded client-side filtering. Do not add a server-side metadata filter or require a new `metadata.title` index.
+- Keep the existing `_dedupe_docs`, relevance evaluator and evidence-preview path after retrieval. Do not add ColBERT, a cross-encoder, a second LLM reranker, or another embedding provider.
 
-1. Inspect Qdrant candidate traces for the same questions, including score, source, title, page, section, element type, chunk index and duplicate/overlap characteristics.
-2. Determine whether the main problem is embedding similarity, chunk granularity, candidate over-fetch, source-title filtering, duplicate passages, document diversity or relevance assessment. Do not assume a reranker is the answer.
-3. Improve evidence coverage for multi-part questions while reducing repeated chunks from the same page/table/location.
-4. Assess whether exact source selection behaves correctly in a chat containing several papers/documents, including cases where one named source has no candidate within the bounded over-fetch.
-5. Compare options only after establishing a baseline: current dense search, metadata-aware post-processing, diversified candidate selection, query variants, lightweight reranking or hybrid lexical+dense retrieval. Add complexity only when measured gains justify latency, cost and operational burden.
-6. Check whether the relevance evaluator is too lenient, too strict or missing one sub-question. Preserve the original question and current audit evidence.
-7. Keep source citation mappings consistent with the exact records selected for answer generation.
+### 6.2 Native BM25 index and protected data
 
-### Guardrails
+- The BM25 index is created lazily, once per active Qdrant session collection, on the first retrieval.
+- Existing `page_content` payloads are indexed in place. Do not recreate collections, re-upload documents, regenerate dense vectors, change point IDs, or change the ingestion pipeline.
+- The branch checks the Qdrant server version before creating the index. Native text-query/BM25 support requires server API 1.20.0 or newer. If the connected cluster is older or the payload field has an incompatible existing index, retrieval fails with an explicit compatibility error rather than deleting/replacing data or silently falling back to dense-only results.
+- The first retrieval against a previously unindexed session collection includes the one-time index-build operation and additional text-index storage. Subsequent searches reuse it; no second embedding model is invoked.
+- Qdrant server version and actual existing payload schema still need confirmation during the owner's local test. Do not assume the owner's Cloud cluster version from the Python client version.
 
-- Do not change gemini-embedding-001, its 3,072 dimension, task types or embedding cache namespace as part of an unplanned experiment.
-- Do not change existing Qdrant collection names, vector dimensions, distance metric, payload schema/indexes, point IDs or stored vectors without an explicit migration plan.
-- Preserve session isolation and all existing documents.
-- Do not modify document ingestion/chunking in the same change unless the trace proves ingestion is the cause and the owner explicitly approves the scope.
-- Keep the retrieval call ceiling and added LLM/API calls bounded; report latency and cost trade-offs.
-- Do not add a reranker, new external provider or hybrid index solely because it is fashionable.
+### 6.3 Ordinary Tavily retrieval
 
-### Evaluation
+- Keep Tavily and the existing Basic search mode, agent-selected result limit and graph call ceiling.
+- Improve the retrieval-agent instructions: formulate entity-specific and version-specific queries; prefer primary/official sources where appropriate; use `site:` only when the domain is known; disambiguate similarly named organizations/products; inspect returned content rather than trusting keyword overlap.
+- Preserve Tavily's returned order and score. Expose the score to the agent as a relevance hint, never as proof of truth or source authority. Do not introduce an arbitrary score threshold or custom score reranker.
+- Retain the exact original URL for citations; separately compute a canonical URL for deduplication (tracking parameters, host casing, optional `www.`, trailing slash and fragment normalization).
+- Deduplicate within one Tavily response and against Tavily pages already retrieved earlier in the same user turn.
+- Preserve available publication date and domain in evidence metadata/previews.
+- Do not enable Advanced search by default, fetch full page content for every result, add another provider, or add another LLM call.
 
-Use the existing Meridian policy and DKGE paper sessions plus a multi-document session if available. Include precise lookup, table/numeric, multi-part conceptual and cross-document/source-specific questions. Review actual candidate traces and graph audits, not only polished final answers.
+### 6.4 Task 2 validation and owner workflow
 
-Report at minimum: relevant evidence coverage, precision of the top-k candidates, duplicate/redundancy rate, source/page coverage for multi-part questions, citation-to-selected-record mapping, retrieval calls and end-to-end latency. Define practical acceptance criteria with the owner before implementation.
+The feature branch must pass CI, including tests for:
+- Qdrant server-version and existing-index compatibility guards.
+- Reuse of an existing compatible BM25 index.
+- Dense + BM25 prefetch, RRF fusion, metadata reconstruction and source-title filtering.
+- Tavily Basic mode, exact URL retention, canonical deduplication within and across searches, content checks, and source metadata in evidence previews.
+- Existing ingestion, retrieval, streaming, graph and citation tests.
 
-## 7. Task 2B — Tavily web-retrieval quality and efficiency
+The owner must then fetch/pull `feature/task-2-retrieval-quality` into the Windows working copy, preserve all local secrets/runtime files and existing Qdrant data, and run the application against existing sessions. At minimum, exercise:
+1. Meridian L3 bonus/manual question (tables, percentages, exact rows, document scope and missing numeric inputs).
+2. DKGE paper questions (technical terms, concepts and multi-chunk evidence).
+3. A specific exact-name/identifier/value question.
+4. A multi-document session with one explicitly named source.
+5. An ordinary Tavily current-information question that previously surfaced weak or unrelated sources.
+6. A mixed Qdrant + Tavily question.
 
-**Suggested branch:** `feature/tavily-retrieval-quality`  
-**Status:** Planned; start after Task 2A is accepted, unless the owner explicitly changes the sequence.
+Inspect Graph State/audit and actual result metadata, not just polished answers. Confirm the Qdrant cluster accepts the one-time BM25 index creation, retrieved candidates preserve page/table metadata, repeated URLs are suppressed, sources are relevant, citations resolve, and the app still restores existing sessions. Record latency and any one-time first-search index delay.
 
-### Observed reason for this work
+Do not merge to `main` until the owner confirms local functionality and accepts the results. If a test fails, preserve the branch and runtime data, diagnose the first failing layer, make a focused fix and rerun CI/local tests. Task 3 is blocked until Task 2 is accepted.
 
-The LangGraph SQLite persistence answer used third-party blogs/Q&A where official LangGraph documentation should have been preferred. The Gemini embedding-model answer mixed official documentation with outdated or experimental model names. In the latest SQLite retest, the audit showed two Tavily searches, including a targeted official-documentation search, but weak sources and a questionable constructor assertion still appeared in the final answer.
-
-This is an ordinary Tavily retrieval-path problem. It is separate from the claim-verification algorithm, which remains Task 3.
-
-### Scope to investigate
-
-1. Inspect raw Tavily results and queries in the per-turn audit, including title, exact URL, snippet, published date, score and search intent.
-2. Improve query formulation so it targets the relevant official documentation, primary source or original publication where appropriate.
-3. Evaluate authority and source class: official documentation/vendor references, primary research papers, standards/government sources, credible secondary analysis and low-quality/tertiary sources.
-4. Evaluate freshness: distinguish publication/update dates from event dates, current APIs from archived/experimental versions, and sources that are relevant but stale.
-5. Deduplicate repeated/near-identical results and canonicalize URL variants without discarding the exact source URLs needed for attribution.
-6. Reduce superficial query rewrites and repeated searches for the same information. Use evidence sufficiency and targeted missing-information searches to stop early.
-7. Improve the answer's source selection and uncertainty language; an authoritative source should support the exact API/version claim, not merely share the topic.
-
-### Guardrails and evaluation
-
-- Keep Task 2B focused on the ordinary retrieve route and its web_search tool. Do not redesign verify_claim query strategy or verdict methodology here.
-- Do not claim a source is official or current without inspecting its domain and content/date.
-- Do not treat Tavily relevance scores alone as proof of authority or truth.
-- Keep calls, retries, added model steps and latency bounded. No new provider without owner approval.
-- Test the LangGraph SQLite/checkpointer question and current Gemini embedding API/model questions, plus additional current-information queries selected with the owner.
-- Report source-authority mix, freshness/date coverage, relevant-primary-source hit rate, duplicate result rate, number of searches/tool calls, answer-source alignment and total latency.
-
-## 8. Task 3 — claim-verification redesign
+## 7. Task 3 — claim-verification redesign
 
 **Suggested branch:** `feature/claim-verification-redesign`  
 **Status:** Planned; do not begin until Task 2A and Task 2B are validated and accepted.
@@ -225,9 +215,9 @@ Task 1 improved traceability, not scientific verification quality. The recent mi
 
 ### Separation from Task 1 and Task 2
 
-Task 1 supplies traceable source records and audit trails. Task 2A improves Qdrant evidence retrieval; Task 2B improves ordinary Tavily web retrieval. Task 3 redesigns how those sources are discovered, compared and translated into a calibrated claim-verification outcome. Do not retroactively describe the current prototype as satisfying these goals.
+Task 1 supplies traceable source records and audit trails. Task 2 improves Qdrant and ordinary Tavily evidence retrieval. Task 3 separately redesigns how evidence is discovered, compared and translated into a calibrated claim-verification outcome. Do not retroactively describe the current verification prototype as satisfying those goals.
 
-## 9. Protected data and non-destructive Git rules
+## 8. Protected data and non-destructive Git rules
 
 Preserve all existing local and remote state:
 
@@ -243,16 +233,16 @@ Never use git clean, git reset --hard, destructive folder deletion or manual Qdr
 
 The app is personal-use only and has no authentication/per-user authorization boundary. Do not expose it as a public multi-user service as part of these milestones.
 
-## 10. Handoff checklist for the next chat
+## 9. Handoff checklist for the next chat
 
 1. Read README.md, PROJECT_HANDOFF.md, this document, RETRIEVAL_ANSWER_QUALITY.md, CITATION_GRAPH_STATE_TRACEABILITY.md, DOCUMENT_INGESTION.md and DOCKER_GUIDE.md.
 2. Inspect the current implementation and tests before any future changes. Main-chat streaming is complete and merged through PR #8; do not recreate or reimplement it.
 3. First complete the remaining safe local Git synchronization to merge commit `196e19e6f083fb535d05f6f2f138a36248751f45`. Inspect status, fast-forward-only pull `origin main`, and verify exact local/remote SHA equality. Preserve all ignored runtime data.
-4. After successful sync, stop development and take the planned break. Do not start Task 2A, Task 2B or Task 3 during this handoff.
-5. When the owner later resumes development, start with Task 2A on its own branch. Establish the Qdrant baseline first, including the Meridian bonus question and the relevant evidence/table candidates. Task 2B remains a separate later branch. Task 3 must wait until both Task 2 workstreams are accepted.
+4. Task 2 is active on `feature/task-2-retrieval-quality`. Review its commits and CI, then fetch the branch into the Windows checkout only after confirming the working tree is clean. Preserve all runtime and Qdrant data.
+5. Run the local tests and live retrieval checks listed in Section 6.4. Do not merge to `main` until the owner confirms the app works against existing sessions and accepts the results. If issues occur, diagnose and fix on this same feature branch. Task 3 must wait until Task 2 is accepted.
 6. Use actual graph-state traces, tests and measurable comparisons before modifying retrieval algorithms. Keep documentation synchronized with verified code.
 
-## 11. New-chat starter prompt
+## 10. New-chat starter prompt
 
 Use the following prompt in the new chat:
 
@@ -262,7 +252,7 @@ Use the following prompt in the new chat:
 >
 > First verify the local working tree. The latest verified GitHub main merge commit is 196e19e6f083fb535d05f6f2f138a36248751f45. Safely switch to main and fast-forward-only pull origin main, then verify local HEAD equals origin/main. If local tracked/untracked changes exist, stop and inspect rather than discarding them.
 >
-> Once synchronization is confirmed, stop and let the owner take a break. Do not start another milestone in this handoff. When the owner later explicitly resumes development, begin with Task 2A Qdrant retrieval precision on a separate feature branch. Establish measured baselines before changing retrieval algorithms. Include the new Meridian L3 bonus question: inspect exact Qdrant candidates, source/page/table/row coverage, duplicate/overlapping chunks, missing calculation inputs and answer evidence alignment. Task 2B Tavily quality/efficiency is a separate later branch; use the Meridian test’s unrelated Facebook/SEC records as a relevance/authority diagnostic. Task 3 claim-verification redesign must wait until Task 2A and 2B are accepted.
+> Task 2 is being developed on `feature/task-2-retrieval-quality`. Read the full current branch code and tests. The agreed Qdrant design is dense Gemini vectors + native BM25 on existing `page_content` payloads + Qdrant RRF fusion, followed by existing deduplication/evidence selection; no ColBERT/cross-encoder/LLM reranker. The agreed Tavily design keeps Basic search and improves query guidance, domain/date/score visibility and canonical URL deduplication within/across follow-up searches, without new providers or model calls. Preserve all existing local runtime files and Qdrant data. Fetch this feature branch into the Windows checkout only after checking for a clean working tree. Test Meridian L3 policy/table coverage, DKGE technical questions, exact-value lookups, named-source retrieval and ordinary Tavily questions. Do not merge to `main` until the owner accepts the local results. Task 3 claim-verification redesign must remain completely separate; do not change `verify_claim`.
 >
 > Use graph-state traces and test results rather than guessing, keep milestones separate, and update documentation only with verified implementation/results.
 
