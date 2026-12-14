@@ -1,6 +1,6 @@
 # PaPEER — Claim Verification Redesign (Task 3)
 
-**Status:** Feature-branch implementation; CI and owner local/live validation are pending.  
+**Status:** Feature-branch implementation complete for the current scope; GitHub Actions run [#153](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49342504201) passed **97 tests, 2 warnings** at code/test commit `67488301cfe12c0e07f569338e07df3abadaefb4`. Owner local/live validation is pending.  
 **Branch:** \`feature/claim-verification-redesign\`  
 **Base:** Task 2 merge commit \`28d7c7006bd1c588cad143c1a75cad101abd98a9\`  
 **Scope:** Claim-verification route only. This design does not replace ordinary RAG retrieval, ingestion, main-chat streaming or persistence.
@@ -70,11 +70,11 @@ The \`ClaimScopeExtraction\` schema records:
 | \`original_source_excerpt\` | Short exact passage copied from retrieved Qdrant content |
 | \`subclaims\` | Up to six testable pieces for compound claims |
 
-The extraction prompt instructs Gemini not to invent missing attributes. The Python validator retains scope fields only when they can be found in the user's question or the retrieved document text. The original-source excerpt must appear verbatim (after safe whitespace/case/typographic normalization) in an active-session Qdrant passage.
+The extraction prompt instructs Gemini not to invent missing attributes. The Python validator retains scope fields only when they can be found in the user's question or the retrieved document text. A generic instruction such as "check whether the paper's central finding is still valid" cannot become the proposition. If the claim is paraphrased from an original passage rather than stated verbatim in the query, it must retain matching numerical values and at least 70% of its non-stopword content anchors from the quoted passage; numerical changes fail closed. The original-source excerpt itself must appear verbatim (after safe whitespace/case/typographic normalization) in an active-session Qdrant passage.
 
 If structured extraction fails, the pipeline does **not** use the whole instruction (for example, "check whether this paper is still valid") as the claim. It fails closed with \`claim_found=false\`, records the extraction error type and returns an inconclusive result.
 
-If Qdrant is unavailable, a user-supplied explicit claim can still be searched on the web, but the answer says that the original passage was not located in the active session.
+Model-supplied subclaim IDs are not trusted: Python reassigns sequential unique IDs and removes duplicate normalized subclaim text before the evidence model sees them. If Qdrant is unavailable, a user-supplied explicit claim can still be searched on the web, but the answer says that the original passage was not located in the active session.
 
 ## 4. Active-session Qdrant handling
 
@@ -95,7 +95,7 @@ The four Tavily Basic search types are:
 | \`contradictory_or_qualifying_evidence\` | Find counterexamples, limits, failures or boundary conditions |
 | \`subsequent_work\` | Find follow-up work, extensions, later evaluations and new results |
 
-Queries retain the extracted paper title and exact claim terms when available. Search depth remains Basic; no Tavily Advanced search is used by default. Each call requests extracted raw page content and has a maximum of four results. At most ten unique external sources are passed to assessment after URL/paper deduplication.
+Queries retain the extracted paper title and exact claim terms when available. Search depth remains Basic; no Tavily Advanced search is used by default. Each call requests extracted raw page content and has a maximum of four results. At most ten unique external sources are passed to assessment after URL/paper deduplication. Results are interleaved by rank across the four search categories before applying this cap, so the first category cannot consume the entire source budget. The model-assessment context also interleaves active-session document records with web records; a large Qdrant result set cannot crowd every later-work source out of the bounded context.
 
 ### Source identity and publication metadata
 
@@ -105,7 +105,7 @@ Queries retain the extracted paper title and exact claim terms when available. S
 - The retained record preserves all source URLs and which query types returned it.
 - A Tavily-reported publication date is shown as reported metadata, not as an independently verified event date.
 - arXiv is labelled as a preprint copy with peer-review status unestablished. Publisher/venue-hosted pages are not automatically labelled peer-reviewed; acceptance status must be checked from the source itself.
-- Unknown or unverified publication types remain explicitly unknown.
+- Unknown or unverified publication types remain explicitly unknown. Recognized publisher/venue domains are matched on the exact host or a true subdomain boundary, not by arbitrary substring.
 
 Deduplication prevents multiple URLs for the same work from being counted as independent papers where a stable DOI/arXiv identity is available. It cannot infer every cross-domain paper identity when results expose no shared identifier.
 
@@ -140,11 +140,11 @@ A model-proposed relationship is not enough to influence the final verdict. A re
 4. It includes a verbatim contiguous quote of 8–35 words.
 5. That quote is present in the same record's extracted source-page text after normalization.
 6. For external web results, Tavily must have returned raw extracted page content. A search snippet alone is a discovery record, not a verifiable primary passage.
-7. If the source is the original paper itself (matched by exact title, explicit DOI/arXiv identifier or original-passage evidence ID), it is displayed as \`original_source\` and cannot count as independent confirmation.
+7. If the source is the original paper itself (matched by an exact normalized title or explicit DOI/arXiv identity), it is displayed as \`original_source\` and cannot count as independent confirmation. An exact quote found in a different uploaded document without a matching paper identity is labelled \`original_source_candidate\`; it remains visible for manual inspection but is not treated as the original paper and cannot affect the verdict.
 
 An invalid source ID is discarded. An invented/non-verbatim quote is marked \`unverified\`; the model's proposed supporting/contradicting relationship and its explanatory prose are not accepted. A model result that does not map to a known subclaim cannot influence the verdict.
 
-The quote check proves only that the excerpt exists in the returned text. It does not prove that the excerpt semantically entails the model's relationship label. Gemini still proposes the semantic relation; source quality, study comparability and interpretation must be inspected by the owner for high-impact claims. This is why the output includes the exact excerpt, source URL and study/source metadata rather than presenting an opaque score.
+The quote check proves only that the excerpt exists in the returned text. It does not prove that the excerpt semantically entails the model's relationship label. Gemini still proposes the semantic relation; source quality, study comparability and interpretation must be inspected by the owner for high-impact claims. Per-subclaim explanatory summaries are deterministic and do not reuse free-form model prose, but the source-by-source relationship and assessment still require human inspection. This is why the output includes the exact excerpt, source URL and study/source metadata rather than presenting an opaque score.
 
 ## 7. Verdict rules
 
@@ -168,7 +168,7 @@ For compound claims, each subclaim receives a separate outcome; the overall verd
 The final answer is deterministic formatting from the verifier state; it does not invoke a third Gemini generation call. It includes:
 
 1. The extracted claim and retained scope fields.
-2. Whether the exact original passage was found in the active session's uploaded material.
+2. Whether the exact original passage was found in an identity-matched original paper in the active session, or only in an unconfirmed candidate document.
 3. Subclaim outcomes.
 4. Evidence matrix with source IDs, relationship, directness, source type/date, exact accepted quotation and URL.
 5. Search coverage (Qdrant status, Tavily query attempts/successes, result counts and number of records with raw page content).
@@ -198,17 +198,21 @@ New \`tests/test_claim_verification.py\` is intended to cover:
 - no Qdrant call or collection creation when the collection is missing;
 - four focused Tavily Basic calls and raw-content request parameters;
 - DOI/arXiv mirror deduplication without extracting a cited DOI from arbitrary page body text;
-- exact scope field retention and subclaim extraction;
+- exact scope field retention, numerical-anchor checks for claims paraphrased from the original excerpt, generic instruction rejection and duplicate-safe sequential subclaim IDs;
+- fair distribution of the ten-source result budget across the four search categories and fair allocation of assessment context between active-session documents and later web evidence;
+- original-paper title/DOI/arXiv identity matching, including an unconfirmed-candidate state when a secondary document contains the same quotation;
 - source ID validation, subclaim ID validation and 8–35 word exact quote checks;
 - snippets without raw extracted content cannot affect the verdict;
-- invalid quotes cannot change the verdict or retain model-proposed explanatory prose;
+- invalid quotes cannot change the verdict or retain model-proposed explanatory prose; subclaim summaries are deterministic;
 - support and contradiction produce a partially supported result;
 - empty searches, query failures and extraction failure remain inconclusive;
+- publisher-domain classification uses exact host boundaries, and source mirror counts remain accurate when snippet previews are capped;
+- claim-verification router prompt includes direct verify/test/challenge requests, not only the phrase "still valid";
 - the original paper cannot count as its own independent confirmation.
 
 Existing \`tests/test_rag_graph.py\` and \`tests/test_main_chat_streaming.py\` also cover the graph wrapper, citations/source-map mapping, graph audit and the unchanged claim-verification display path.
 
-CI compilation and the full test suite are still required. A passing mocked suite does not prove that the live Gemini/Tavily/Qdrant integration returns accurate science.
+GitHub Actions run [#153](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49342504201) passed **97 tests, 2 warnings**, including Python compilation, parser import smoke checks and the full mocked suite. The test suite does not exercise the owner's live Gemini/Tavily/Qdrant accounts. Owner local and live validation is still required before merge.
 
 ## 10. Owner local acceptance plan
 
