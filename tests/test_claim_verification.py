@@ -1212,6 +1212,15 @@ def test_source_title_inference_uses_query_topic_and_rejects_ambiguous_multi_doc
     )
     assert ambiguous is None
 
+    # A single returned result must not be selected just because it is the
+    # only candidate in the top-k set when several papers are uploaded.
+    irrelevant_only = _infer_target_document_title(
+        "Are DKGE's link-prediction results independently reproduced?",
+        [docs[1]],
+        [dkge_title, gpt_title, manual_title],
+    )
+    assert irrelevant_only is None
+
 
 def test_fallback_requires_a_result_sentence_relevant_to_the_verification_question():
     source = {
@@ -1248,3 +1257,32 @@ def test_original_paper_matching_handles_publisher_and_repository_title_suffixes
     }
 
     assert _matches_original_paper(source, scope) is True
+
+
+
+def test_publisher_and_university_mirrors_are_removed_before_external_source_budget():
+    scope = {
+        "paper_title": "Efficiently Embedding Dynamic Knowledge Graphs",
+        "paper_identifiers": ["arXiv:1910.06708"],
+    }
+    mirror_results = [
+        {
+            "title": "Efficiently Embedding Dynamic Knowledge Graphs - Aalborg University's Research Portal",
+            "url": "https://vbn.aau.dk/en/publications/efficiently-embedding-dynamic-knowledge-graphs",
+            "content": "Repository record for the original paper.",
+            "raw_content": "Original paper abstract and metadata.",
+        },
+        {
+            "title": "Efficiently Embedding Dynamic Knowledge Graphs - ScienceDirect",
+            "url": "https://www.sciencedirect.com/science/article/abs/pii/S0950705122005548",
+            "content": "Publisher record for the original paper.",
+            "raw_content": "Original paper abstract and metadata.",
+        },
+    ]
+
+    results = _normalise_search_batches(
+        [("subsequent_work", mirror_results)],
+        scope=scope,
+    )
+
+    assert results == []
