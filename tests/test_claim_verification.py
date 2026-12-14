@@ -450,6 +450,16 @@ def test_original_paper_search_mirror_is_never_counted_as_independent_confirmati
     assert result["claim_verdict_code"] == "inconclusive"
 
 
+def test_subclaim_cannot_change_named_dataset_or_reverse_comparison_direction():
+    scope = _scope_payload()
+    scope["subclaims"] = [
+        {"id": "C1", "text": "Model X version 2 achieved 92% accuracy on Dataset Z."},
+        {"id": "C2", "text": "Model X version 2 scored below Baseline Z under protocol P."},
+    ]
+    result, _ = _run(scope=scope, search_results=[], assessments=[])
+    assert result["claim_scope"]["subclaims"] == [{"id": "C1", "text": CLAIM}]
+
+
 def test_secondary_or_unknown_study_design_cannot_determine_the_verdict():
     for study_design in ("survey_or_review", "secondary_summary", "documentation", "other", "unknown"):
         result, _ = _run(
@@ -745,10 +755,26 @@ def test_extracted_claim_must_match_the_quoted_original_passage_scope():
             "content": document_text,
         }],
     )
-
     assert result["original_source_found"] is False
     assert result["claim_found"] is False
     assert result["claim_text"] == ""
+
+    # A changed named dataset is also a scope change, even when most other
+    # claim words and all numerical values remain the same.
+    payload["claim_text"] = (
+        "On Dataset Z, Model X version 2 achieved 92% accuracy under protocol P, "
+        "exceeding Baseline Z by four percentage points."
+    )
+    changed_dataset = _validate_scope(
+        payload,
+        "Check whether Paper X's reported claim remains correct.",
+        [{
+            "evidence_id": "S1",
+            "content": document_text,
+        }],
+    )
+    assert changed_dataset["claim_found"] is False
+    assert changed_dataset["claim_text"] == ""
 
 
 def test_assessment_context_interleaves_original_documents_and_later_web_evidence():

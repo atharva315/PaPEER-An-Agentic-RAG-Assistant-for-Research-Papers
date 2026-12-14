@@ -113,6 +113,56 @@ _CLAIM_STOP_WORDS = {
 }
 
 
+def _named_scope_anchors(value: str) -> set[tuple[str, str]]:
+    """Capture named dataset/model/baseline/protocol labels as high-salience anchors."""
+    return {
+        (match.group(1).casefold(), match.group(2).casefold())
+        for match in re.finditer(
+            r"\b(dataset|model|baseline|protocol|benchmark|corpus|split|task|method|version)\s+"
+            r"([A-Za-z0-9][A-Za-z0-9._-]*)",
+            str(value or ""),
+            flags=re.IGNORECASE,
+        )
+    }
+
+
+def _polarity_markers(value: str) -> set[str]:
+    return set(re.findall(
+        r"\b(?:not|no|never|without|cannot|can't|couldn't|doesn't|didn't|"
+        r"isn't|wasn't|fails?|failed|failure)\b",
+        _normalise_text(value),
+    ))
+
+
+def _comparison_directions(value: str) -> set[str]:
+    groups = {
+        "positive_comparison": {
+            "above", "higher", "greater", "exceed", "exceeds", "exceeding",
+            "exceeded", "outperform", "outperforms", "outperforming",
+            "outperformed", "better", "superior", "more",
+        },
+        "negative_comparison": {
+            "below", "lower", "less", "underperform", "underperforms",
+            "underperformed", "worse", "inferior", "fewer",
+        },
+        "increase": {
+            "increase", "increases", "increased", "increasing", "rise",
+            "rises", "rose", "improve", "improves", "improved", "improving",
+        },
+        "decrease": {
+            "decrease", "decreases", "decreased", "decreasing", "decline",
+            "declines", "declined", "reduce", "reduces", "reduced", "reducing",
+        },
+        "equality": {"same", "equal", "equals", "equivalent"},
+    }
+    words = set(re.findall(r"[a-z]+", _normalise_text(value)))
+    return {
+        direction
+        for direction, variants in groups.items()
+        if words & variants
+    }
+
+
 def _claim_matches_original_excerpt(claim_text: str, source_excerpt: str) -> bool:
     """Conservatively link a paraphrased extracted claim to its quoted source."""
     claim = _normalise_text(claim_text)
@@ -126,6 +176,12 @@ def _claim_matches_original_excerpt(claim_text: str, source_excerpt: str) -> boo
     # that silently changes them.
     claim_numbers = re.findall(r"(?<![a-z])\d+(?:\.\d+)?%?", claim)
     if any(number not in excerpt for number in claim_numbers):
+        return False
+    if not _named_scope_anchors(claim).issubset(_named_scope_anchors(excerpt)):
+        return False
+    if _polarity_markers(claim) != _polarity_markers(excerpt):
+        return False
+    if _comparison_directions(claim) != _comparison_directions(excerpt):
         return False
 
     claim_terms = {
@@ -199,44 +255,14 @@ def _subclaim_is_grounded_in_claim(subclaim_text: str, claim_text: str) -> bool:
     if not child_numbers.issubset(parent_numbers):
         return False
 
-    # A subclaim must not silently add or remove a negation or reverse the
-    # parent claim's comparison direction.
-    polarity_pattern = (
-        r"\b(?:not|no|never|without|cannot|can't|couldn't|doesn't|didn't|"
-        r"isn't|wasn't|fails?|failed|failure)\b"
-    )
-    comparison_groups = {
-        "positive_comparison": {
-            "above", "higher", "greater", "exceed", "exceeds", "exceeding",
-            "exceeded", "outperform", "outperforms", "outperforming",
-            "outperformed", "better", "superior", "more",
-        },
-        "negative_comparison": {
-            "below", "lower", "less", "underperform", "underperforms",
-            "underperformed", "worse", "inferior", "fewer",
-        },
-        "increase": {
-            "increase", "increases", "increased", "increasing", "rise",
-            "rises", "rose", "improve", "improves", "improved", "improving",
-        },
-        "decrease": {
-            "decrease", "decreases", "decreased", "decreasing", "decline",
-            "declines", "declined", "reduce", "reduces", "reduced", "reducing",
-        },
-        "equality": {"same", "equal", "equals", "equivalent"},
-    }
-
-    def comparison_directions(value: str) -> set[str]:
-        words = set(re.findall(r"[a-z]+", value))
-        return {
-            direction
-            for direction, variants in comparison_groups.items()
-            if words & variants
-        }
-
-    if set(re.findall(polarity_pattern, child)) != set(re.findall(polarity_pattern, parent)):
+    # Named entities, negation and direction are scope anchors. A subclaim may
+    # omit a parent condition while isolating one component, but cannot invent a
+    # different dataset/model/baseline or reverse the proposition's polarity.
+    if not _named_scope_anchors(child).issubset(_named_scope_anchors(parent)):
         return False
-    if not comparison_directions(child).issubset(comparison_directions(parent)):
+    if _polarity_markers(child) != _polarity_markers(parent):
+        return False
+    if not _comparison_directions(child).issubset(_comparison_directions(parent)):
         return False
 
     overlap = len(child_terms & parent_terms) / len(child_terms)
