@@ -735,7 +735,8 @@ The branch replaces dense-only retrieval in `backend/vector_store.search()` with
 - An older server or incompatible pre-existing index causes a clear compatibility error; the branch does not delete or replace an incompatible index.
 - If an existing text index on `page_content` is present without BM25 scoring, the branch preserves its tokenizer, lowercase, phrase-matching and other existing index settings while enabling BM25 scoring. If the settings cannot be read safely, it stops rather than rebuilding with guessed defaults.
 - The one-time index build adds work on the first search of a collection and extra index storage. It does not add a second Gemini embedding call or external reranker.
-- The actual Qdrant Cloud server version and existing payload index schema must be verified during local testing. Each returned chunk carries internal retrieval metadata; the tool preview and turn audit record Dense + native BM25, RRF fusion, server version, index-created/reused status, candidate limit, source-filter mode and RRF scores.
+- The owner's live Meridian rerun verified the current cluster as Qdrant 1.20.3, with Dense + native BM25, RRF fusion, BM25 index reuse, a 24-candidate named-source pool and bounded client-side source filtering. Relevant results included Section 10.3, the L3 target table and the rating multiplier table. The source map still contains a small amount of unrelated retrieval noise, but the answer cites only the supporting records; no further Qdrant tuning is planned at this stage.
+- Each returned chunk carries internal retrieval metadata; the tool preview and turn audit record Dense + native BM25, RRF fusion, server version, index-created/reused status, candidate limit, source-filter mode and RRF scores.
 
 ### 16.3 Ordinary Tavily retrieval improvements
 
@@ -745,6 +746,10 @@ The branch replaces dense-only retrieval in `backend/vector_store.search()` with
 - Preserves exact original URLs for citation references and stores canonical URLs separately.
 - Removes tracking-only URL differences for deduplication and suppresses repeated Tavily pages across follow-up searches in the same user turn.
 - Stores/displays domain, publication date and relevance score when supplied.
+- Adds optional `entity_name` to the Tavily tool schema. For an explicitly named organization/company/product/person/project/paper, the agent supplies the shortest distinctive exact name (e.g. `Meridian Arcworks`).
+- A result must match the named entity in its title, content or URL (including a compact domain form) before it can enter answer evidence. A shared generic token such as `Meridian` alone does not qualify when the requested entity is `Meridian Arcworks`.
+- Entity-mismatched pages are reported in the tool result and retained in Graph State with `excluded_entity_mismatch=true` for follow-up URL deduplication. `_dedupe_docs` removes them before relevance assessment, answer-context construction and citation-manifest creation.
+- Matched result previews and citation manifests carry entity-match provenance; tool-call audit records `entity_name` and the rejected-hit summary.
 - Does not enable Advanced search by default, fetch all raw page content, replace Tavily, or add a second reranking model.
 
 ### 16.4 Scope exclusions
@@ -755,6 +760,8 @@ The branch replaces dense-only retrieval in `backend/vector_store.search()` with
 
 ### 16.5 Validation and handoff protocol
 
-The new `tests/test_task2_retrieval.py` covers BM25 index compatibility/reuse, hybrid prefetch + RRF, metadata preservation, bounded client-side source-title filtering, retrieval trace metadata, Basic Tavily mode, source metadata and URL deduplication. Existing tests must continue passing in CI.
+The new `tests/test_task2_retrieval.py` covers BM25 index compatibility/reuse, hybrid prefetch + RRF, metadata preservation, bounded client-side source-title filtering, retrieval trace metadata, Tavily Basic mode, canonical URL deduplication, named-entity mismatch rejection, matched-result provenance and rejected-URL deduplication across retries. The fixture `tests/fixtures/tavily_entity_mismatch_results.json` preserves the earlier three-result Meridian failure case.
+
+Latest GitHub Actions run #121 passed **70 tests** (2 warnings); Qdrant SDK BM25 model check, parser imports and compile checks also passed. The Qdrant portion is locally retested and paused. The owner must now locally validate live Tavily behaviour with the configured API before Task 2 can be merged.
 
 After CI, the owner will fetch `feature/task-2-retrieval-quality` into `C:\PaPEER\rag-papeer-project-main`, inspect and protect the working tree and runtime files, and test against existing sessions/Qdrant collections. Do not merge to `main` until local validation and owner acceptance. If any issue occurs, keep work on this feature branch and diagnose before changing more code.
