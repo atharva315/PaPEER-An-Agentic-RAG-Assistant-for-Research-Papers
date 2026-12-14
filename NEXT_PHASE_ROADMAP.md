@@ -44,9 +44,7 @@ The final Task 1 implementation also fixed a subtle audit bug: citations written
 
 ### Local Git synchronization status
 
-The owner previously verified local `main` and `origin/main` at `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`; that is historical only. After PR #8, GitHub `main` was verified at `196e19e6f083fb535d05f6f2f138a36248751f45`. This session cannot access the Windows folder, so local `HEAD` has not been verified at the merge SHA.
-
-The remaining operation is a clean-tree, fast-forward-only pull of `origin main`, then verification that local `HEAD` equals `origin/main`. Preserve all local runtime data. If the working tree is dirty, stop and inspect instead of overwriting changes.
+After PR #8, GitHub `main` was verified at `196e19e6f083fb535d05f6f2f138a36248751f45`. The owner subsequently reported completing the local `main` sync before the planned break. This chat cannot inspect the Windows working tree directly. The current feature branch must now be fetched locally after a clean-tree check; do not merge to `main` until local testing and owner acceptance. Preserve all local runtime data.
 
 ## 3. Latest Task 1 live retest — five mixed questions
 
@@ -54,12 +52,12 @@ The owner reviewed the generated answers together with the full LangGraph state 
 
 | Test | Route and observed result | Interpretation / remaining follow-up |
 |---|---|---|
-| Meridian performance bonus | Qdrant retrieval. The final result was correct: ₹1,72,800. The source manifest no longer emitted duplicate source entries for the same page-6 bonus table location. | Task 1 source grouping worked. Continue watching candidate-level duplicate/redundant retrieval in Task 2A; source-manifest deduplication does not itself guarantee optimal Qdrant ranking. |
-| DKGE entity/relation contexts and paths | Qdrant retrieval. One source ID, [S1], represented the same ArXiv HTML paper with seven contributing chunk indexes. | Source grouping and chunk-index traceability worked. Some explanatory repetition remained in the answer; answer concision and retrieval evidence selection can be reviewed in Task 2A, without treating this as a Task 1 blocker. |
-| LangGraph SQLite persistence/checkpointer/thread_id | Tavily retrieval. The audit captured two searches, including a targeted official-documentation query, and the answer/source records mapped. The answer still included weak/tertiary material and a questionable constructor claim. | Traceability is working, but the answer demonstrates Task 2B work: prefer authoritative/official sources, distinguish supported API statements from uncertain claims, and avoid weak sources dominating the synthesis. |
+| Meridian performance bonus | Qdrant retrieval. The final result was correct: ₹1,72,800. The source manifest no longer emitted duplicate source entries for the same page-6 bonus table location. | Task 1 source grouping worked. Continue watching candidate-level duplicate/redundant retrieval in Task 2; source-manifest deduplication does not itself guarantee optimal Qdrant ranking. |
+| DKGE entity/relation contexts and paths | Qdrant retrieval. One source ID, [S1], represented the same ArXiv HTML paper with seven contributing chunk indexes. | Source grouping and chunk-index traceability worked. Some explanatory repetition remained in the answer; answer concision and retrieval evidence selection can be reviewed in Task 2, without treating this as a Task 1 blocker. |
+| LangGraph SQLite persistence/checkpointer/thread_id | Tavily retrieval. The audit captured two searches, including a targeted official-documentation query, and the answer/source records mapped. The answer still included weak/tertiary material and a questionable constructor claim. | Traceability is working, but the answer demonstrates Task 2 work: prefer authoritative/official sources, distinguish supported API statements from uncertain claims, and avoid weak sources dominating the synthesis. |
 | Verify the DKGE paper claim about longer relation paths | verify_claim. Four unique web/paper source records were retained, the original arXiv paper identity was canonicalized across URL variants, and all emitted source IDs mapped. The verdict was inconclusive rather than claiming the original finding was proved. | Task 1 traceability worked. The search coverage, primary-paper inspection and evidence-comparison method remain Task 3. |
 | Explain softmax | direct_answer. No retrieval calls or citation manifest were used; the answer and numerical example were appropriate. | The direct-answer path remains a no-retrieval path; streamed direct-answer text is covered by mocked and compiled-graph/SQLite CI. |
-| Meridian L3 bonus + official update check (streaming acceptance) | Owner confirmed progressive output. The final response mapped three manual records: formula/section and the L3 target/multiplier tables (pages 6 and 14); it also returned three Tavily records—one Facebook post about Meridian Health Services and two SEC exhibits for unrelated agreements. | Main-chat streaming is visibly working on a mixed Qdrant+Tavily turn. Task 2A baseline: confirm which formula and table rows/chunks were candidates, whether the required CTC/rating/company multiplier values exist, and whether the final answer identifies missing inputs. Task 2B baseline: investigate why unrelated web records are candidates and measure topic relevance, authority and freshness. Do not treat the unrelated web records or absence of an official result as proof that no Meridian Arcworks policy update exists. |
+| Meridian L3 bonus + official update check (streaming acceptance) | Owner confirmed progressive output. The final response mapped three manual records: formula/section and the L3 target/multiplier tables (pages 6 and 14); it also returned three Tavily records—one Facebook post about Meridian Health Services and two SEC exhibits for unrelated agreements. | Main-chat streaming is visibly working on a mixed Qdrant+Tavily turn. Task 2 baseline: confirm which formula and table rows/chunks are candidates, whether the required CTC/rating/company multiplier values exist, whether the final answer identifies missing inputs, and why unrelated web records appear. Do not treat the unrelated web records or absence of an official result as proof that no Meridian Arcworks policy update exists. |
 
 This is a qualitative, five-question functional retest, not a statistically representative accuracy benchmark. It establishes that the tested paths ran and that the trace records were useful; it does not certify general factual accuracy.
 
@@ -81,10 +79,10 @@ The current retrieval path is already more capable than the original baseline:
 - The retrieval agent uses automatic tool choice and may stop when evidence is sufficient.
 - At most three sequential tool calls are allowed in a retrieval cycle.
 - One query rewrite is allowed when relevance checking judges the evidence insufficient/off-topic; useful first-pass evidence is retained.
-- Qdrant title scoping uses bounded client-side filtering over one ordinary similarity search because existing collections cannot be assumed to have a payload index.
+- The merged `main` baseline used dense similarity search with bounded client-side title filtering. The Task 2 feature branch adds native BM25 text prefetch on the existing `page_content` payload and RRF fusion, while retaining bounded title filtering.
 - Evidence is deduplicated and bounded before the final answer, with source labels and a deterministic source map.
 
-Part 2 is implemented and merged. Task 2A/2B are follow-on quality improvements; do not rewrite the entire Part 2 architecture without identifying a concrete failure in the trace.
+Part 2 is implemented and merged. Task 2 is the focused retrieval-quality improvement currently in progress; do not rewrite the entire Part 2 architecture without identifying a concrete failure in the trace.
 
 ### 4.3 Task 1 traceability boundaries
 
@@ -192,7 +190,7 @@ Do not merge to `main` until the owner confirms local functionality and accepts 
 ## 7. Task 3 — claim-verification redesign
 
 **Suggested branch:** `feature/claim-verification-redesign`  
-**Status:** Planned; do not begin until Task 2A and Task 2B are validated and accepted.
+**Status:** Planned; do not begin until combined Task 2 is validated and accepted.
 
 ### Existing prototype and observed limitations
 
