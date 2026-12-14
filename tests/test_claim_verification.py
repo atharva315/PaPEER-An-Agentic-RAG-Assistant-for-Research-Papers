@@ -16,6 +16,9 @@ from backend.claim_verification import (
     _validate_scope,
     _build_search_queries,
     _requested_source_title,
+    _infer_target_document_title,
+    _fallback_claim_scope_from_documents,
+    _matches_original_paper,
     _scope_prompt,
     _detect_secondary_source,
     _named_scope_anchors,
@@ -1151,3 +1154,97 @@ def test_original_paper_mirrors_are_excluded_before_the_external_source_cap():
 
     assert len(results) == 1
     assert results[0]["title"] == "Independent later evaluation"
+
+
+
+def test_claim_extraction_failure_uses_only_a_verbatim_result_sentence_from_the_selected_source():
+    result, captured = _run(
+        scope=RuntimeError("simulated structured-output provider failure"),
+        available_documents=["Paper X"],
+        user_query="Verify the main claims of Paper X.",
+    )
+
+    assert result["claim_scope"]["claim_found"] is True
+    assert result["claim_scope"]["extraction_status"].startswith(
+        "fallback_source_sentence_after_failed:RuntimeError"
+    )
+    assert result["claim_scope"]["original_source_excerpt"] == result["claim_scope"]["claim_text"]
+    assert result["claim_scope"]["original_source_found"] is True
+    assert len(captured["tavily_calls"]) == 4
+    assert any(item["provider"] == "local_source_fallback" for item in result["verification_trace"])
+    assert result["claim_coverage"]["claim_extraction_status"].startswith(
+        "fallback_source_sentence_after_failed:RuntimeError"
+    )
+
+
+def test_source_title_inference_uses_query_topic_and_rejects_ambiguous_multi_document_matches():
+    from langchain_core.documents import Document
+
+    dkge_title = "[1910.06708] Efficiently Embedding Dynamic Knowledge Graphs"
+    gpt_title = "[2303.08774] GPT-4 Technical Report"
+    manual_title = "Meridian Arcworks Employee Policy Manual"
+    docs = [
+        Document(
+            page_content="DKGE evaluates link prediction on dynamic knowledge graphs and reports online update efficiency.",
+            metadata={"title": dkge_title},
+        ),
+        Document(
+            page_content="GPT-4 is evaluated on academic and professional benchmarks.",
+            metadata={"title": gpt_title},
+        ),
+        Document(
+            page_content="The policy manual defines employee leave and workplace benefits.",
+            metadata={"title": manual_title},
+        ),
+    ]
+
+    selected = _infer_target_document_title(
+        "Are DKGE's link-prediction results independently reproduced?",
+        docs,
+        [dkge_title, gpt_title, manual_title],
+    )
+    assert selected == dkge_title
+
+    ambiguous = _infer_target_document_title(
+        "Are the paper's results independently reproduced?",
+        docs,
+        [dkge_title, gpt_title, manual_title],
+    )
+    assert ambiguous is None
+
+
+def test_fallback_requires_a_result_sentence_relevant_to_the_verification_question():
+    source = {
+        "title": "Paper X",
+        "section": "4. Experimental results",
+        "identifiers": ["arXiv:2601.00001"],
+        "url": "https://arxiv.org/abs/2601.00001",
+        "content": ORIGINAL_PASSAGE,
+    }
+
+    fallback = _fallback_claim_scope_from_documents(
+        "Verify the main claims of arXiv:2601.00001.",
+        [source],
+    )
+    assert fallback is not None
+    assert fallback["claim_text"] == ORIGINAL_PASSAGE
+    assert fallback["original_source_excerpt"] == ORIGINAL_PASSAGE
+
+    unrelated = _fallback_claim_scope_from_documents(
+        "Did the paper's clinical mortality result replicate?",
+        [source],
+    )
+    assert unrelated is None
+
+
+def test_original_paper_matching_handles_publisher_and_repository_title_suffixes():
+    scope = {
+        "paper_title": "Efficiently Embedding Dynamic Knowledge Graphs",
+        "paper_identifiers": ["arXiv:1910.06708"],
+    }
+    source = {
+        "title": "Efficiently Embedding Dynamic Knowledge Graphs - Aalborg University's Research Portal",
+        "source_identity": "url:https://vbn.aau.dk/en/publications/efficiently-embedding-dynamic-knowledge-graphs",
+    }
+
+    assert _matches_original_paper(source, scope) is True
