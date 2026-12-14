@@ -1,0 +1,30 @@
+{
+  "case_id": "meridian_arcworks_official_bonus_policy_update",
+  "optimized_query": "Meridian Arcworks policy manual performance bonus update",
+  "entity_name": "Meridian Arcworks",
+  "results": [
+    {
+      "title": "Kat Kidd - Meridian Update: I have now reviewed Meridian Health Services",
+      "url": "https://www.facebook.com/kat.kidd.2025/posts/meridian-update-i-have-now-reviewed-meridian-health-services-newest-form-990-in-/27893310900278758",
+      "content": "A social media post discussing Meridian Health Services' Form 990 and a performance bonus. It does not mention Meridian Arcworks.",
+      "score": 0.43476126
+    },
+    {
+      "title": "Exhibit",
+      "url": "https://sec.gov/Archives/edgar/data/1690769/000169076919000059/exhibit107-amr.htm",
+      "content": "A 2019 corporate agreement states that quarterly regular bonuses are paid to Meridian and allocated among its consultants and other employees. It does not mention Meridian Arcworks.",
+      "score": 0.43062615
+    },
+    {
+      "title": "Exhibit",
+      "url": "https://www.sec.gov/Archives/edgar/data/1518403/000151840319000021/exhibit107-amr.htm",
+      "content": "A separate 2019 corporate agreement contains a similar regular-bonus clause involving Meridian and consultants. It does not mention Meridian Arcworks.",
+      "score": 0.4290705
+    }
+  ],
+  "expected": {
+    "accepted_results": 0,
+    "excluded_results": 3,
+    "reason": "The returned hits refer to other Meridian entities or unrelated corporate agreements; none matches the requested named entity Meridian Arcworks."
+  }
+}
