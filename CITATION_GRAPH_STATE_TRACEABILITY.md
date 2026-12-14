@@ -2,7 +2,7 @@
 
 **Working branch:** `feature/citation-graph-state-traceability`  
 **Base commit:** `710e557ccdd208b71f7a27adc131c1f4b8113f9e`  
-**Status:** Implementation is on the feature branch. GitHub Actions passed 43 tests on code commit `bced78012b35c76050e84ca5e2811d8f4d77cddd` in run [49158401909](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49158401909), including parser smoke tests and compilation. The first five live questions exposed duplicate same-location citations and a missing-inline-citation case; targeted fixes are committed. Local retesting is pending. The feature is not merged into main.  
+**Status:** The closure implementation is on `feature/citation-graph-state-traceability`; it is not merged into `main`. GitHub Actions passed 46 tests on commit `32316b4f308d8d7da40f53c33f723110baed419f` in run [49229146995](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49229146995), including parser smoke tests and compilation. A further assertion now checks that alternate returned arXiv/Semantic Scholar URLs remain visible in the source map; its latest CI result is pending verification. Seven live questions exposed and validated retrieval and direct-answer behaviour, while Test 6 uncovered the claim-verification citation gap that this closure patch addresses. Local mixed retesting is pending. The feature is not merged into `main`.  
 **Scope:** Task 1 — source-ID mapping in user-facing answers and per-turn LangGraph evidence/audit records.
 
 ## 1. Goals
@@ -40,11 +40,16 @@ Tavily's existing result title, URL, publication date (if supplied), score (if s
 
 ### Claim-verification route
 
-The existing general-web and ArXiv-targeted search workflow is not redesigned in this task. Its returned results are now retained in state as a bounded, URL-deduplicated list with title, URL, snippet, publication date, score and the search type(s) that returned each result.
+The general-web and ArXiv-targeted Tavily search workflow remains unchanged in its query strategy, but its evidence traceability is strengthened:
 
-When the structured verdict names a paper whose URL exactly matches a returned result, PaPEER appends the corresponding `[W#]` label and adds a Web search source map. A paper URL that cannot be matched to a returned result is explicitly marked as having no search-result mapping; it is not assigned an invented ID.
+- Results are grouped by canonical paper identity. arXiv abstract, HTML, PDF and Ar5iv URL forms for the same arXiv ID share one `[W#]` source ID.
+- Every exact returned URL is retained in `source_urls` and displayed as an alternate URL in the source map; search types, snippets, publication date and score are retained.
+- Superseding-paper URL matching uses canonical source identity rather than exact URL string equality.
+- When no superseding papers are identified, the answer still cites the returned search-result records in a clearly labelled section. It explicitly describes the outcome as limited to the returned search set, not proof that the original claim remains correct.
+- The guarded citation validation/repair step runs after both `retrieve` and `verify_claim` answer generation. It accepts a repair only when all IDs map and the original wording remains unchanged apart from citation markers/whitespace.
+- `verification_trace` records each Tavily query, search type, raw result count and unique-source count. The same trace is included in the per-turn audit and Latest Graph State serializer.
 
-The claim-verification algorithm, verdict categories and query formulation remain future work in the agreed roadmap.
+The claim-verification search/query strategy, source-authority ranking, verdict taxonomy and broader research-evaluation method remain future work; this task improves citation mapping and execution traceability, not the scientific reliability of the verdict.
 
 ### Direct-answer route
 
@@ -61,13 +66,14 @@ Each completed turn records:
 - Original user question and selected route.
 - Retrieval tool calls, safe arguments and bounded tool-result previews for the active turn.
 - Retrieval queries and claim-verification search queries.
+- Per-search verification trace: provider, search type, query, raw result count and unique-source counts.
 - Retrieval-attempt count and query-rewrite count.
 - Relevance result and explanation.
 - Citation manifest supplied to answer generation.
 - Inline citation IDs, unmapped citation IDs, a missing-inline-citation flag and citation-repair attempted/succeeded flags.
 - A bounded answer preview.
 
-The normal state fields `citation_manifest`, `verification_results` and `verification_queries` expose the latest turn directly. The `turn_audit` list provides the recent turn history. The app serializer exposes these fields through the existing Latest Graph State expander.
+The normal state fields `citation_manifest`, `verification_results`, `verification_queries` and `verification_trace` expose the latest turn directly. The `turn_audit` list provides the recent turn history. The app serializer exposes these fields through the existing Latest Graph State expander.
 
 Old checkpoint records remain readable. Older turns are not retroactively assigned manifests because their original retrieved documents/tool results may not be available in the old checkpoint snapshot. Audit records begin with turns executed after this branch is deployed.
 
