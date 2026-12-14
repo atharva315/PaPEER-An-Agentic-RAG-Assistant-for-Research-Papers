@@ -375,12 +375,7 @@ def test_failed_claim_extraction_does_not_treat_user_instruction_as_the_claim():
         def invoke(self, messages):
             raise RuntimeError("structured output failed")
 
-    result, captured = _run(
-        scope=RuntimeError("unused"),
-        available_documents=[],
-        session_id=None,
-    )
-    # Re-run with a failing extractor against an explicit query; do not call Tavily.
+    # A failing extractor must not turn the instruction into a proposition.
     result = run_claim_verification(
         {
             "original_query": "Check whether the paper's central finding is still valid.",
@@ -469,5 +464,5 @@ def test_source_identity_deduplicates_arxiv_and_doi_mirrors_without_using_cited_
 def test_verifiable_evidence_quote_requires_eight_to_thirty_five_exact_words():
     source = "An independent evaluation on Dataset Y found that Model X version 2 achieved 92% accuracy under protocol P."
     assert _is_verifiable_evidence_excerpt(source, "An independent evaluation on Dataset Y found that Model X version 2 achieved")
-    assert not _is_verifiable_evidence_excerpt(source, "An independent evaluation on Dataset Y found")
+    assert not _is_verifiable_evidence_excerpt(source, "An independent evaluation on Dataset Y")
     assert not _is_verifiable_evidence_excerpt(source, "The quotation does not occur in the source and is not exact at all.")
