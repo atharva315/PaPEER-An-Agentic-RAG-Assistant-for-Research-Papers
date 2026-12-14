@@ -341,7 +341,8 @@ PaPEER is being improved incrementally. Each agreed pipeline change is made and 
 - Runs dense and BM25 prefetches in one Query API request and combines their rankings with RRF.
 - Keeps exact source-title filtering as bounded client-side filtering and keeps existing downstream chunk/citation deduplication.
 - Creates the BM25 text index lazily per active session collection. Qdrant builds the index from text already stored in payloads; existing point IDs, dense vectors, collections and document content are not re-created.
-- Requires a Qdrant server version that supports the native text-query/BM25 API (the branch checks for 1.20.0 or newer and fails clearly instead of silently reverting to dense-only search).
+- Requires a Qdrant server version that supports the native text-query/BM25 API (the branch checks for 1.20.0 or newer and fails clearly instead of silently reverting to dense-only search). The project and CI pin `qdrant-client==1.20.0`.
+- If a text index already exists on `page_content`, its tokenizer and other settings are preserved while BM25 scoring is enabled. If existing settings cannot be inspected safely, PaPEER stops instead of rebuilding with guessed defaults.
 - The first retrieval on an unindexed collection has one-time index-build work and additional text-index storage. Later searches reuse the index.
 
 ### Tavily
