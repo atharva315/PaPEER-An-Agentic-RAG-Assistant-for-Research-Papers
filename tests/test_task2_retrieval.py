@@ -92,6 +92,45 @@ def test_native_bm25_index_reuses_an_existing_compatible_index(monkeypatch):
     assert "papeer_indexed" in vector_store._BM25_INDEXED_COLLECTIONS
 
 
+def test_native_bm25_upgrade_preserves_existing_text_index_settings(monkeypatch):
+    existing_params = models.TextIndexParams(
+        type=models.TextIndexType.TEXT,
+        tokenizer=models.TokenizerType.MULTILINGUAL,
+        lowercase=False,
+        phrase_matching=True,
+        scoring=False,
+    )
+    captured = {}
+
+    class FakeQdrant:
+        def info(self):
+            return SimpleNamespace(version="1.20.0")
+
+        def get_collection(self, collection_name):
+            return SimpleNamespace(
+                payload_schema={
+                    "page_content": SimpleNamespace(
+                        data_type=models.PayloadSchemaType.TEXT,
+                        params=existing_params,
+                    )
+                }
+            )
+
+        def create_payload_index(self, **kwargs):
+            captured.update(kwargs)
+
+    _reset_bm25_state(monkeypatch)
+    monkeypatch.setattr(vector_store, "qdrant_client", FakeQdrant())
+
+    vector_store.ensure_bm25_index("papeer_existing_text_index")
+
+    upgraded = captured["field_schema"]
+    assert upgraded.tokenizer == models.TokenizerType.MULTILINGUAL
+    assert upgraded.lowercase is False
+    assert upgraded.phrase_matching is True
+    assert upgraded.scoring is True
+
+
 def test_hybrid_search_uses_dense_bm25_rrf_and_preserves_payload_metadata(monkeypatch):
     captured = {}
 
