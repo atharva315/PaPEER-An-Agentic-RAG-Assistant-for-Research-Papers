@@ -1242,6 +1242,13 @@ def test_fallback_requires_a_result_sentence_relevant_to_the_verification_questi
     assert fallback["claim_text"] == ORIGINAL_PASSAGE
     assert fallback["original_source_excerpt"] == ORIGINAL_PASSAGE
 
+    broad_interrogative = _fallback_claim_scope_from_documents(
+        "What do subsequent independent studies confirm or challenge?",
+        [source],
+    )
+    assert broad_interrogative is not None
+    assert broad_interrogative["claim_text"] == ORIGINAL_PASSAGE
+
     unrelated = _fallback_claim_scope_from_documents(
         "Did the paper's clinical mortality result replicate?",
         [source],
