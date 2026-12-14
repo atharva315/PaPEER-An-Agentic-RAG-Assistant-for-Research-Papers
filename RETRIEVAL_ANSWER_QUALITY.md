@@ -164,26 +164,60 @@ The owner performed local Streamlit validation using existing documents and sess
 - **Citations/graph state:** The `[S#]` scheme is a prompt convention, not yet an independently validated citation map. The next planned change is a per-turn source manifest and clearer document/page/web URL mapping.
 - **Cross-domain scope:** Retrieval is domain-agnostic in principle, but parser support remains PDF/TXT/Markdown/HTML/ArXiv PDF; scanned PDF, OCR, DOCX, PPTX, XLSX, CSV and stand-alone image ingestion are not supported. Gemini Vision is disabled by default and raw image pixels are not Qdrant vectors.
 
-### Agreed next sequence
+### Updated sequence
 
-1. Citation and graph-state traceability, validated with 4–5 genuine questions.
-2. Qdrant/Tavily retrieval quality and efficiency, evaluating hybrid retrieval or reranking only when supported by trace evidence and acceptable latency.
-3. Claim-verification redesign after the first two phases are accepted.
+1. **Task 1 — citation and graph-state traceability:** merged and documented in `CITATION_GRAPH_STATE_TRACEABILITY.md`.
+2. **Task 2 — Qdrant + ordinary Tavily retrieval quality:** active on `feature/task-2-retrieval-quality`; implementation and CI are in progress, followed by owner local validation before merge.
+3. **Task 3 — claim-verification redesign:** separate future milestone; do not modify `verify_claim` as part of Task 2.
 
-No embedding model/dimension, Qdrant collection schema, stored point, session ID, SQLite format or ingestion pipeline change is part of the next planned citation milestone.
+Task 2 adds only a BM25 full-text payload index to each existing Qdrant session collection. It does not change the dense vector configuration, stored dense vectors, point IDs, collection names, session IDs, SQLite format or document-ingestion pipeline.
 
 
 ---
 
-## 13. Follow-on roadmap after Task 1 (planned, not implemented)
+## 13. Task 2 — Qdrant and ordinary Tavily retrieval improvement
 
-Part 2 remains the merged retrieval baseline described in this document. Its current design is not being replaced wholesale. The latest Task 1 live retest showed two separate follow-on retrieval problems:
+**Branch:** `feature/task-2-retrieval-quality`  
+**Status:** Implemented on the feature branch; CI and owner local validation pending. Not merged into `main`.
 
-- **Task 2A — Qdrant document-retrieval precision:** repeated/overlapping same-source/page passages, candidate relevance and source-title post-filter coverage need to be measured against existing Meridian/DKGE sessions. Task 1 source-manifest deduplication fixes duplicate citation locations; it does not guarantee the underlying Qdrant candidate ranking is optimal.
-- **Task 2B — Tavily web-retrieval quality and efficiency:** the LangGraph SQLite answer still used weak/tertiary sources despite an official-docs-targeted query; the Gemini embedding-model answer previously mixed current official documentation with outdated/experimental names. Improve authority, freshness, URL/result deduplication and stopping of superficial repeated searches.
+Task 2 combines the previously identified Qdrant and Tavily retrieval work. It deliberately avoids a separate reranking model or additional LLM call.
 
-Before either subtask, the normal main chat needs streaming output. The current app uses graph.invoke() and renders the completed answer once; the separate /btw side channel already streams and is not the main chat. Streaming must preserve final citations, deterministic source maps, turn_audit, SQLite checkpoint state and session history. See [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md) for acceptance criteria and the new-chat prompt.
+### 13.1 Qdrant design
 
-**Task 3 — claim-verification redesign** follows only after streaming and Task 2A/2B are accepted. Task 1 provides source mapping/traceability for the current claim-verification prototype; Task 2B improves ordinary Tavily retrieval, but neither makes the existing verification verdict methodology reliable. Task 3 must improve original-claim extraction, original-paper inspection, relevant later-study discovery, evidence comparison and calibrated/inconclusive outcomes. No absence-of-search-results conclusion may be represented as proof that a claim remains valid.
+`Dense vector search + native BM25 text search → Qdrant RRF fusion → existing deduplication/relevance/evidence selection`
 
-No changes in this roadmap have been implemented by the Part 2 feature. Treat all items above as planned future work.
+- Retain the current Gemini dense embedding model, dimensions, task types, cache and cosine vector.
+- Enable native BM25 scoring on the existing `page_content` payload using a Qdrant full-text index. No external sparse embedding model is needed.
+- Execute dense and BM25 prefetches in one Query API request and fuse with RRF.
+- Keep existing bounded source-title filtering and the current final `k` output limit.
+- Retain the existing downstream deduplication, relevance assessment and evidence selection.
+- Do not add ColBERT, a cross-encoder, an LLM reranker or another embedding provider.
+
+The BM25 text index is created lazily once per session collection from existing payload text. No re-upload, dense re-embedding, new collection, point-ID change or ingestion migration is intended. The branch checks the Qdrant server version (1.20.0 or later) and refuses to modify an incompatible payload index. First retrieval on each unindexed collection includes one-time index-build latency and additional index storage; subsequent calls reuse the index.
+
+### 13.2 Tavily design
+
+- Keep Tavily Basic search, existing result limits and the three-tool-call ceiling.
+- Improve the retrieval-agent instructions for precise entity, product, paper and version queries; prefer official/primary sources where appropriate, without speculative domain restrictions.
+- Preserve Tavily's original result ordering and relevance score. The score is a hint, not proof of trustworthiness.
+- Preserve exact original citation URLs and separately store canonical URLs.
+- Deduplicate tracking-parameter URL variants within one result set and across follow-up searches in the same retrieval turn.
+- Expose available domain and publication-date metadata in the bounded evidence preview.
+- Do not enable Advanced mode by default, fetch every full page, add a new provider or use another model to rerank sources.
+
+### 13.3 Explicit exclusions and safety
+
+- Claim-verification search, queries, source collection and verdict synthesis remain unchanged for Task 3.
+- No ColBERT or cross-encoder, no additional LLM reranking, no Tavily Advanced search default, no full-content extraction for every result.
+- No changes to `app.py`, streaming/checkpoint/session logic, SQLite state, embedding model/cache, dense vector schema, document parsing/chunking or deterministic ingestion IDs.
+- Qdrant does receive an additional BM25 full-text payload index. Verify actual server support and existing index compatibility before allowing it to be created.
+
+### 13.4 Local test and merge protocol
+
+The feature branch adds `tests/test_task2_retrieval.py` for native BM25 index guards/reuse, dense + BM25 prefetch and RRF, payload metadata preservation, source-title filtering, Tavily Basic configuration, and URL deduplication. All existing tests must continue to pass.
+
+After CI, the owner pulls `feature/task-2-retrieval-quality` into the Windows working directory and tests the app against existing Meridian/DKGE sessions and the existing Qdrant cluster. Confirm that page/table metadata survives retrieval, exact named-source behaviour remains sensible, useful evidence is selected, Tavily no longer repeats identical pages, citation URLs remain exact, and existing chat sessions still work. Record first-search index delay and steady-state latency.
+
+Do not merge to `main` until the owner explicitly accepts local behaviour. If an issue occurs, preserve all data, diagnose the first failing layer and fix on this branch. Task 3 starts only after Task 2 is accepted.
+
+The current branch implementation and validation state are documented in `README.md`, `PROJECT_HANDOFF.md` and `NEXT_PHASE_ROADMAP.md`.
