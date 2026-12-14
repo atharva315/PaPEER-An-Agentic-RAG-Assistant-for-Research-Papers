@@ -312,8 +312,9 @@ def _normalise_paper_title(value: str) -> str:
     title = re.sub(
         r"\s*(?:\||[-–—])\s*(?:arxiv|semantic scholar|google scholar|researchgate|"
         r"acm digital library|ieee xplore|springer link|crossref|pubmed|"
-        r"aalborg university'?s? research portal|university research portal|"
-        r"research portal|institutional repository|university repository)\s*$",
+        r"sciencedirect|elsevier|nature|wiley|aalborg university'?s? research portal|"
+        r"university research portal|research portal|institutional repository|"
+        r"university repository)\s*$",
         "",
         title,
         flags=re.IGNORECASE,
