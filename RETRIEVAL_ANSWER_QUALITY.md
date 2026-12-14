@@ -171,3 +171,19 @@ The owner performed local Streamlit validation using existing documents and sess
 3. Claim-verification redesign after the first two phases are accepted.
 
 No embedding model/dimension, Qdrant collection schema, stored point, session ID, SQLite format or ingestion pipeline change is part of the next planned citation milestone.
+
+
+---
+
+## 13. Follow-on roadmap after Task 1 (planned, not implemented)
+
+Part 2 remains the merged retrieval baseline described in this document. Its current design is not being replaced wholesale. The latest Task 1 live retest showed two separate follow-on retrieval problems:
+
+- **Task 2A — Qdrant document-retrieval precision:** repeated/overlapping same-source/page passages, candidate relevance and source-title post-filter coverage need to be measured against existing Meridian/DKGE sessions. Task 1 source-manifest deduplication fixes duplicate citation locations; it does not guarantee the underlying Qdrant candidate ranking is optimal.
+- **Task 2B — Tavily web-retrieval quality and efficiency:** the LangGraph SQLite answer still used weak/tertiary sources despite an official-docs-targeted query; the Gemini embedding-model answer previously mixed current official documentation with outdated/experimental names. Improve authority, freshness, URL/result deduplication and stopping of superficial repeated searches.
+
+Before either subtask, the normal main chat needs streaming output. The current app uses graph.invoke() and renders the completed answer once; the separate /btw side channel already streams and is not the main chat. Streaming must preserve final citations, deterministic source maps, turn_audit, SQLite checkpoint state and session history. See [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md) for acceptance criteria and the new-chat prompt.
+
+**Task 3 — claim-verification redesign** follows only after streaming and Task 2A/2B are accepted. Task 1 provides source mapping/traceability for the current claim-verification prototype; Task 2B improves ordinary Tavily retrieval, but neither makes the existing verification verdict methodology reliable. Task 3 must improve original-claim extraction, original-paper inspection, relevant later-study discovery, evidence comparison and calibrated/inconclusive outcomes. No absence-of-search-results conclusion may be represented as proof that a claim remains valid.
+
+No changes in this roadmap have been implemented by the Part 2 feature. Treat all items above as planned future work.
