@@ -744,6 +744,9 @@ def test_verification_results_group_arxiv_url_variants_and_keep_search_provenanc
     original_manifest = next(item for item in manifest if item["source_identity"] == "arxiv:1910.06708")
     assert original_manifest["citation_id"] == "W1"
     assert len(original_manifest["source_urls"]) == 3
+    formatted_source = rag_graph._format_source_map_entry(original_manifest)
+    assert "https://ar5iv.arxiv.org/html/1910.06708" in formatted_source
+    assert "https://www.semanticscholar.org/paper/" in formatted_source
 
 
 def test_claim_answer_without_superseding_papers_still_maps_returned_search_records():
