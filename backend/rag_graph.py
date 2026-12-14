@@ -1792,13 +1792,24 @@ def generate_answer_node(state: RAGState) -> dict:
             )
             answer_parts.extend([
                 "",
-                f"**Original claim passage:** Located in the active session's uploaded source {ids}. "
-                "This passage establishes what the source claimed; it does not independently validate the finding.",
+                f"**Original claim passage:** Located in the identity-matched original paper in this active session {ids}. "
+                "This passage establishes what the paper claimed; it does not independently validate the finding.",
+            ])
+        elif scope.get("original_source_candidate_ids"):
+            ids = ", ".join(
+                f"[{item}]"
+                for item in (scope.get("original_source_candidate_ids") or [])
+            )
+            answer_parts.extend([
+                "",
+                f"**Original claim passage:** A verbatim matching passage was found in uploaded document(s) {ids}, "
+                "but their identity as the original paper could not be confirmed from the paper title or DOI/arXiv identifier. "
+                "These records are shown as unconfirmed candidates and are not counted as independent evidence.",
             ])
         else:
             answer_parts.extend([
                 "",
-                "**Original claim passage:** Not located as a verbatim passage in the active session's Qdrant results. "
+                "**Original claim passage:** Not located as a verifiable passage in an identity-matched original paper in the active session's Qdrant results. "
                 "The original-source comparison is therefore incomplete.",
             ])
 
