@@ -179,6 +179,7 @@ def test_retrieval_tool_preview_and_audit_include_qdrant_hybrid_trace(monkeypatc
         "candidate_limit_per_retriever": 20,
         "requested_result_count": 5,
         "source_title_filter": "Meridian_Arcworks_Policy_Manual",
+        "source_filter_mode": "client_side_exact_post_filter",
         "query": "L3 bonus formula",
         "rrf_score": 0.03125,
     }
@@ -210,12 +211,14 @@ def test_retrieval_tool_preview_and_audit_include_qdrant_hybrid_trace(monkeypatc
     assert "server=1.20.3" in tool_result[0].content
     assert "created during this search" in tool_result[0].content
     assert "candidate limit per retriever=20" in tool_result[0].content
+    assert "bounded client-side post-filter" in tool_result[0].content
     assert "rrf_score=0.0312" in tool_result[0].content
 
     traces = rag_graph._collect_document_retrieval_traces([document, document])
     assert len(traces) == 1
     assert traces[0]["strategy"] == "dense_vector+native_bm25"
     assert traces[0]["fusion"] == "rrf"
+    assert traces[0]["source_filter_mode"] == "client_side_exact_post_filter"
     assert traces[0]["returned_chunks"] == 2
     assert traces[0]["rrf_scores"] == [0.03125, 0.03125]
 
@@ -281,7 +284,7 @@ def _mock_hybrid_qdrant_search(monkeypatch, docs, captured):
     monkeypatch.setattr(vector_store, "qdrant_client", FakeQdrant())
 
 
-def test_vector_search_scopes_source_title_inside_both_qdrant_prefetches(monkeypatch):
+def test_vector_search_scopes_source_title_with_bounded_client_side_post_filter(monkeypatch):
     captured = {}
     _mock_hybrid_qdrant_search(
         monkeypatch,
@@ -304,13 +307,9 @@ def test_vector_search_scopes_source_title_inside_both_qdrant_prefetches(monkeyp
     assert all(doc.metadata["title"] == "Policy Manual" for doc in result)
     assert captured["embedded_query"] == "expense reimbursement threshold"
     assert captured["request"]["collection_name"] == "papeer_session_123"
-    assert captured["request"]["limit"] == 12
-    assert captured["request"]["filter"].must[0].key == "metadata.title"
-    assert captured["request"]["filter"].must[0].match.value == "Policy Manual"
-    assert all(
-        item.filter.must[0].match.value == "Policy Manual"
-        for item in captured["request"]["prefetch"]
-    )
+    assert captured["request"]["limit"] == 24
+    assert captured["request"]["filter"] is None
+    assert all(item.filter is None for item in captured["request"]["prefetch"])
     assert captured["request"]["with_payload"] is True
     assert captured["request"]["with_vectors"] is False
 
@@ -331,8 +330,10 @@ def test_vector_search_source_scope_returns_empty_when_title_not_in_candidates(m
     )
 
     assert result == []
-    assert captured["request"]["limit"] == 16
-    assert captured["request"]["filter"].must[0].match.value == "Policy Manual"
+    assert captured["request"]["limit"] == 24
+    assert captured["request"]["filter"] is None
+    assert captured["request"]["prefetch"][0].filter is None
+    assert captured["request"]["prefetch"][1].filter is None
 
 
 def test_vector_search_without_source_filter_uses_bounded_candidate_pool_and_top_k(monkeypatch):
