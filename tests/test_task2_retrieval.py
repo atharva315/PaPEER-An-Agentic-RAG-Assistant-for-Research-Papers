@@ -584,3 +584,164 @@ def test_tavily_search_reports_when_every_result_was_already_retrieved(monkeypat
     assert len(result) == 1
     assert isinstance(result[0], ToolMessage)
     assert "no new usable, unique pages" in result[0].content
+
+
+def test_explicit_live_web_only_request_is_detected_without_false_positive():
+    assert rag_graph._requires_web_only_search(
+        "Search the live web only for recent official Meridian Arcworks policy updates."
+    )
+    assert rag_graph._requires_web_only_search(
+        "Use only web sources; do not consult uploaded documents."
+    )
+    assert not rag_graph._requires_web_only_search(
+        "Use the uploaded policy manual and search the web for context."
+    )
+
+
+def test_router_enforces_web_only_mode_even_when_documents_are_loaded(monkeypatch):
+    monkeypatch.setattr(
+        rag_graph.router_chain,
+        "invoke",
+        lambda *_: pytest.fail("The general router must be bypassed for an explicit web-only request."),
+    )
+    query = (
+        "Search the live web only for recent official Meridian Arcworks announcements. "
+        "Do not use uploaded documents."
+    )
+    result = rag_graph.router_node({
+        "original_query": query,
+        "query": query,
+        "available_documents": ["Meridian_Arcworks_Policy_Manual"],
+        "messages": [HumanMessage(content=query)],
+    })
+
+    assert result == {"route": "retrieve", "web_only_mode": True}
+
+
+def test_web_only_agent_uses_a_model_with_only_tavily_available(monkeypatch):
+    captured = {}
+
+    response = AIMessage(
+        content="",
+        tool_calls=[{
+            "name": "web_search",
+            "args": {
+                "optimized_query": "Meridian Arcworks official L3 bonus update",
+                "max_results": 3,
+                "entity_name": "Meridian Arcworks",
+            },
+            "id": "call-web-only",
+            "type": "tool_call",
+        }],
+    )
+
+    class FakeWebOnlyModel:
+        def invoke(self, messages):
+            captured["messages"] = messages
+            return response
+
+    monkeypatch.setattr(rag_graph, "web_only_retrieval_llm", FakeWebOnlyModel())
+    monkeypatch.setattr(
+        rag_graph,
+        "retrieval_llm",
+        SimpleNamespace(invoke=lambda *_: pytest.fail("Mixed retrieval model must not be used.")),
+    )
+
+    query = "Search the live web only for official Meridian Arcworks bonus updates."
+    result = rag_graph.agent_node({
+        "original_query": query,
+        "query": query,
+        "web_only_mode": True,
+        "retrieval_attempts": 0,
+        "available_documents": ["Meridian_Arcworks_Policy_Manual"],
+        "messages": [HumanMessage(content=query)],
+    })
+
+    assert [tool.name for tool in rag_graph.WEB_ONLY_TOOLS] == ["web_search"]
+    assert response.tool_calls[0]["name"] == "web_search"
+    assert "live web" in captured["messages"][0]["content"].lower()
+    assert "qdrant" in captured["messages"][0]["content"].lower()
+    assert result["retrieval_attempts"] == 1
+
+
+def test_web_only_agent_routing_uses_isolated_tool_node():
+    pending = AIMessage(
+        content="",
+        tool_calls=[{
+            "name": "web_search",
+            "args": {
+                "optimized_query": "Meridian Arcworks official bonus update",
+                "max_results": 3,
+                "entity_name": "Meridian Arcworks",
+            },
+            "id": "call-web-only-routing",
+            "type": "tool_call",
+        }],
+    )
+
+    assert rag_graph.agent_routing({
+        "web_only_mode": True,
+        "messages": [pending],
+    }) == "web_only_retrieval"
+    assert rag_graph.agent_routing({
+        "web_only_mode": False,
+        "messages": [pending],
+    }) == "retrieval"
+
+
+def test_web_only_query_rewrite_preserves_call_budget_and_source_scope(monkeypatch):
+    captured = {}
+
+    def fake_invoke(messages):
+        captured["messages"] = messages
+        return SimpleNamespace(content="Meridian Arcworks official L3 bonus policy announcement")
+
+    monkeypatch.setattr(rag_graph.llm, "invoke", fake_invoke)
+    result = rag_graph.query_rewrite_node({
+        "original_query": (
+            "Search the live web only for official Meridian Arcworks L3 bonus policy updates."
+        ),
+        "query": "Meridian Arcworks bonus update",
+        "rewrite_count": 0,
+        "retrieval_attempts": 2,
+        "web_only_mode": True,
+    })
+
+    assert result["retrieval_attempts"] == 2
+    assert result["rewrite_count"] == 1
+    assert "STRICT SOURCE CONSTRAINT" in captured["messages"][1]["content"]
+
+
+def test_web_only_no_evidence_answer_never_exposes_uploaded_document_sources(monkeypatch):
+    monkeypatch.setattr(
+        rag_graph,
+        "_stream_model_answer",
+        lambda *_: pytest.fail("An unsupported web-only answer must not invoke free-form generation."),
+    )
+    uploaded_doc = Document(
+        page_content="Fictional baseline bonus policy text.",
+        metadata={
+            "title": "Meridian_Arcworks_Policy_Manual",
+            "source": "Meridian_Arcworks_Policy_Manual.pdf",
+            "page_number": 14,
+            "element_type": "Text",
+        },
+    )
+
+    result = rag_graph.generate_answer_node({
+        "route": "retrieve",
+        "web_only_mode": True,
+        "original_query": "Search the live web only for an official L3 bonus policy update.",
+        "query": "Search the live web only for an official L3 bonus policy update.",
+        "messages": [HumanMessage(content="Search the live web only for an official L3 bonus policy update.")],
+        "retrieved_docs": [uploaded_doc],
+        "is_relevant": False,
+        "rewrite_count": 1,
+        "relevance_reason": "No relevant live-web evidence was found.",
+    })
+
+    assert "I did not find a matching, relevant official live-web source" in result["answer"]
+    assert "uploaded documents and Qdrant were not consulted" in result["answer"]
+    assert "Meridian_Arcworks_Policy_Manual" not in result["answer"]
+    assert result["citation_manifest"] == []
+

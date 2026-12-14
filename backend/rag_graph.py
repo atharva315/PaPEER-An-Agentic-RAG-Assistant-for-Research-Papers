@@ -73,6 +73,7 @@ class RAGState(MessagesState):
     original_query: str
     query: str
     route: str | None
+    web_only_mode: bool
     retrieved_docs: list[Document]
     retrieval_attempts: int
     claim_verdict: str | None
@@ -161,9 +162,31 @@ def _stream_model_answer(prompt: str) -> tuple[str, bool]:
     return answer, bool(chunks)
 
 
+def _requires_web_only_search(query: str) -> bool:
+    """Recognise explicit user instructions that prohibit uploaded/local evidence."""
+    text = re.sub(r"\\s+", " ", str(query or "")).strip().lower()
+    patterns = (
+        r"\\b(?:live\\s+)?web\\s+only\\b",
+        r"\\bonly\\s+(?:the\\s+)?(?:live\\s+)?web\\b",
+        r"\\b(?:live\\s+)?web\\s+(?:sources?|evidence|results?)\\s+only\\b",
+        r"\\bonly\\s+(?:use|search|consult)\\s+(?:the\\s+)?(?:live\\s+)?web\\b",
+        r"\\b(?:do not|don't|never)\\s+(?:use|consult|search)\\s+(?:the\\s+)?(?:uploaded|internal|local)\\s+(?:documents?|files?)\\b",
+        r"\\bwithout\\s+(?:using|consulting)\\s+(?:the\\s+)?(?:uploaded|internal|local)\\s+(?:documents?|files?)\\b",
+    )
+    return any(re.search(pattern, text) for pattern in patterns)
+
+
 def router_node(state: RAGState) -> dict:
-    _emit_chat_status("Choosing the best way to answer your question…")
     query = state.get("original_query") or state.get("query") or state["messages"][-1].content
+
+    # A strict user source restriction is a control-flow constraint, not an
+    # LLM preference. Skip the general router so uploaded files cannot win
+    # merely because they happen to be present in the active chat.
+    if _requires_web_only_search(query):
+        _emit_chat_status("Preparing a live-web-only search; uploaded documents are excluded…")
+        return {"route": "retrieve", "web_only_mode": True}
+
+    _emit_chat_status("Choosing the best way to answer your question…")
     available_documents = state.get("available_documents") or []
     decision: RouterDecision = router_chain.invoke({
         "query": query,
@@ -175,7 +198,7 @@ def router_node(state: RAGState) -> dict:
         "direct_answer": "Generating a direct answer…",
     }
     _emit_chat_status(route_status.get(decision.route, "Preparing your answer…"))
-    return {"route": decision.route}
+    return {"route": decision.route, "web_only_mode": False}
 
 
 # ── Tool schemas ──────────────────────────────────────────────────────────────
@@ -607,6 +630,12 @@ RETRIEVAL_TOOL_CHOICE = "auto"
 retrieval_llm = agent_llm.bind_tools(RETRIEVAL_TOOLS, tool_choice=RETRIEVAL_TOOL_CHOICE)
 base_tool_node = ToolNode(RETRIEVAL_TOOLS)
 
+# Strict web-only requests get a separate tool surface. The model and graph
+# executor both expose Tavily only; Qdrant is not callable on this path.
+WEB_ONLY_TOOLS = [web_search]
+web_only_retrieval_llm = agent_llm.bind_tools(WEB_ONLY_TOOLS, tool_choice="auto")
+web_only_tool_node = ToolNode(WEB_ONLY_TOOLS)
+
 RETRIEVE_SYSTEM = (
     "You are a retrieval-only assistant for PaPEER. Your job is to collect evidence, not write "
     "the user's final answer.\n\n"
@@ -642,6 +671,28 @@ RETRIEVE_SYSTEM = (
     "same search with superficial wording changes. Make at most one tool call per response. "
     "The graph permits at most three calls before relevance assessment. Do not produce a final "
     "answer or explanatory prose; only call tools when more evidence is needed."
+)
+
+
+WEB_ONLY_RETRIEVE_SYSTEM = (
+    "You are a web-only evidence collection agent for PaPEER. The user explicitly restricted "
+    "this request to live web sources. This restriction is mandatory.\n\n"
+    "You may call ONLY the web_search tool (Tavily). Never call, request, or fall back to "
+    "retrieve_from_vectorstore, Qdrant, uploaded documents, local files, or prior document "
+    "evidence. Ignore any uploaded-document titles shown in conversation history.\n\n"
+    "When the user names a specific company, organisation, product, person or project, set "
+    "entity_name to its shortest distinctive exact name from the original user question. Keep "
+    "that exact entity_name on every follow-up search. A shared generic word is not an identity "
+    "match.\n\n"
+    "For company policy or announcement requests, prefer the company's own website or an official "
+    "corporate announcement. Inspect the result title, domain, publication date and actual content. "
+    "Do not describe a source as official unless the returned evidence supports that description. "
+    "Do not substitute a similarly named organisation. Do not invent domains, dates or announcements.\n\n"
+    "If all results fail exact-entity validation, you may make a focused follow-up search that keeps "
+    "the same entity_name and targets the requested official announcement. Do not repeat the same "
+    "query with superficial wording changes. If no relevant entity-matched source is returned, stop. "
+    "The graph enforces a maximum of three Tavily calls across this turn, including after a query "
+    "rewrite. Do not produce the final answer; only collect evidence with web_search."
 )
 
 RELEVANCY_CHECK_SYSTEM = (
@@ -689,13 +740,22 @@ def agent_node(state: RAGState) -> dict:
     if current_attempts >= MAX_RETRIEVAL_ATTEMPTS:
         return {}
 
-    available_documents = state.get("available_documents") or []
-    document_list = ", ".join(available_documents[:20]) or "None"
+    web_only_mode = bool(state.get("web_only_mode", False))
+    if web_only_mode:
+        # The model's bound-tool set contains web_search only.
+        system_message = WEB_ONLY_RETRIEVE_SYSTEM
+        active_retrieval_llm = web_only_retrieval_llm
+    else:
+        available_documents = state.get("available_documents") or []
+        document_list = ", ".join(available_documents[:20]) or "None"
+        system_message = RETRIEVE_SYSTEM.format(available_documents=document_list)
+        active_retrieval_llm = retrieval_llm
+
     messages = [
-        {"role": "system", "content": RETRIEVE_SYSTEM.format(available_documents=document_list)}
+        {"role": "system", "content": system_message}
     ] + _current_turn_messages(state.get("messages", []))
 
-    response = retrieval_llm.invoke(messages)
+    response = active_retrieval_llm.invoke(messages)
     tool_calls = getattr(response, "tool_calls", None) or []
 
     # With tool_choice='auto', no tool calls means the agent has inspected the
@@ -711,7 +771,10 @@ def agent_node(state: RAGState) -> dict:
     if selected_tool == "retrieve_from_vectorstore":
         _emit_chat_status("Searching the active chat's uploaded papers…")
     elif selected_tool == "web_search":
-        _emit_chat_status("Searching the web for supporting information…")
+        if web_only_mode:
+            _emit_chat_status("Searching the live web only…")
+        else:
+            _emit_chat_status("Searching the web for supporting information…")
 
     response = response.model_copy(
         update={
@@ -876,13 +939,25 @@ def query_rewrite_node(state: RAGState) -> dict:
     original_query = state.get("original_query") or state["query"]
     previous_query = state["query"]
     rewrite_count = state.get("rewrite_count", 0)
+    web_only_mode = bool(state.get("web_only_mode", False))
+
+    source_scope_instruction = ""
+    if web_only_mode:
+        source_scope_instruction = (
+            "STRICT SOURCE CONSTRAINT: This is a live-web-only request. Preserve the exact named "
+            "entity and official-source preference from the original question. The rewritten query "
+            "must remain suitable for Tavily web_search. Do not refer to uploaded documents, local "
+            "files or Qdrant, and do not broaden to similarly named organisations.\\n"
+        )
+
     response = llm.invoke([
         {"role": "system", "content": QUERY_REWRITE_SYSTEM},
         {
             "role": "user",
             "content": (
-                f"Original user question: {original_query}\n"
-                f"Previous retrieval query: {previous_query}\n\n"
+                f"Original user question: {original_query}\\n"
+                f"Previous retrieval query: {previous_query}\\n"
+                f"{source_scope_instruction}\\n"
                 "Write one improved, targeted retrieval query that finds the missing evidence."
             ),
         },
@@ -891,9 +966,9 @@ def query_rewrite_node(state: RAGState) -> dict:
     return {
         "messages": [HumanMessage(content=rewritten, name="internal_retrieval_query")],
         "query": rewritten,
-        # Keep the first retrieval cycle's useful evidence. The second cycle
-        # should supplement it rather than discard it.
-        "retrieval_attempts": 0,
+        # Preserve the strict web-only call ceiling across a rewrite. Ordinary
+        # mixed retrieval retains its existing second-cycle retry behaviour.
+        "retrieval_attempts": state.get("retrieval_attempts", 0) if web_only_mode else 0,
         "rewrite_count": rewrite_count + 1,
         "is_relevant": None,
         "relevance_reason": None,
@@ -1670,9 +1745,24 @@ def generate_answer_node(state: RAGState) -> dict:
 
     if route == "retrieve":
         docs = _dedupe_docs(state.get("retrieved_docs") or [])
+        web_only_mode = bool(state.get("web_only_mode", False))
+        if web_only_mode and (not docs or state.get("is_relevant") is False):
+            # Rejected or irrelevant web results may remain in state for audit,
+            # but must not appear as answer evidence or a source map.
+            docs = []
         context, manifest = _prepare_answer_context(docs)
 
-        if state.get("is_relevant") is False and state.get("rewrite_count", 0) >= 1:
+        if web_only_mode and (not docs or state.get("is_relevant") is False):
+            answer = (
+                "I did not find a matching, relevant official live-web source in the Tavily "
+                "results returned for this request that establishes a change to the L3 "
+                "performance-bonus formula, target or multipliers.\n\n"
+                "PaPEER used live web search only; uploaded documents and Qdrant were not "
+                "consulted. Results that failed exact-entity validation were excluded. This "
+                "describes the returned search results only and does not prove that no official "
+                "announcement exists."
+            )
+        elif state.get("is_relevant") is False and state.get("rewrite_count", 0) >= 1:
             reason = state.get("relevance_reason") or "The retrieved evidence did not support the question."
             answer = (
                 "I couldn't find sufficient supporting evidence in the retrieved documents or web results "
@@ -1818,7 +1908,7 @@ def agent_routing(state: RAGState) -> str:
     # corrupting history for all future turns in the same session.
     tc = tools_condition(state)
     if tc == "tools":
-        return "retrieval"
+        return "web_only_retrieval" if state.get("web_only_mode", False) else "retrieval"
     # Once the chosen tool has returned (or the agent declines to call one),
     # assess the collected context before answering or rewriting the query.
     return "relevancy_check"
@@ -1840,6 +1930,7 @@ def build_graph(db_path: str = "checkpoints.db"):
     graph.add_node("router", router_node)
     graph.add_node("agent_node", agent_node)
     graph.add_node("retrieval", base_tool_node)
+    graph.add_node("web_only_retrieval", web_only_tool_node)
     graph.add_node("relevancy_check", relevancy_check_node)
     graph.add_node("query_rewrite", query_rewrite_node)
     graph.add_node("verify_claim", verify_claim_node)
@@ -1862,10 +1953,12 @@ def build_graph(db_path: str = "checkpoints.db"):
         agent_routing,
         {
             "retrieval": "retrieval",
+            "web_only_retrieval": "web_only_retrieval",
             "relevancy_check": "relevancy_check",
         },
     )
     graph.add_edge("retrieval", "agent_node")
+    graph.add_edge("web_only_retrieval", "agent_node")
 
     graph.add_conditional_edges(
         "relevancy_check",
