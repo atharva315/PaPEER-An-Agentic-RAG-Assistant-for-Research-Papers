@@ -390,6 +390,7 @@ _CLAIM_QUERY_STOP_WORDS = {
     "supported", "support", "valid", "true", "false", "still", "against",
     "from", "of", "in", "on", "for", "and", "or", "to", "with", "by",
     "what", "which", "whether", "their", "its", "key", "performance",
+    "arxiv", "doi", "preprint", "journal", "technical", "uploaded",
 }
 
 
@@ -1030,14 +1031,20 @@ def _fallback_claim_scope_from_documents(
         if len(content) < 40:
             continue
         section = _normalise_text(str(record.get("section") or ""))
-        section_hint = any(word in section for word in _RESULT_SECTION_WORDS)
+        section_hint = any(word in section for word in _RESULT_SECTION_WORDS) or bool(
+            re.search(
+                r"\b(?:abstract|results?|conclusions?|experiments?|evaluation)\b",
+                content[:900],
+                re.IGNORECASE,
+            )
+        )
 
         # Split only on sentence boundaries followed by a likely sentence start.
         # Every returned claim and original_source_excerpt is copied verbatim.
         for sentence_index, raw_sentence in enumerate(
-            re.split(r"(?<=[.!?])\\s+(?=[A-Z0-9])", content)
+            re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", content)
         ):
-            sentence = " ".join(raw_sentence.split()).strip(" \\t\\r\\n-•")
+            sentence = " ".join(raw_sentence.split()).strip(" \t\r\n-•")
             words = re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", sentence)
             if not (10 <= len(words) <= 65 and 65 <= len(sentence) <= 550):
                 continue
@@ -1051,7 +1058,7 @@ def _fallback_claim_scope_from_documents(
                 for word in words
                 if word.casefold().rstrip("s") in _RESULT_WORDS
             }
-            has_number = bool(re.search(r"\\d|%|\\bF1\\b|\\bMRR\\b|\\bHits@", sentence, re.IGNORECASE))
+            has_number = bool(re.search(r"\d|%|\bF1\b|\bMRR\b|\bHits@", sentence, re.IGNORECASE))
             has_empirical_signal = bool(result_markers) or has_number
 
             if query_terms:
@@ -1079,8 +1086,8 @@ def _fallback_claim_scope_from_documents(
     identifiers = list(source.get("identifiers") or [])
     source_url = str(source.get("url") or "")
     arxiv_match = re.search(
-        r"(?:arxiv\\.org/(?:abs|pdf|html)/|ar5iv(?:\\.labs)?\\.arxiv\\.org/html/)"
-        r"(\\d{4}\\.\\d{4,5})(?:v\\d+)?",
+        r"(?:arxiv\.org/(?:abs|pdf|html)/|ar5iv(?:\.labs)?\.arxiv\.org/html/)"
+        r"(\d{4}\.\d{4,5})(?:v\d+)?",
         source_url,
         re.IGNORECASE,
     )
