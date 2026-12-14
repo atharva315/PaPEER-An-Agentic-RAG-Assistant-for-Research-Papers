@@ -32,9 +32,11 @@ def test_native_bm25_index_is_built_from_existing_payload_without_reembedding(mo
     _reset_bm25_state(monkeypatch)
     monkeypatch.setattr(vector_store, "qdrant_client", FakeQdrant())
 
-    vector_store.ensure_bm25_index("papeer_existing_session")
-    vector_store.ensure_bm25_index("papeer_existing_session")
+    first_created = vector_store.ensure_bm25_index("papeer_existing_session")
+    second_created = vector_store.ensure_bm25_index("papeer_existing_session")
 
+    assert first_created is True
+    assert second_created is False
     assert captured["collection_name"] == "papeer_existing_session"
     assert len(captured["index_calls"]) == 1
     call = captured["index_calls"][0]
@@ -86,8 +88,9 @@ def test_native_bm25_index_reuses_an_existing_compatible_index(monkeypatch):
     _reset_bm25_state(monkeypatch)
     monkeypatch.setattr(vector_store, "qdrant_client", FakeQdrant())
 
-    vector_store.ensure_bm25_index("papeer_indexed")
+    created = vector_store.ensure_bm25_index("papeer_indexed")
 
+    assert created is False
     assert captured["index_calls"] == 0
     assert "papeer_indexed" in vector_store._BM25_INDEXED_COLLECTIONS
 
@@ -122,8 +125,9 @@ def test_native_bm25_upgrade_preserves_existing_text_index_settings(monkeypatch)
     _reset_bm25_state(monkeypatch)
     monkeypatch.setattr(vector_store, "qdrant_client", FakeQdrant())
 
-    vector_store.ensure_bm25_index("papeer_existing_text_index")
+    created = vector_store.ensure_bm25_index("papeer_existing_text_index")
 
+    assert created is True
     upgraded = captured["field_schema"]
     assert upgraded.tokenizer == models.TokenizerType.MULTILINGUAL
     assert upgraded.lowercase is False
@@ -178,7 +182,8 @@ def test_hybrid_search_uses_dense_bm25_rrf_and_preserves_payload_metadata(monkey
             ])
 
     monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: object())
-    monkeypatch.setattr(vector_store, "ensure_bm25_index", lambda name: None)
+    monkeypatch.setattr(vector_store, "ensure_bm25_index", lambda name: True)
+    monkeypatch.setattr(vector_store, "_QDRANT_SERVER_VERSION", (1, 20, 3))
     monkeypatch.setattr(vector_store, "embeddings", FakeEmbeddings())
     monkeypatch.setattr(vector_store, "qdrant_client", FakeQdrant())
 
@@ -192,18 +197,27 @@ def test_hybrid_search_uses_dense_bm25_rrf_and_preserves_payload_metadata(monkey
     assert captured["embedded_query"] == "L3 bonus multiplier"
     request = captured["query"]
     assert request["collection_name"] == "papeer_session_123"
-    assert request["limit"] == 24
+    assert request["limit"] == 12
     assert request["with_payload"] is True
     assert request["with_vectors"] is False
     assert len(request["prefetch"]) == 2
 
     dense_prefetch, bm25_prefetch = request["prefetch"]
     assert dense_prefetch.query == [0.1, 0.2, 0.3]
-    assert dense_prefetch.limit == 24
+    assert dense_prefetch.limit == 12
+    assert isinstance(dense_prefetch.filter, models.Filter)
+    assert dense_prefetch.filter.must[0].key == "metadata.title"
+    assert dense_prefetch.filter.must[0].match.value == "Policy Manual"
     assert isinstance(bm25_prefetch.query, models.TextQuery)
     assert bm25_prefetch.query.text == "L3 bonus multiplier"
     assert bm25_prefetch.using == "page_content"
-    assert bm25_prefetch.limit == 24
+    assert bm25_prefetch.limit == 12
+    assert isinstance(bm25_prefetch.filter, models.Filter)
+    assert bm25_prefetch.filter.must[0].key == "metadata.title"
+    assert bm25_prefetch.filter.must[0].match.value == "Policy Manual"
+    assert isinstance(request["filter"], models.Filter)
+    assert request["filter"].must[0].key == "metadata.title"
+    assert request["filter"].must[0].match.value == "Policy Manual"
     assert isinstance(request["query"], models.FusionQuery)
     assert request["query"].fusion == models.Fusion.RRF
 
@@ -211,6 +225,14 @@ def test_hybrid_search_uses_dense_bm25_rrf_and_preserves_payload_metadata(monkey
     assert [doc.metadata["page_number"] for doc in result] == [6, 14]
     assert all(doc.metadata["title"] == "Policy Manual" for doc in result)
     assert result[0].page_content.startswith("L3 performance bonus target")
+    trace = result[0].metadata["_papeer_retrieval"]
+    assert trace["strategy"] == "dense_vector+native_bm25"
+    assert trace["fusion"] == "rrf"
+    assert trace["qdrant_server_version"] == "1.20.3"
+    assert trace["bm25_payload_field"] == "page_content"
+    assert trace["bm25_index_created"] is True
+    assert trace["candidate_limit_per_retriever"] == 12
+    assert trace["rrf_score"] == pytest.approx(0.08)
 
 
 def test_hybrid_search_returns_no_results_for_blank_query(monkeypatch):
