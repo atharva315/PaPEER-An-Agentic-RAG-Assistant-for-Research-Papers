@@ -3,16 +3,17 @@
 **Last updated:** 14 December 2026  
 **Repository:** https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers  
 **Local project folder:** C:\PaPEER\rag-papeer-project-main  
-**Verified local/remote baseline before this documentation-only update:** `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`  
-**Status:** Planning document. The work listed below is not yet implemented. Read this together with PROJECT_HANDOFF.md and the linked milestone documents before changing code.
+**Historical local/remote checkpoint:** `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`  
+**Streaming feature branch base:** live `origin/main` at branch creation, `c4c90d4b14c2eb8839cd4325d7da5fe1121740b0`  
+**Current status:** Main-chat streaming is implemented on `feature/main-chat-streaming`, not merged. GitHub Actions run [49244166106](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244166106) passed 55 tests, parser smoke checks and Python compilation. The owner's local two-question acceptance test is still pending. Tasks 2A, 2B and 3 remain planned and must not start until streaming is accepted and merged. This document records both completed implementation and remaining acceptance work.
 
 ## 1. Purpose and execution order
 
-This document transfers the complete current position of PaPEER into a fresh development chat. It records what has already been merged and live-tested, what the latest graph/answer review showed, and the exact order for the next improvements.
+This document transfers the complete current position of PaPEER into a fresh development chat. It records what has been merged, what is implemented but awaiting local acceptance, what the latest graph/answer review showed, and the ordered improvement plan.
 
 The next work must follow this order:
 
-1. **Main-chat streaming output** — implement and validate progressive output for the normal chat workflow. This is the prerequisite and should be completed on its own feature branch.
+1. **Main-chat streaming output** — implementation is on `feature/main-chat-streaming`; complete the owner's local two-question acceptance test and merge this milestone before starting later work.
 2. **Task 2A — Qdrant document-retrieval precision** — diagnose and improve document candidate quality, ranking, redundancy and evidence coverage.
 3. **Task 2B — Tavily web-retrieval quality and efficiency** — improve authority, freshness, result selection and repeated-search behaviour for ordinary web retrieval.
 4. **Task 3 — claim-verification redesign** — redesign the evidence-gathering and verdict process only after retrieval improvements are tested and accepted.
@@ -25,11 +26,14 @@ This ordering is intentional: streaming improves the user-facing interaction wit
 
 PaPEER is a personal-use, single-user research-paper assistant built with Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily and SQLite. The canonical repository is the URL at the top of this document.
 
-The implementation baseline already includes:
+The merged implementation baseline already includes:
 
 - **Part 1 — document ingestion and resumable indexing:** page-aware PDF extraction, Markdown/HTML/TXT ingestion, table and figure records, optional cached Gemini Vision descriptions, batched Qdrant indexing, deterministic point IDs, retry/backoff and resumable jobs.
 - **Part 2 — document-aware routing and retrieval feedback:** router context includes uploaded document titles, automatic retrieval-tool choice, active-turn tool context, bounded Qdrant/Tavily evidence previews, optional exact document-title scoping using bounded client-side filtering, relevance assessment, one evidence-preserving query rewrite and grounded answer prompts.
 - **Task 1 — citation and graph-state traceability:** merged through PR #7. It adds deterministic per-turn source manifests, source/location grouping, duplicate table-location collapse, canonical arXiv source grouping while retaining exact alternate URLs, guarded citation-only repair, verification search traces and a bounded 25-turn audit history.
+
+The following milestone is implemented on a separate, unmerged branch:
+- **Milestone S — main-chat streaming:** `backend.streaming.stream_graph_response()` consumes only safe custom events and reads the final answer from the same session checkpoint. `direct_answer` and `retrieve` use one `llm.stream()` generation; `verify_claim` retains its structured-verdict method and streams safe progress plus deterministic formatted output. Citation repair, source-map finalization, `citation_manifest`, `turn_audit`, `assistant_final`, session/thread IDs and `/btw` behaviour are preserved. The branch adds mocked route/helper tests and a compiled LangGraph + temporary SQLite checkpoint integration test.
 
 ### Task 1 merge and CI
 
@@ -94,54 +98,69 @@ The citation manifest maps a displayed source ID to a retrieved Qdrant or Tavily
 
 This proves source-ID-to-record mapping, not semantic entailment. It does not independently prove that a cited record supports the particular sentence beside it. Semantic citation-entailment validation is not part of Task 1 and should not be silently claimed as implemented.
 
-## 5. Milestone S — main-chat streaming output (do this first)
+## 5. Milestone S — main-chat streaming output
 
-**Suggested branch:** `feature/main-chat-streaming`  
-**Status:** Not started. `/btw` streaming exists, but main-chat streaming does not.
+**Branch:** `feature/main-chat-streaming`  
+**Implementation status:** Implemented; not merged.  
+**Latest feature-code CI:** [run 49244166106](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244166106) — 55 tests passed, parser smoke checks and Python compilation passed.  
+**Remaining gate:** Owner pulls the feature branch locally, completes the agreed two-question UI acceptance test, reviews the final chat/checkpoint consistency, and explicitly accepts the result. Do not merge before acceptance.
 
 ### Goal
 
-Display the normal assistant answer progressively while the LangGraph turn runs, rather than waiting for graph.invoke() to finish and then displaying the completed answer in one operation.
+Display the normal assistant answer progressively while the LangGraph turn runs, while retaining one graph execution, correct checkpoint persistence and the exact final source/citation formatting. The goal is responsive user-facing output, not exposure of internal model reasoning or raw tool activity.
 
-The goal is a responsive user-facing answer, not exposure of internal model reasoning or raw tool activity.
+### Implemented design
 
-### Required coverage
-
-The new implementation must be designed for all three main-chat routes:
-
-- **direct_answer:** stream the generated general-knowledge answer.
-- **retrieve:** allow the grounded answer text to appear progressively; once generation completes, append the final deterministic source map and finalize citation/audit state.
-- **verify_claim:** progressively present the user-facing verification result. Inspect the current structured-result generation and graph APIs first; choose a design that does not expose internal reasoning or fabricate token-generation semantics.
-
-The implementation may show a small user-facing progress/status indicator for routing, document search or web search, but must not display hidden chain-of-thought, private reasoning, or raw internal agent messages as if they were the final answer.
+- `backend.streaming.stream_graph_response()` executes the graph once using LangGraph `stream_mode="custom"` and v2 stream events.
+- The UI consumes only custom event payloads explicitly tagged as `status` or `answer_delta`. General `messages` and `updates` events, agent outputs, tool arguments and internal model messages are ignored.
+- `direct_answer`: `generate_answer_node()` uses one `llm.stream()` call and progressively emits its text.
+- `retrieve`: the grounded answer uses one `llm.stream()` call. After text generation, the existing guarded citation repair, deterministic source map, `citation_manifest`, turn audit and final assistant message are completed as before. No second generation is made just to stream.
+- `verify_claim`: the existing structured-output verification call and methodology remain unchanged. Safe progress messages are emitted during search/assessment; once the structured result is available, the formatted final result is displayed in segments. This is not described as model-token streaming.
+- Deterministic fallback responses are emitted through the same safe event channel.
+- After graph streaming completes, the helper reads `answer` from `graph.get_state(config)` for the same existing `thread_id`. Streamlit replaces the transient output with that exact checkpointed answer and appends the same string to chat history.
+- If generation is interrupted, errors, or completes without a saved answer, partial output is marked as interrupted and is not appended as a successful assistant turn.
+- The UI reports time to first visible answer chunk and total request time. The separate `/btw` path is unchanged.
 
 ### Acceptance requirements
 
-1. Main chat visibly updates during answer generation instead of displaying only after the complete graph invocation.
-2. Final displayed text is exactly consistent with the completed graph answer, including citation appendix/source map where applicable.
-3. Inline citation repair, source maps, citation manifest, turn_audit and the final assistant message in the LangGraph checkpoint remain correct.
-4. The completed assistant text saved in st.session_state.chats is identical to the final answer shown in the UI; no duplicate, truncated or out-of-order assistant messages.
-5. Existing session UUIDs and configurable thread_id remain unchanged. Switching chats must not mix stream output between sessions.
-6. Errors, empty responses and interrupted/failed generation have explicit behaviour. A partial display must not silently be committed as a successful final answer or leave checkpoint/history inconsistent.
-7. Do not emit router prompts, retrieval-agent reasoning, raw tool arguments or internal graph messages to the user. Only final answer content and safe progress labels may be displayed.
-8. Preserve the current /btw behaviour; it is already a separate streaming side channel and is not the target of this task.
-9. Avoid adding a second model generation or duplicate API call solely to obtain streaming. Inspect installed LangGraph/LangChain/Gemini versions and select a compatible streaming approach.
-10. Do not change retrieval algorithms, Qdrant schema, embeddings, claim-verification methodology or ingestion while implementing streaming.
+1. The main chat visibly updates during final-answer generation; safe progress labels can appear during routing/retrieval.
+2. The final displayed answer is taken from the same-session checkpoint and includes the final deterministic source map/citation appendix where applicable.
+3. Citation repair, source maps, `citation_manifest`, `turn_audit`, and the `assistant_final` checkpoint message remain correct.
+4. `st.session_state.chats` stores exactly the same assistant text as the final checkpoint answer; no duplicate, truncated or out-of-order messages.
+5. Existing session UUIDs and `thread_id` values remain unchanged. Switching sessions must not mix output.
+6. Errors, empty output and interrupted generation have explicit behaviour; partial text is never stored as a completed answer.
+7. No router prompts, hidden reasoning, retrieval-agent messages, raw tool arguments or internal graph events are shown.
+8. Existing `/btw` behaviour remains unchanged.
+9. No extra Gemini answer generation is introduced solely for streaming.
+10. No retrieval algorithm, Qdrant schema/data, embedding, claim-verification methodology or ingestion changes are included in this branch.
 
-### Implementation investigation before coding
+### Implementation and dependency investigation
 
-Read app.py around chat rendering/input and graph.invoke; read generate_answer_node and the route graph in backend/rag_graph.py; inspect model construction in backend/config.py/rag_graph.py and the exact installed versions in pyproject.toml and uv.lock. Then determine how the chosen LangGraph stream mode and ChatGoogleGenerativeAI streaming interface interact with node output, final state, citation post-processing and the SQLite checkpointer.
+The implementation was checked against the source and repository lock:
+- `langgraph==1.1.10`, `langchain-core==1.9.4`, `langchain-google-genai==4.6.0`, `langgraph-checkpoint-sqlite==3.0.3`, and `streamlit==1.57.0` are the lockfile versions.
+- GitHub Actions resolved LangGraph 1.3.3 and SQLite checkpointer 3.2.0 for the CI job, while keeping LangChain Core 1.9.4 and Google GenAI integration 4.6.0. Both the lockfile architecture and the CI-resolved architecture passed the tested stream/checkpoint integration.
+- The Windows `.venv` has not been inspected by this development session. Before local UI validation, read its installed versions without changing the environment:
+  ```powershell
+  uv run --no-sync python -c "import importlib.metadata as m; names=['langgraph','langchain-core','langchain-google-genai','langgraph-checkpoint-sqlite','streamlit']; [print(f'{n}=={m.version(n)}') for n in names]"
+  ```
+- The implementation uses custom events, not a broad messages-mode concatenation, to keep internal graph activity out of the UI.
 
-Do not assume that concatenating every messages-mode event is correct. Tool/agent/model messages may be emitted for internal nodes. Filter events so that the UI only renders the intended final-answer stream. Confirm how the final source map and audit are emitted after streamed text is complete.
+### Validation completed
 
-### Validation
+- New mocked tests cover allowed event filtering, streamed chunk order, authoritative checkpoint answer, empty final state, stream exceptions, one model generation for direct/retrieve, citation/source-map/audit finalization, and structured verify-claim rendering.
+- A compiled LangGraph integration test uses a temporary SQLite checkpointer and the real custom stream writer. It verifies one `assistant_final` message, exact saved `answer`, the same thread ID and the completed turn audit.
+- The complete GitHub Actions test suite passed **55 tests** in run #65. Parser smoke imports and Python compilation also passed.
+- The first CI attempt for an earlier intermediate commit was blocked before tests by a transient Ubuntu apt repository 403; the corrected later feature commits and the final run passed. No test failure remains in the latest run.
 
-- Add mocked tests for streamed chunk ordering, final answer assembly, empty output, provider/stream exceptions, all three routes, citation/source-map finalization and audit/checkpoint consistency.
-- Ensure the existing complete test suite remains green.
-- Locally test at least one existing Qdrant question, one Tavily question, one claim-verification question and one direct-answer question. Use existing session documents/collections; do not re-upload already indexed papers.
-- Compare the answer shown while streaming with the final answer saved in chat history and graph state.
-- Measure response-to-first-token and total response time, and confirm no unnecessary extra model/API call was introduced.
-- Update README, PROJECT_HANDOFF and this roadmap only after the implementation and tests are verified. Merge only after owner acceptance.
+### Owner local acceptance — still pending
+
+The owner requested a two-question local UI check before merging. Use the existing local environment and session data; do not re-upload papers or recreate Qdrant collections. Suggested two smoke-test questions:
+1. In a new/empty chat, ask: **“Explain softmax and demonstrate it with a small numerical example.”** Confirm the direct-answer text appears progressively, the final answer matches chat history and graph state, and the audit shows `direct_answer` with no retrieval calls/citation manifest.
+2. In the existing Meridian policy session, ask: **“According to the Meridian Arcworks Policy Manual loaded in this chat, calculate the L3 performance bonus using the target and multiplier. Show the formula and cite the supporting page.”** Confirm the grounded answer appears progressively, the source map arrives at the end, inline citations resolve, and the UI answer exactly matches the saved `answer` and `assistant_final` checkpoint message.
+
+For both questions, capture the displayed first-answer-chunk and total timings. Do not upload any already-indexed document. Also confirm that `/btw` still behaves as before if convenient; it is not part of the two-question merge gate.
+
+**Merge gate:** only after the owner reports both tests passed and accepts the branch should the feature PR be merged into `main`. Then fast-forward local `main` and verify exact local/remote SHA equality. Task 2A, Task 2B and Task 3 remain blocked until this milestone is accepted and merged.
 
 ## 6. Task 2A — Qdrant document-retrieval precision
 
