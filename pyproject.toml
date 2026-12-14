@@ -27,3 +27,9 @@ dependencies = [
     "streamlit>=1.57.0",
     "tavily-python>=0.7.24",
 ]
+
+[tool.pytest.ini_options]
+# Make top-level imports such as `backend` resolve consistently whether
+# pytest is launched as `python -m pytest` or through its console script.
+pythonpath = ["."]
+testpaths = ["tests"]
