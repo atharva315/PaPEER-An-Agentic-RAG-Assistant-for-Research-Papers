@@ -695,7 +695,7 @@ def test_subclaim_ids_are_reassigned_after_parent_grounding_and_duplicates_are_r
     assert [item["id"] for item in subclaims] == ["C1", "C2"]
     assert [item["text"] for item in subclaims] == [
         "Model X version 2 achieved 92% accuracy on Dataset Y.",
-        "Model X version 2 exceeded Baseline Z under protocol P.",
+        "Model X version 2 exceeded Baseline Z by four percentage points under protocol P.",
     ]
 
 
