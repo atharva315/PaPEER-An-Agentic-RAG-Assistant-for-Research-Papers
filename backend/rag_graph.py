@@ -1843,6 +1843,7 @@ def generate_answer_node(state: RAGState) -> dict:
                 title = item.get("title") or "Untitled source"
                 relation = str(item.get("relationship") or "not_assessed").replace("_", " ")
                 directness = str(item.get("directness") or "unknown")
+                study_design = str(item.get("study_design") or "unknown").replace("_", " ")
                 source_type = item.get("publication_source_type") or item.get("source_kind") or "source type unknown"
                 date = item.get("published_date")
                 date_text = f"; Tavily-reported date: {date}" if date else ""
@@ -1855,8 +1856,9 @@ def generate_answer_node(state: RAGState) -> dict:
                 else:
                     eligibility_text = "; not verdict-eligible"
                 answer_parts.append(
-                    f"- **{title}**{citation} — **{relation}** "
-                    f"({directness}; {source_type}{date_text}{scope_text}{eligibility_text})."
+                    f"- **{title}**{citation} — **model-assessed relationship: {relation}** "
+                    f"(model-assessed directness: {directness}; model-assessed study design: "
+                    f"{study_design}; {source_type}{date_text}{scope_text}{eligibility_text})."
                 )
                 excerpt = item.get("evidence_excerpt")
                 if item.get("quote_verified") and excerpt:

@@ -738,6 +738,8 @@ def test_claim_answer_maps_original_and_later_evidence_to_matching_sources():
                 "url": "https://doi.org/10.1000/later-paper",
                 "published_date": "2026-11-20",
                 "publication_source_type": "publisher or venue-hosted record; acceptance status must be checked",
+                "study_design": "experimental",
+                "verdict_eligible": True,
             },
         ],
         "claim_coverage": {
@@ -755,6 +757,10 @@ def test_claim_answer_maps_original_and_later_evidence_to_matching_sources():
     assert "Original claim passage" in result["answer"]
     assert "**C1 — Partially Supported:**" in result["answer"]
     assert "**Independent follow-up evaluation** [W1]" in result["answer"]
+    assert "**model-assessed relationship: qualifies**" in result["answer"]
+    assert "model-assessed directness: direct" in result["answer"]
+    assert "model-assessed study design: experimental" in result["answer"]
+    assert "counted in verdict" in result["answer"]
     assert "https://doi.org/10.1000/later-paper" in result["answer"]
     assert "### Verification source map" in result["answer"]
     assert [item["citation_id"] for item in result["citation_manifest"]] == ["S1", "W1"]
