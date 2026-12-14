@@ -97,6 +97,10 @@ def _serialize_state(values: dict) -> dict:
                 {"content": d.page_content[:1000], "metadata": d.metadata}
                 for d in (v or [])
             ]
+        elif k == "turn_audit":
+            out[k] = (v or [])[-25:]
+        elif k in {"citation_manifest", "verification_results", "verification_queries", "verification_trace"}:
+            out[k] = v or []
         else:
             out[k] = v
     return out
@@ -525,6 +529,10 @@ if prompt := st.chat_input("Ask about your papers, verify a claim, or search the
             "claim_verdict": None,
             "claim_source": None,
             "superseding_papers": [],
+            "verification_results": [],
+            "verification_queries": [],
+            "verification_trace": [],
+            "citation_manifest": [],
             "answer": None,
             "is_relevant": None,
             "relevance_reason": None,
