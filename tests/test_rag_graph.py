@@ -660,7 +660,7 @@ def test_claim_answer_does_not_repeat_user_instruction_as_a_claim_after_extracti
     assert f"> {request}" not in result["answer"]
     assert "No external claim search was run" in result["answer"]
     assert "failed:RuntimeError" in result["answer"]
-    assert result["claim_verdict_code"] if "claim_verdict_code" in result else True
+    assert result["turn_audit"][0]["claim_verdict_code"] == "inconclusive"
 
 
 def test_claim_answer_maps_original_and_later_evidence_to_matching_sources():
