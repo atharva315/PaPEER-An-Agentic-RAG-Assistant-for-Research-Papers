@@ -572,6 +572,7 @@ def run_claim_verification(
     tavily_client_factory: Callable,
     tavily_api_key: str,
     qdrant_search: Callable,
+    qdrant_collection_exists: Callable,
     dedupe_docs: Callable,
     document_manifest_builder: Callable,
     group_docs_for_citations: Callable,
@@ -609,32 +610,55 @@ def run_claim_verification(
             "usable_unique_source_count": usable_unique_source_count,
         })
 
+    active_collection_available = False
     if session_id and available_documents:
         initial_query = user_query[:380]
         try:
-            try:
-                from langgraph.config import get_stream_writer
-                get_stream_writer()({
-                    "kind": "status",
-                    "text": "Retrieving the original claim passage from this chat's documents…",
-                })
-            except (RuntimeError, LookupError):
-                pass
-            initial_raw_docs = list(qdrant_search(
-                query=initial_query,
-                session_id=session_id,
-                k=MAX_DOCUMENT_CANDIDATES,
-            ) or [])
-            docs = list(dedupe_docs(initial_raw_docs))
+            active_collection_available = bool(qdrant_collection_exists(session_id))
+        except Exception as exc:
             _record_qdrant_attempt(
                 "original_source_retrieval",
                 initial_query,
-                status="success",
-                raw_result_count=len(initial_raw_docs),
-                usable_unique_source_count=len(docs),
+                status="failed",
+                error=exc,
             )
-        except Exception as exc:
-            _record_qdrant_attempt("original_source_retrieval", initial_query, status="failed", error=exc)
+        else:
+            if not active_collection_available:
+                _record_qdrant_attempt(
+                    "original_source_retrieval",
+                    initial_query,
+                    status="skipped_collection_missing",
+                )
+            else:
+                try:
+                    try:
+                        from langgraph.config import get_stream_writer
+                        get_stream_writer()({
+                            "kind": "status",
+                            "text": "Retrieving the original claim passage from this chat's documents…",
+                        })
+                    except (RuntimeError, LookupError):
+                        pass
+                    initial_raw_docs = list(qdrant_search(
+                        query=initial_query,
+                        session_id=session_id,
+                        k=MAX_DOCUMENT_CANDIDATES,
+                    ) or [])
+                    docs = list(dedupe_docs(initial_raw_docs))
+                    _record_qdrant_attempt(
+                        "original_source_retrieval",
+                        initial_query,
+                        status="success",
+                        raw_result_count=len(initial_raw_docs),
+                        usable_unique_source_count=len(docs),
+                    )
+                except Exception as exc:
+                    _record_qdrant_attempt(
+                        "original_source_retrieval",
+                        initial_query,
+                        status="failed",
+                        error=exc,
+                    )
     elif not available_documents:
         _record_qdrant_attempt(
             "original_source_retrieval", user_query, status="skipped_no_uploaded_documents"
@@ -692,6 +716,7 @@ def run_claim_verification(
         scope["claim_found"]
         and session_id
         and available_documents
+        and active_collection_available
         and _normalise_text(scope["claim_text"]) != _normalise_text(user_query)
     ):
         focused_terms = [scope["claim_text"]]
