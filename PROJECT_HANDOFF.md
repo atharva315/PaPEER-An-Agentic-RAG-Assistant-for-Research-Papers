@@ -6,7 +6,7 @@
 **Owner / usage model:** Personal-use project, currently single-user and local-first  
 **Primary stack:** Streamlit, Python 3.12+, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
 **Handoff date:** 14 December 2026  
-**Current milestone:** Part 1, Part 2, Task 1 and Milestone S (main-chat streaming) are merged into `main`. Task 1 was merged through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7), and main-chat streaming was merged through [PR #8](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/8) as merge commit `196e19e6f083fb535d05f6f2f138a36248751f45`. Streaming uses safe LangGraph custom events for normal chat while retaining citation/source-map/audit finalization and checkpoint-consistent final answers. PR CI run [49244988080](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244988080) passed 55 tests, compilation and parser smoke checks. The owner confirmed visible streaming in the local Streamlit app and supplied a mixed Meridian Qdrant+Tavily result (recorded in Section 15); this confirms the user-facing streaming path for that retrieval scenario. The local Windows checkout still needs a safe fast-forward-only sync to the current `main`. Remaining improvement work is Qdrant retrieval precision (Task 2A), Tavily result quality/efficiency (Task 2B), residual answer quality and claim-verification research coverage (Task 3). See NEXT_PHASE_ROADMAP.md.
+**Current milestone:** Part 1, Part 2, Task 1 and Milestone S (main-chat streaming) are merged into `main`. Task 1 was merged through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7), and main-chat streaming was merged through [PR #8](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/8) as merge commit `196e19e6f083fb535d05f6f2f138a36248751f45`. Streaming uses safe LangGraph custom events for normal chat while retaining citation/source-map/audit finalization and checkpoint-consistent final answers. PR CI run [49244988080](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244988080) passed 55 tests, compilation and parser smoke checks. The owner confirmed visible streaming in the local Streamlit app and supplied a mixed Meridian Qdrant+Tavily result (recorded in Section 15). The owner subsequently reported completing the preceding local `main` synchronization. **Task 2 is now being implemented on `feature/task-2-retrieval-quality`**: Qdrant dense + native BM25 + RRF and lightweight Tavily Basic result-quality improvements. This feature branch is not merged; it requires CI and owner local validation before any merge. Task 3 claim-verification redesign remains separate and untouched. See NEXT_PHASE_ROADMAP.md.
 
 ---
 
@@ -32,7 +32,7 @@ Recent work focused on reliable, structure-aware document ingestion:
 - Streamlit progress and status display.
 - Automated tests for PDF parsing and indexing recovery.
 
-The original ingestion release passed 17 tests. The later Part 2 feature branch added mocked routing/retrieval regression coverage; its final GitHub Actions run (run 49119799279) passed 30 tests. The owner also performed local Streamlit testing against existing Meridian and DKGE session data. Main-chat streaming is now merged through PR #8; its PR and feature-branch CI each passed 55 tests, parser smoke checks and compilation (runs [49244988080](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244988080) and [49244166106](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244166106)). The owner confirmed visible local streaming for a mixed Meridian Qdrant+Tavily question. The Windows local Git checkout still needs to fast-forward to current `origin/main`. These checks establish tested paths, not universal cross-domain accuracy or live claim-verification reliability.
+The original ingestion release passed 17 tests. The later Part 2 feature branch added mocked routing/retrieval regression coverage; its final GitHub Actions run (run 49119799279) passed 30 tests. The owner also performed local Streamlit testing against existing Meridian and DKGE session data. Main-chat streaming is now merged through PR #8; its PR and feature-branch CI each passed 55 tests, parser smoke checks and compilation (runs [49244988080](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244988080) and [49244166106](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49244166106)). The owner confirmed visible local streaming for a mixed Meridian Qdrant+Tavily question. The owner reported completing the previous local `main` synchronization before the planned break. These checks establish tested paths, not universal cross-domain accuracy or live claim-verification reliability.
 
 ## 2. Repository and Git state
 
@@ -51,13 +51,13 @@ https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-R
 - Initial Task 1 commit: `dbdc1f197aa0fe88f35048414d475cdf21002ffd` (38 tests).
 - Final Task 1 feature head merged by PR #7: `b07258aa87230baafbe500fce1376476bad5eaf5`. The PR check [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661) passed 48 tests, parser smoke checks and Python compilation.
 - Task 1 merged through PR #7 into `main`; the PR merge commit is recorded above. The feature branch is retained as historical implementation context, not as the base for the next task.
-- Task 1 and Milestone S are merged. PR #8 merged `feature/main-chat-streaming` into `main`. The feature branch remains as historical development context; continue development from current `main` after the owner synchronizes the local checkout.
+- Task 1 and Milestone S are merged. PR #8 merged `feature/main-chat-streaming` into `main`. Task 2 is now being implemented on `feature/task-2-retrieval-quality`; do not base this work on the older feature branch.
 
 **Local synchronization checkpoint:**
 - Local project folder: `C:\PaPEER\rag-papeer-project-main`.
 - On 14 December 2026, the owner previously verified local `HEAD` and `origin/main` at `c82726f1c3b1e5c6c13711db33d0cd9066ba7f82`; this is historical only.
-- After PR #8, GitHub `main` was verified at `196e19e6f083fb535d05f6f2f138a36248751f45`. This session cannot execute commands inside `C:\PaPEER\rag-papeer-project-main`, so the local checkout has not yet been verified at this SHA.
-- Next action: inspect `git status --short --branch`; if clean, switch to `main`, fetch and fast-forward-only pull, then verify `git rev-parse HEAD` equals `git rev-parse origin/main`. If dirty, stop and inspect changes; do not discard or stash blindly. No `git clean` or `git reset --hard` is required.
+- After PR #8, GitHub `main` was verified at `196e19e6f083fb535d05f6f2f138a36248751f45`. The owner subsequently reported completing that local `main` sync. This chat cannot execute commands inside `C:\PaPEER\rag-papeer-project-main`, so the current working-tree state is not directly observable here.
+- Next action: fetch the new `feature/task-2-retrieval-quality` branch locally after inspecting `git status --short --branch`. If the working tree is dirty, stop and inspect; do not discard or stash blindly. Do not merge to `main` yet.
 - The previous recovery copies (branch `backup/local-main-before-sync-20261213` and folder `C:\PaPEER\papeer-local-state-backup-20261213`) are historical safety copies; do not merge them into the project without explicit inspection.
 
 Git fetch/switch/fast-forward changes tracked repository files only. The local `.env`, `sessions.json`, SQLite databases and WAL/SHM files, embedding cache, extracted assets and visual cache are ignored runtime data and must remain in place. Qdrant Cloud collections are remote and are not modified by Git operations. Continue using the same Qdrant URL/API key and session IDs.
@@ -552,9 +552,9 @@ The earlier five-question test covered Qdrant retrieval, Tavily retrieval, claim
 
 | Test | Observed outcome | What it establishes / what remains |
 |---|---|---|
-| Meridian performance bonus | Qdrant answer returned the correct ₹1,72,800 result; duplicate source-map entry for the page-6 bonus table was collapsed. | Task 1 source/location mapping worked. Candidate-level redundancy remains in scope for Task 2A. |
+| Meridian performance bonus | Qdrant answer returned the correct ₹1,72,800 result; duplicate source-map entry for the page-6 bonus table was collapsed. | Task 1 source/location mapping worked. Candidate-level redundancy remains in scope for Task 2. |
 | DKGE entity/relation contexts and paths | One [S1] source ID mapped the ArXiv HTML paper, retaining seven contributing chunk indexes. The core explanation was useful but repeated some content. | One-paper grouping and chunk traceability work; answer redundancy remains a quality issue. |
-| LangGraph SQLite persistence/checkpointer/thread_id | Two Tavily calls were recorded, including an official-documentation-targeted search. The answer still included weak/tertiary sources and a questionable constructor assertion. | Task 2B must improve source authority, freshness and exact answer/source alignment. |
+| LangGraph SQLite persistence/checkpointer/thread_id | Two Tavily calls were recorded, including an official-documentation-targeted search. The answer still included weak/tertiary sources and a questionable constructor assertion. | Task 2 must improve source authority, freshness and exact answer/source alignment. |
 | DKGE longer relation-path claim | Four unique source records were retained; arXiv URL variants were canonicalized and citation IDs mapped. The answer was appropriately inconclusive. | Task 1 traceability works; verification coverage and evidence methodology remain Task 3. |
 | Softmax | Direct-answer route with no retrieval calls or citations; explanation and numerical example were useful. | Direct-answer no-retrieval path works; streaming is covered by mocked tests and compiled-graph/SQLite integration CI. |
 
@@ -570,8 +570,8 @@ This small test set is not a statistically representative benchmark or proof of 
 ### 13.3 Remaining weaknesses and boundaries
 
 - **Main-chat UX:** main-chat streaming is merged through PR #8. Custom events progressively render direct/retrieval answer text and safe progress for claim verification; the final display is read from the same session checkpoint. PR CI run #68 passed 55 tests, compile and parser smoke checks. The owner reported visible streaming for a mixed Meridian Qdrant+Tavily test. `/btw` is unchanged.
-- **Qdrant:** candidate sets can contain overlapping/repeated chunks from the same source/page. Task 1 collapses duplicate table locations in the source manifest; it does not fully optimize candidate ranking or evidence diversity. The bounded client-side title filter can return fewer than k items.
-- **Tavily:** ordinary web retrieval may prefer weak/tertiary results when official documentation or primary sources should dominate; freshness, exact API/version attribution and repeated searches need investigation.
+- **Qdrant:** candidate sets can contain overlapping/repeated chunks from the same source/page. Task 1 collapses duplicate table locations in the source manifest; it does not fully optimize candidate ranking or evidence diversity. The bounded client-side title filter can return fewer than k items. Task 2's branch adds dense + native BM25 + RRF while retaining this bounded title filter.
+- **Tavily:** ordinary web retrieval may prefer weak/tertiary results when official documentation or primary sources should dominate. Task 2's branch adds primary-source/query guidance, source metadata visibility and URL deduplication while retaining Basic search.
 - **Answer quality:** some outputs remain repetitive or make an API/technical assertion not adequately supported by the selected evidence.
 - **Claim verification:** search coverage and evidence synthesis are not yet reliable. Empty or unsuccessful searches must remain inconclusive, never evidence that a claim remains true.
 - **Citation boundary:** IDs now resolve to real retrieved records and turn audits, but semantic citation/entailment validation is not implemented.
@@ -580,7 +580,13 @@ This small test set is not a statistically representative benchmark or proof of 
 
 ### 13.4 Agreed next development sequence
 
-Milestone S main-chat streaming is merged into `main` through PR #8. The remaining immediate operational step is to fast-forward the local Windows checkout to merge commit `196e19e6f083fb535d05f6f2f138a36248751f45` and verify local/remote SHA equality. After the sync, pause development as requested. When development resumes, proceed in order: Task 2A Qdrant retrieval precision; Task 2B Tavily web-retrieval quality/efficiency; Task 3 claim-verification redesign. Each remains a separate feature branch with its own baseline, tests and owner acceptance. The latest Meridian test result is a diagnostic baseline for the first two tasks, not permission to start them now.
+Milestone S main-chat streaming is merged into `main` through PR #8. The owner reported completing the local `main` sync before the planned break. Task 2 is now active on `feature/task-2-retrieval-quality` as one combined implementation branch:
+
+- Qdrant: keep Gemini dense vectors and add native BM25 text scoring on the existing `page_content` payload; fuse dense + BM25 prefetch rankings with Qdrant RRF; retain source-title scope, current deduplication and evidence selection. No ColBERT, cross-encoder or additional LLM reranking.
+- Tavily: keep Basic search and current result/tool-call limits; improve targeted query guidance, expose domain/date/score metadata, and deduplicate canonical URLs within and across searches. No Advanced mode by default, no full-content extraction for every result, no provider replacement and no extra model call.
+- Do not change claim-verification logic or `verify_claim`; that is Task 3.
+
+The branch must pass CI and then be fetched into the Windows checkout for owner testing against existing sessions and Qdrant collections. Do not merge to `main` until the owner accepts local functionality. If tests fail, diagnose and fix on this branch while preserving runtime/Qdrant data. The Meridian mixed question remains a key live diagnostic.
 
 ## 14. Task 1 — Citation and Graph State Traceability (merged and complete)
 
@@ -700,3 +706,53 @@ This user test confirms visible streaming for a mixed Qdrant+Tavily retrieval tu
 
 GitHub `main` is verified at `196e19e6f083fb535d05f6f2f138a36248751f45`. This development session cannot access the owner’s Windows checkout, so local synchronization is not claimed. Follow the safe fast-forward-only commands given at the end of this handoff/chat, verify exact local/origin SHA equality and a clean status, then stop development. Task 2A, Task 2B and Task 3 must remain untouched until development resumes.
 
+
+
+## 16. Task 2 — Qdrant + ordinary Tavily retrieval improvements (feature branch)
+
+**Branch:** `feature/task-2-retrieval-quality`  
+**Status:** Implementation committed on the feature branch. Do not merge yet; CI and owner local testing must pass first.
+
+### 16.1 Qdrant hybrid search
+
+The branch replaces dense-only retrieval in `backend/vector_store.search()` with:
+
+`Gemini dense-vector prefetch + Qdrant native BM25 text prefetch → Qdrant RRF fusion → exact source-title filter → existing downstream deduplication/relevance/evidence selection`
+
+- Dense embeddings are unchanged: `gemini-embedding-001`, 3,072 dimensions, task-aware document/query embedding and existing cache.
+- BM25 uses Qdrant's full-text index on the existing `page_content` payload field. It does not use a second embedding model or FastEmbed sparse vectors.
+- Dense and BM25 prefetches are fused via `models.Fusion.RRF` in one `query_points` request.
+- Candidate pool: bounded to 12–40 for session-wide requests; 24–60 when a title scope is requested. The tool still returns at most the requested `k` (default 4, max 10).
+- Exact title filtering remains client-side because existing collections may not have a `metadata.title` keyword index.
+- Existing page content, metadata, point IDs, dense vectors, collection names and deterministic ingestion IDs are retained.
+
+### 16.2 BM25 index creation and compatibility
+
+- The first retrieval in each existing session collection lazily creates a BM25-enabled text index on `page_content`; later searches reuse it.
+- Qdrant indexes the already stored payload text. No document re-upload, dense re-embedding, collection recreation or ingestion-pipeline change is required.
+- Before creating the index, the branch reads the connected Qdrant server version and requires 1.20.0 or newer for the native text-query/BM25 Query API.
+- An older server or incompatible pre-existing index causes a clear compatibility error; the branch does not delete or replace an incompatible index.
+- The one-time index build adds work on the first search of a collection and extra index storage. It does not add a second Gemini embedding call or external reranker.
+- The actual Qdrant Cloud server version and existing payload index schema must be verified during local testing.
+
+### 16.3 Ordinary Tavily retrieval improvements
+
+- Uses explicit `search_depth="basic"`; retains the existing result limit and three-tool-call ceiling.
+- Retrieval-agent prompt now guides entity/version-specific queries and primary/official-source preference where appropriate, without adding an LLM call.
+- Keeps Tavily's result order and numeric relevance score; the score is passed as a hint and is not treated as source authority.
+- Preserves exact original URLs for citation references and stores canonical URLs separately.
+- Removes tracking-only URL differences for deduplication and suppresses repeated Tavily pages across follow-up searches in the same user turn.
+- Stores/displays domain, publication date and relevance score when supplied.
+- Does not enable Advanced search by default, fetch all raw page content, replace Tavily, or add a second reranking model.
+
+### 16.4 Scope exclusions
+
+- Claim-verification route `verify_claim_node`, its search queries, result collection and verdict synthesis are unchanged. They remain Task 3.
+- No changes to `app.py`, streaming/checkpoint logic, session IDs, SQLite format, document parsing/chunking, embedding model/dimension/cache, or Qdrant ingestion point IDs.
+- No ColBERT, cross-encoder, separate LLM reranker, new web provider or Advanced Tavily default.
+
+### 16.5 Validation and handoff protocol
+
+The new `tests/test_task2_retrieval.py` covers BM25 index compatibility/reuse, hybrid prefetch + RRF, metadata preservation, source-title filtering, Basic Tavily mode, source metadata and URL deduplication. Existing tests must continue passing in CI.
+
+After CI, the owner will fetch `feature/task-2-retrieval-quality` into `C:\PaPEER\rag-papeer-project-main`, inspect and protect the working tree and runtime files, and test against existing sessions/Qdrant collections. Do not merge to `main` until local validation and owner acceptance. If any issue occurs, keep work on this feature branch and diagnose before changing more code.
