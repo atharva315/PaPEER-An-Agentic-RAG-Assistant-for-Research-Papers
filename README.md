@@ -15,7 +15,7 @@ PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Ta
 | Feature | Current behaviour |
 |---|---|
 | Paper Q&A | Ask questions about documents uploaded to the active chat. Retrieved passages are supplied to Gemini with source/page labels; answers are instructed to cite evidence and identify missing inputs. |
-| Agentic retrieval | A LangGraph retrieval agent chooses between the active session's Qdrant collection and Tavily. Automatic tool choice lets it stop when evidence is sufficient; tool results include bounded previews, and the graph retains a three-call ceiling per retrieval cycle. The Task 2 feature branch adds Qdrant dense + native BM25 + RRF and lightweight Tavily result hygiene; awaiting owner validation and is not yet in `main`. |
+| Agentic retrieval | A LangGraph retrieval agent chooses between the active session's Qdrant collection and Tavily. Automatic tool choice lets it stop when evidence is sufficient; tool results include bounded previews, and the graph retains a three-call ceiling per retrieval cycle. The Task 2 feature branch adds Qdrant dense + native BM25 + RRF and lightweight Tavily result hygiene. It also isolates explicit web-only requests behind a separate Tavily-only tool path; the branch awaits CI and owner live validation and is not yet in `main`. |
 | Claim verification | Implemented as a prototype using general-web and ArXiv-targeted Tavily searches. Search results are grouped by canonical paper identity (including arXiv URL variants), exact returned URLs are retained, and claim-verification searches are recorded in the graph audit. Verdict quality and search coverage still require separate validation. |
 | Direct answers | Stable general-knowledge questions are answered using Gemini without a Qdrant or Tavily retrieval step. |
 | Main-chat streaming | Merged through PR #8. User-safe progress and answer events stream through LangGraph custom mode. Direct/retrieval prose uses one Gemini streaming call; claim verification keeps its structured verdict method and progressively renders the completed formatted result. Streamlit replaces transient output with the exact final answer read from the same session checkpoint. The owner confirmed visible streaming during local Meridian retrieval testing. |
@@ -76,7 +76,7 @@ The router returns exactly one of three routes, defined by `RouterDecision` in `
 - **`verify_claim`** — requests to check whether a paper claim remains valid or has been superseded. This path performs a general web search and an ArXiv-targeted search.
 - **`direct_answer`** — stable general-knowledge questions that do not need external retrieval.
 
-The router itself does **not** choose between Qdrant and Tavily. That choice belongs to the retrieval agent after the router selects `retrieve`.
+The router itself does **not** normally choose between Qdrant and Tavily. For ordinary `retrieve` turns, the retrieval agent selects the tool. An explicit instruction such as “live web only” is a hard source constraint: the router sets a web-only mode and the graph exposes a separate Tavily-only ToolNode, so Qdrant cannot be called for that turn.
 
 ### Retrieval agent and tool execution
 

@@ -168,6 +168,7 @@ Task 2 combines the two retrieval workstreams. The branch keeps the existing ret
 - For a named entity, pass `entity_name` (the shortest distinctive exact name) to the Tavily tool. Accept result evidence only when that entity is found in the title, content or URL; a shared generic word is insufficient.
 - Keep mismatched results in Graph State as diagnostic-only records for canonical-URL deduplication across retries, but remove them before relevance checks, answer context and citation manifests.
 - Record `entity_name`, match status/method, domain and publication date in the tool/citation trace. Show excluded-hit counts and titles/domains in the tool feedback so the agent can refine its query without treating them as evidence.
+- Enforce explicit web-only requests structurally: deterministic source-mode detection bypasses the mixed router, a dedicated model is bound only to `web_search`, and a separate `ToolNode([web_search])` prevents Qdrant calls. Preserve this mode and the three-call budget through query rewriting. If no relevant web evidence survives, suppress document evidence/source maps and state that the returned web results did not establish an update; do not claim that no update exists.
 - The previous Meridian query's three unrelated Facebook/SEC hits are captured in `tests/fixtures/tavily_entity_mismatch_results.json`; expected accepted count is zero.
 - Do not enable Advanced search by default, fetch full page content for every result, add another provider, or add another LLM call.
 
@@ -178,6 +179,7 @@ The feature branch must pass CI, including tests for:
 - Reuse of an existing compatible BM25 index.
 - Dense + BM25 prefetch, RRF fusion, metadata reconstruction and bounded client-side source-title filtering.
 - Tavily Basic mode, exact URL retention, canonical deduplication within and across searches, entity-mismatch rejection, matched-result provenance, rejected-URL deduplication across retries, content checks and source metadata in evidence previews.
+- Explicit web-only regression checks: a loaded document must not cause Qdrant retrieval; the model and ToolNode must expose only Tavily; the source mode and three-call budget must survive a rewrite; and a no-evidence answer must not cite or disclose uploaded-document sources.
 - Existing ingestion, retrieval, streaming, graph and citation tests.
 
 The owner must then fetch/pull `feature/task-2-retrieval-quality` into the Windows working copy, preserve all local secrets/runtime files and existing Qdrant data, and run the application against existing sessions. At minimum, exercise:
@@ -187,6 +189,7 @@ The owner must then fetch/pull `feature/task-2-retrieval-quality` into the Windo
 4. A multi-document session with one explicitly named source.
 5. An ordinary Tavily current-information question that previously surfaced weak or unrelated sources.
 6. A mixed Qdrant + Tavily question. For Tavily, explicitly ask for a recent update about a named entity and inspect that `entity_name` is populated, unrelated hits are excluded, official-source matches are retained, and excluded URLs are not repeated on follow-up searches.
+7. A strict live-web-only request while the fictional Meridian Arcworks manual is loaded. Confirm the trace records `web_only_mode=true`, calls `web_search` only, contains no `retrieve_from_vectorstore` call, emits no policy-manual citation/source map when no relevant web result exists, and does not treat a failed search as proof that no announcement exists.
 
 Inspect Graph State/audit and actual result metadata, not just polished answers. Confirm the Qdrant cluster accepts the one-time BM25 index creation, retrieved candidates preserve page/table metadata, repeated URLs are suppressed, sources are relevant, citations resolve, and the app still restores existing sessions. Record latency and any one-time first-search index delay.
 
