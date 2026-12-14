@@ -12,6 +12,7 @@ from backend.claim_verification import (
     _source_identity,
     _normalise_paper_title,
     _assessment_prompt,
+    _publication_source_type,
     _validate_scope,
     run_claim_verification,
 )
@@ -680,4 +681,37 @@ def test_assessment_context_interleaves_original_documents_and_later_web_evidenc
     assert "'evidence_id': 'W1'" in prompt
     assert "'evidence_id': 'S4'" in prompt
     assert "'evidence_id': 'W4'" in prompt
+
+def test_publication_type_uses_real_host_boundaries_not_domain_substrings():
+    assert _publication_source_type("https://dl.acm.org/doi/10.1145/example") == (
+        "publisher or venue-hosted record; acceptance status must be checked"
+    )
+    assert _publication_source_type("https://evilacm.org.attacker.example/paper") == (
+        "web search record; publication type not established"
+    )
+    assert _publication_source_type("https://arxiv.org/abs/2601.00001") == (
+        "arXiv/preprint copy; peer-review status not established"
+    )
+    assert _publication_source_type("https://arxiv.org.attacker.example/abs/2601.00001") == (
+        "web search record; publication type not established"
+    )
+
+
+def test_duplicate_source_evidence_count_is_not_limited_by_snippet_preview_cap():
+    batches = [
+        (f"query_{index}", [{
+            "title": "Same work",
+            "url": "https://example.com/paper",
+            "content": f"Search snippet from query {index}.",
+            "raw_content": f"Full paper text version {index}.",
+        }])
+        for index in range(5)
+    ]
+
+    results = _normalise_search_batches(batches)
+
+    assert len(results) == 1
+    assert results[0]["evidence_count"] == 5
+    assert len(results[0]["snippet_samples"]) == 3
+    assert results[0]["search_types"] == [f"query_{i}" for i in range(5)]
 
