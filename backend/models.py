@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class BtwRouteDecision(BaseModel):
@@ -16,13 +16,82 @@ class RelevancyDecision(BaseModel):
     reason: str
 
 
-class SupersedingPaper(BaseModel):
-    title: str
-    url: str
-    summary: str
+class ClaimSubclaim(BaseModel):
+    id: str
+    text: str
 
 
-class ClaimVerificationResult(BaseModel):
-    is_superseded: bool
-    verdict_summary: str
-    superseding_papers: list[SupersedingPaper]
+class ClaimScopeExtraction(BaseModel):
+    """Narrow, source-grounded representation of the proposition under review."""
+
+    claim_found: bool
+    claim_text: str = ""
+    paper_title: str | None = None
+    paper_identifiers: list[str] = Field(default_factory=list)
+    dataset: str | None = None
+    model_or_method: str | None = None
+    model_version: str | None = None
+    metric: str | None = None
+    baseline_or_comparator: str | None = None
+    conditions: str | None = None
+    time_scope: str | None = None
+    original_source_excerpt: str | None = None
+    subclaims: list[ClaimSubclaim] = Field(default_factory=list)
+
+
+class ClaimEvidenceAssessment(BaseModel):
+    """Model-proposed relationship, accepted only after deterministic quote validation."""
+
+    evidence_id: str
+    relationship: Literal[
+        "original_source",
+        "supports",
+        "contradicts",
+        "qualifies",
+        "reproduces",
+        "fails_to_reproduce",
+        "unrelated",
+    ]
+    directness: Literal["direct", "indirect", "background"]
+    subclaim_ids: list[str] = Field(default_factory=list)
+    evidence_excerpt: str = ""
+    assessment: str = ""
+    study_design: Literal[
+        "experimental",
+        "observational",
+        "theoretical",
+        "benchmark",
+        "replication",
+        "survey_or_review",
+        "secondary_summary",
+        "documentation",
+        "other",
+        "unknown",
+    ] = "unknown"
+
+
+class ClaimSubclaimAssessment(BaseModel):
+    subclaim_id: str
+    verdict: Literal[
+        "supported",
+        "contradicted",
+        "partially_supported",
+        "inconclusive",
+    ]
+    evidence_ids: list[str] = Field(default_factory=list)
+    summary: str = ""
+
+
+class ClaimVerificationAssessment(BaseModel):
+    """Structured analysis; final verdict is recalculated from verified direct evidence."""
+
+    verdict: Literal[
+        "supported",
+        "contradicted",
+        "partially_supported",
+        "inconclusive",
+    ]
+    summary: str = ""
+    evidence_assessments: list[ClaimEvidenceAssessment] = Field(default_factory=list)
+    subclaim_assessments: list[ClaimSubclaimAssessment] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
