@@ -196,6 +196,14 @@ class RetrieverInput(BaseModel):
 class WebSearchInput(BaseModel):
     optimized_query: str = Field(description="Query rewritten and optimized for web search")
     max_results: int = Field(default=3, ge=1, le=10, description="Number of web results to return")
+    entity_name: str | None = Field(
+        default=None,
+        description=(
+            "Exact, distinctive name of the organization, company, product, person, project or paper "
+            "the search must be about (for example, 'Meridian Arcworks'). Set this when the user's "
+            "question names a specific entity; omit it for broad topic searches."
+        ),
+    )
 
 
 # ── Tools ─────────────────────────────────────────────────────────────────────
@@ -357,12 +365,59 @@ def retrieve_from_vectorstore(
         Command(update={"retrieved_docs": (current_docs or []) + docs}),
     ]
 
+def _normalise_entity_text(value: str) -> str:
+    """Normalise entity/result text for punctuation- and case-insensitive matching."""
+    return re.sub(r"[^a-z0-9]+", " ", str(value or "").casefold()).strip()
+
+
+def _match_named_entity(
+    entity_name: str,
+    *,
+    title: str,
+    content: str,
+    url: str,
+) -> str | None:
+    """Return the result field that contains the requested entity, or None.
+
+    Match the complete distinctive name, all of its words in one field, or its
+    compact form in a URL (e.g. Meridian Arcworks -> meridianarcworks.com).
+    A shared single word such as 'Meridian' is not enough when the requested
+    entity is 'Meridian Arcworks'.
+    """
+    entity = _normalise_entity_text(entity_name)
+    if not entity:
+        return None
+
+    entity_terms = entity.split()
+    compact_entity = "".join(entity_terms)
+    fields = (("title", title), ("content", content), ("url", url))
+
+    for field_name, raw_value in fields:
+        normalised_value = _normalise_entity_text(raw_value)
+        if not normalised_value:
+            continue
+        value_terms = set(normalised_value.split())
+
+        if entity in normalised_value:
+            return f"{field_name}_exact_phrase"
+        if len(entity_terms) > 1 and all(term in value_terms for term in entity_terms):
+            return f"{field_name}_all_terms"
+
+        if field_name == "url" and compact_entity:
+            compact_value = re.sub(r"[^a-z0-9]", "", str(raw_value or "").casefold())
+            if compact_entity in compact_value:
+                return "url_compact"
+
+    return None
+
+
 @tool(args_schema=WebSearchInput)
 def web_search(
     optimized_query: str,
     max_results: int,
     current_docs: Annotated[list, InjectedState("retrieved_docs")],
     tool_call_id: Annotated[str, InjectedToolCallId],
+    entity_name: str | None = None,
 ) -> list:
     """Search the live web for current or supplementary information using Tavily."""
     client = TavilyClient(api_key=TAVILY_API_KEY)
@@ -377,6 +432,7 @@ def web_search(
         return [ToolMessage(content="No web results found.", tool_call_id=tool_call_id)]
 
     web_docs = []
+    excluded_entity_mismatches: list[dict] = []
     # Avoid reintroducing the same Tavily page when the agent issues a
     # targeted follow-up search during this retrieval turn.
     seen_urls: set[str] = set()
@@ -397,6 +453,29 @@ def web_search(
         if not page_content:
             continue
 
+        title = str(result.get("title") or "Web Result").strip()
+        entity_match_method = (
+            _match_named_entity(
+                entity_name,
+                title=title,
+                content=page_content,
+                url=url,
+            )
+            if entity_name
+            else None
+        )
+        if entity_name and not entity_match_method:
+            parts = urlsplit(url)
+            excluded_entity_mismatches.append({
+                "title": title[:180],
+                "domain": parts.netloc.lower().removeprefix("www."),
+                "url": url[:400],
+                "score": result.get("score"),
+                "reason": f"Named entity '{entity_name}' not found in title, content or URL.",
+            })
+            seen_urls.add(canonical_url)
+            continue
+
         seen_urls.add(canonical_url)
         parts = urlsplit(url)
         domain = parts.netloc.lower()
@@ -408,11 +487,15 @@ def web_search(
             "canonical_url": canonical_url,
             "source": url,
             "domain": domain,
-            "title": result.get("title") or "Web Result",
+            "title": title or "Web Result",
             "element_type": "Web",
             "search_query": optimized_query,
             "search_depth": "basic",
         }
+        if entity_name:
+            metadata["entity_name"] = entity_name
+            metadata["entity_match"] = True
+            metadata["entity_match_method"] = entity_match_method
         if result.get("published_date"):
             metadata["published_date"] = str(result["published_date"])
         if isinstance(result.get("score"), (int, float)):
@@ -425,6 +508,27 @@ def web_search(
         )
 
     if not web_docs:
+        if excluded_entity_mismatches:
+            excluded_preview = "\\n".join(
+                f"- {item['title']} ({item['domain'] or 'unknown domain'}; "
+                f"Tavily score={item['score'] if item['score'] is not None else 'not supplied'}): "
+                f"{item['reason']}"
+                for item in excluded_entity_mismatches[:max_results]
+            )
+            return [
+                ToolMessage(
+                    content=(
+                        f"Tavily returned {len(results.get('results') or [])} search result(s) for "
+                        f"'{optimized_query}', but **0 matched the requested entity '{entity_name}'**. "
+                        f"{len(excluded_entity_mismatches)} mismatched result(s) were excluded and "
+                        "were NOT added to answer evidence. Do not cite or use these excluded hits. "
+                        "Retry with a more specific query or an official domain if one is known; keep "
+                        "the same entity_name.\n\n"
+                        f"Excluded search hits (diagnostic only):\\n{excluded_preview}"
+                    ),
+                    tool_call_id=tool_call_id,
+                )
+            ]
         return [
             ToolMessage(
                 content=(
@@ -435,10 +539,30 @@ def web_search(
             )
         ]
 
+    entity_summary = ""
+    if entity_name:
+        entity_summary = (
+            f"Named-entity check: kept {len(web_docs)} result(s) matching '{entity_name}'; "
+            f"excluded {len(excluded_entity_mismatches)} mismatched result(s). "
+            "Only kept results were added to answer evidence. "
+        )
+    excluded_summary = ""
+    if excluded_entity_mismatches:
+        excluded_summary = (
+            "\\n\\nExcluded mismatched hits (diagnostic only; not answer evidence):\\n"
+            + "\\n".join(
+                f"- {item['title']} ({item['domain'] or 'unknown domain'}): {item['reason']}"
+                for item in excluded_entity_mismatches[:max_results]
+            )
+        )
+
     summary = (
-        f"Found {len(web_docs)} web result(s) for: {optimized_query}. "
-        "Inspect the evidence preview before deciding whether another search is needed.\n\n"
+        entity_summary
+        + f"Found {len(web_docs)} usable web result(s) for: {optimized_query}. "
+        "Inspect the source identity, domain, date and actual content before deciding whether "
+        "another search is needed.\\n\\n"
         f"{_format_document_previews(web_docs)}"
+        f"{excluded_summary}"
     )
     return [
         ToolMessage(content=summary, tool_call_id=tool_call_id),
@@ -462,7 +586,12 @@ RETRIEVE_SYSTEM = (
     "keeping the same source_title. Never drop an explicit user-requested source restriction merely "
     "to obtain results from a different uploaded document.\n"
     "2. web_search: searches Tavily for current or supplementary information. Use it for live "
-    "facts or when web evidence is explicitly needed.\n\n"
+    "facts or when web evidence is explicitly needed. When the search concerns a specific named "
+    "organization, company, product, person, project or paper, also set entity_name to the shortest "
+    "distinctive exact name from the user's question (for example, 'Meridian Arcworks'). Omit "
+    "entity_name for generic topic searches. Results that fail the named-entity check are diagnostic "
+    "only and must not be used or cited as evidence. If all results fail, retry with a more targeted "
+    "query while keeping the same entity_name; do not weaken it to a shared generic word.\n\n"
     "Web-search guidance: formulate targeted queries with exact organization/product/paper names, "
     "technical terms and version identifiers where relevant. For company announcements, policies, "
     "regulatory information and vendor/API behaviour, prefer the primary official source when "
@@ -1101,6 +1230,14 @@ def _build_document_citation_manifest(
             entry["published_date"] = _clean_source_value(metadata.get("published_date"), 100)
         if metadata.get("search_query"):
             entry["search_query"] = _clean_source_value(metadata.get("search_query"), 500)
+        if metadata.get("domain"):
+            entry["domain"] = _clean_source_value(metadata.get("domain"), 240)
+        if metadata.get("entity_name"):
+            entry["entity_name"] = _clean_source_value(metadata.get("entity_name"), 160)
+        if metadata.get("entity_match") is not None:
+            entry["entity_match"] = bool(metadata.get("entity_match"))
+        if metadata.get("entity_match_method"):
+            entry["entity_match_method"] = _clean_source_value(metadata.get("entity_match_method"), 80)
         if isinstance(metadata.get("search_score"), (int, float)):
             entry["search_score"] = float(metadata["search_score"])
         manifest.append(entry)
@@ -1251,7 +1388,7 @@ def _collect_current_turn_tool_trace(messages: list) -> dict:
             tool_name = str(call.get("name") or "unknown_tool")
             raw_args = call.get("args") or {}
             safe_args = {}
-            for key in ("query", "optimized_query", "k", "max_results", "source_title"):
+            for key in ("query", "optimized_query", "k", "max_results", "source_title", "entity_name"):
                 if key in raw_args:
                     value = raw_args[key]
                     safe_args[key] = str(value)[:500] if isinstance(value, str) else value
