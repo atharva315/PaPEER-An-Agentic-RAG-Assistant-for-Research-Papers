@@ -59,6 +59,13 @@ def _contains_passage(source_text: str, passage: str | None) -> bool:
     return candidate in _normalise_text(source_text)
 
 
+def _is_verifiable_evidence_excerpt(source_text: str, passage: str | None) -> bool:
+    """Require a quote-sized exact passage before a model assessment can affect a verdict."""
+    excerpt = " ".join(str(passage or "").split()).strip()
+    word_count = len(re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", excerpt))
+    return 8 <= word_count <= 35 and _contains_passage(source_text, excerpt)
+
+
 def _valid_source_field(value: str | None, source_text: str) -> str | None:
     cleaned = " ".join(str(value or "").split()).strip()
     if not cleaned:
@@ -67,10 +74,13 @@ def _valid_source_field(value: str | None, source_text: str) -> str | None:
 
 
 def _source_identity(url: str, title: str = "", content: str = "") -> str:
-    combined = f"{url}\n{title}\n{content}"
+    # Canonical identifiers must come from the result URL itself. A DOI or
+    # arXiv reference mentioned in a result's body may refer to a cited paper,
+    # not to the page represented by that URL.
+    raw_url = str(url or "").strip()
     doi_match = re.search(
-        r"(?:doi\.org/|doi\s*:\s*)(10\.\d{4,9}/[^\s\"<>]+)",
-        combined,
+        r"(?:doi\.org/|/doi/|doi\s*:\s*)(10\.\d{4,9}/[^\s\"<>?#]+)",
+        raw_url,
         flags=re.IGNORECASE,
     )
     if doi_match:
@@ -80,15 +90,9 @@ def _source_identity(url: str, title: str = "", content: str = "") -> str:
     arxiv_match = re.search(
         r"(?:arxiv\.org/(?:abs|pdf|html)/|ar5iv(?:\.labs)?\.arxiv\.org/html/)"
         r"(\d{4}\.\d{4,5})(?:v\d+)?",
-        url,
+        raw_url,
         flags=re.IGNORECASE,
     )
-    if not arxiv_match:
-        arxiv_match = re.search(
-            r"arxiv(?:\.org)?[/:\s]+(\d{4}\.\d{4,5})(?:v\d+)?",
-            combined,
-            flags=re.IGNORECASE,
-        )
     if arxiv_match:
         return f"arxiv:{arxiv_match.group(1)}"
 
@@ -570,55 +574,61 @@ def run_claim_verification(
     trace: list[dict] = []
     queries: list[str] = []
     docs: list[Document] = []
-    qdrant_status = "skipped"
-    qdrant_error_type = None
+    qdrant_attempts: list[dict] = []
+
+    def _record_qdrant_attempt(search_type: str, query_text: str, *, status: str, error: Exception | None = None) -> None:
+        qdrant_attempts.append({
+            "provider": "Qdrant",
+            "search_type": search_type,
+            "query": query_text[:380],
+            "status": status,
+            "error_type": type(error).__name__ if error else None,
+            "raw_result_count": 0,
+            "usable_unique_source_count": 0,
+        })
 
     if session_id and available_documents:
-        _emit_status = "Retrieving the original claim passage from this chat's documents…"
+        initial_query = user_query[:380]
         try:
-            from langgraph.config import get_stream_writer
             try:
-                get_stream_writer()({"kind": "status", "text": _emit_status})
+                from langgraph.config import get_stream_writer
+                get_stream_writer()({
+                    "kind": "status",
+                    "text": "Retrieving the original claim passage from this chat's documents…",
+                })
             except (RuntimeError, LookupError):
                 pass
             docs = list(qdrant_search(
-                query=user_query[:380],
+                query=initial_query,
                 session_id=session_id,
                 k=MAX_DOCUMENT_CANDIDATES,
             ) or [])
             docs = list(dedupe_docs(docs))
-            qdrant_status = "success"
+            _record_qdrant_attempt("original_source_retrieval", initial_query, status="success")
         except Exception as exc:
-            qdrant_status = "failed"
-            qdrant_error_type = type(exc).__name__
+            _record_qdrant_attempt("original_source_retrieval", initial_query, status="failed", error=exc)
     elif not available_documents:
-        qdrant_status = "skipped_no_uploaded_documents"
+        _record_qdrant_attempt(
+            "original_source_retrieval", user_query, status="skipped_no_uploaded_documents"
+        )
     else:
-        qdrant_status = "skipped_no_session_id"
+        _record_qdrant_attempt(
+            "original_source_retrieval", user_query, status="skipped_no_session_id"
+        )
 
-    document_manifest, document_evidence = _build_document_evidence(
+    initial_manifest, initial_evidence = _build_document_evidence(
         docs,
         document_manifest_builder,
         group_docs_for_citations,
     )
-    trace.append({
-        "provider": "Qdrant",
-        "search_type": "original_source_retrieval",
-        "status": qdrant_status,
-        "error_type": qdrant_error_type,
-        "raw_result_count": len(docs),
-        "usable_unique_source_count": len(document_evidence),
-        "returned_source_ids": [item["evidence_id"] for item in document_evidence],
-    })
 
-    _emit_status = "Extracting the exact claim and its scope…"
     try:
         from langgraph.config import get_stream_writer
-        try:
-            get_stream_writer()({"kind": "status", "text": _emit_status})
-        except (RuntimeError, LookupError):
-            pass
-    except Exception:
+        get_stream_writer()({
+            "kind": "status",
+            "text": "Extracting the exact claim and its scope…",
+        })
+    except (RuntimeError, LookupError):
         pass
 
     candidate_for_scope = [
@@ -626,7 +636,7 @@ def run_claim_verification(
             key: item.get(key)
             for key in ("evidence_id", "title", "page", "section", "content")
         }
-        for item in document_evidence
+        for item in initial_evidence
     ]
     extraction_status = "success"
     try:
@@ -638,19 +648,85 @@ def run_claim_verification(
     except Exception as exc:
         extraction_status = f"failed:{type(exc).__name__}"
         raw_scope = {
-            "claim_found": bool(user_query),
-            "claim_text": user_query,
-            "subclaims": [{"id": "C1", "text": user_query}] if user_query else [],
+            "claim_found": False,
+            "claim_text": "",
+            "subclaims": [],
         }
 
-    scope = _validate_scope(raw_scope, user_query, document_evidence)
+    scope = _validate_scope(raw_scope, user_query, initial_evidence)
     scope["extraction_status"] = extraction_status
+
+    # A second, more focused lookup is worthwhile only when a concrete claim
+    # was successfully extracted and the active session has uploaded sources.
+    # It uses the existing session collection and writes no new points.
+    focused_qdrant_query = ""
+    if (
+        scope["claim_found"]
+        and session_id
+        and available_documents
+        and _normalise_text(scope["claim_text"]) != _normalise_text(user_query)
+    ):
+        focused_terms = [scope["claim_text"]]
+        if scope.get("paper_title"):
+            focused_terms.append(scope["paper_title"])
+        focused_qdrant_query = " ".join(focused_terms)[:380]
+        try:
+            try:
+                from langgraph.config import get_stream_writer
+                get_stream_writer()({
+                    "kind": "status",
+                    "text": "Checking the extracted claim against a focused passage search…",
+                })
+            except (RuntimeError, LookupError):
+                pass
+            focused_docs = list(qdrant_search(
+                query=focused_qdrant_query,
+                session_id=session_id,
+                k=MAX_DOCUMENT_CANDIDATES,
+            ) or [])
+            docs = list(dedupe_docs(docs + focused_docs))
+            _record_qdrant_attempt(
+                "claim_focused_source_retrieval",
+                focused_qdrant_query,
+                status="success",
+            )
+        except Exception as exc:
+            _record_qdrant_attempt(
+                "claim_focused_source_retrieval",
+                focused_qdrant_query,
+                status="failed",
+                error=exc,
+            )
+
+    document_manifest, document_evidence = _build_document_evidence(
+        docs,
+        document_manifest_builder,
+        group_docs_for_citations,
+    )
+    for attempt in qdrant_attempts:
+        if attempt["status"] == "success":
+            attempt["raw_result_count"] = len(docs)
+            attempt["usable_unique_source_count"] = len(document_evidence)
+            attempt["returned_source_ids"] = [item["evidence_id"] for item in document_evidence]
+    successful_qdrant_attempts = sum(1 for item in qdrant_attempts if item["status"] == "success")
+    failed_qdrant_attempts = sum(1 for item in qdrant_attempts if item["status"] == "failed")
+    if successful_qdrant_attempts and failed_qdrant_attempts:
+        qdrant_status = "partial"
+    elif successful_qdrant_attempts:
+        qdrant_status = "success"
+    elif failed_qdrant_attempts:
+        qdrant_status = "failed"
+    else:
+        qdrant_status = qdrant_attempts[0]["status"] if qdrant_attempts else "skipped"
+
     scope["original_source_evidence_ids"] = [
         item["evidence_id"]
         for item in document_evidence
         if scope.get("original_source_excerpt")
         and _contains_passage(item.get("content", ""), scope["original_source_excerpt"])
     ]
+    scope["original_source_found"] = bool(scope["original_source_evidence_ids"])
+    trace.extend(qdrant_attempts)
 
     search_batches: list[tuple[str, list[dict]]] = []
     search_success_count = 0
@@ -759,7 +835,7 @@ def run_claim_verification(
         if source is None or evidence_id in validated_by_id:
             continue
         excerpt = str(assessment.get("evidence_excerpt") or "").strip()[:600]
-        quote_verified = _contains_passage(source.get("content", ""), excerpt)
+        quote_verified = _is_verifiable_evidence_excerpt(source.get("content", ""), excerpt)
         relationship = str(assessment.get("relationship") or "unrelated")
         if relationship not in _ALLOWED_RELATIONS:
             relationship = "unrelated"
@@ -780,7 +856,11 @@ def run_claim_verification(
             "subclaim_ids": list(dict.fromkeys(subclaim_ids)),
             "evidence_excerpt": excerpt if quote_verified else None,
             "quote_verified": quote_verified,
-            "assessment": str(assessment.get("assessment") or "").strip()[:800],
+            "assessment": (
+                str(assessment.get("assessment") or "").strip()[:800]
+                if quote_verified else
+                "The proposed relationship was not accepted because its quotation could not be verified verbatim in this source."
+            ),
             "study_design": str(assessment.get("study_design") or "unknown")[:80],
         }
 
@@ -871,16 +951,21 @@ def run_claim_verification(
             if key != "raw_content"
         })
 
-    superseding_papers = [
+    related_papers = [
         {
             "title": item.get("title") or "Untitled source",
             "url": item.get("url") or "",
+            "relationship": item.get("relationship"),
             "summary": item.get("assessment") or item.get("relationship") or "",
         }
         for item in matrix
         if item.get("source_kind") == "live_web"
         and item.get("quote_verified")
         and item.get("relationship") in _ALLOWED_RELATIONS - {"original_source", "unrelated"}
+    ]
+    original_source_records = [
+        item for item in document_manifest
+        if item.get("citation_id") in set(scope.get("original_source_evidence_ids") or [])
     ]
 
     return {
@@ -896,11 +981,11 @@ def run_claim_verification(
         "claim_document_manifest": document_manifest,
         "claim_external_manifest": external_manifest,
         "claim_source": (
-            document_manifest[0].get("url") or document_manifest[0].get("source")
-            if document_manifest else
+            (original_source_records[0].get("url") or original_source_records[0].get("source"))
+            if original_source_records else
             (external_manifest[0].get("url") if external_manifest else None)
         ),
-        "superseding_papers": superseding_papers,
+        "related_papers": related_papers,
         "verification_results": compact_results,
         "verification_queries": queries,
         "verification_trace": trace,
