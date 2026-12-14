@@ -23,6 +23,7 @@ from backend.config import (
 )
 from backend.llm_utils import content_to_text
 from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.config import get_stream_writer
 from langgraph.graph import END, MessagesState, StateGraph
 from langgraph.prebuilt import InjectedState, ToolNode, tools_condition
 from langgraph.types import Command
@@ -123,13 +124,57 @@ router_chain = ROUTER_PROMPT | llm.with_structured_output(
 )
 
 
+def _emit_chat_event(kind: str, text: str) -> None:
+    """Emit only explicitly authored, user-safe main-chat UI events."""
+    try:
+        writer = get_stream_writer()
+    except (RuntimeError, LookupError):
+        # Direct node unit tests and non-streamed graph invocation have no writer.
+        return
+    writer({"kind": kind, "text": text})
+
+
+def _emit_chat_status(text: str) -> None:
+    _emit_chat_event("status", text)
+
+
+def _emit_static_answer(answer: str) -> None:
+    """Progressively publish already-computed, user-facing formatted output.
+
+    Used for deterministic fallback and claim-verification formatting. This is
+    deliberately not represented as model-token generation.
+    """
+    for line in answer.splitlines(keepends=True):
+        if line:
+            _emit_chat_event("answer_delta", line)
+
+
+def _stream_model_answer(prompt: str) -> tuple[str, bool]:
+    """Stream one Gemini answer call and return its exact concatenated text."""
+    chunks: list[str] = []
+    for chunk in llm.stream([{"role": "user", "content": prompt}]):
+        text = content_to_text(getattr(chunk, "content", None))
+        if text:
+            chunks.append(text)
+            _emit_chat_event("answer_delta", text)
+    answer = "".join(chunks).strip()
+    return answer, bool(chunks)
+
+
 def router_node(state: RAGState) -> dict:
+    _emit_chat_status("Choosing the best way to answer your question…")
     query = state.get("original_query") or state.get("query") or state["messages"][-1].content
     available_documents = state.get("available_documents") or []
     decision: RouterDecision = router_chain.invoke({
         "query": query,
         "available_documents": ", ".join(available_documents[:20]) or "None",
     })
+    route_status = {
+        "retrieve": "Finding supporting evidence in your papers or the web…",
+        "verify_claim": "Checking recent research and arXiv results…",
+        "direct_answer": "Generating a direct answer…",
+    }
+    _emit_chat_status(route_status.get(decision.route, "Preparing your answer…"))
     return {"route": decision.route}
 
 
@@ -372,6 +417,12 @@ def agent_node(state: RAGState) -> dict:
     if len(tool_calls) > 1:
         tool_calls = tool_calls[:1]
 
+    selected_tool = tool_calls[0].get("name")
+    if selected_tool == "retrieve_from_vectorstore":
+        _emit_chat_status("Searching the active chat's uploaded papers…")
+    elif selected_tool == "web_search":
+        _emit_chat_status("Searching the web for supporting information…")
+
     response = response.model_copy(
         update={
             "name": "internal_retrieval_agent",
@@ -489,6 +540,7 @@ def _dedupe_docs(docs: list[Document]) -> list[Document]:
     return unique_docs
 
 def relevancy_check_node(state: RAGState) -> dict:
+    _emit_chat_status("Checking whether the retrieved evidence supports your question…")
     query = state.get("original_query") or state["query"]
     docs = _dedupe_docs(state.get("retrieved_docs") or [])
     if not docs:
@@ -526,6 +578,7 @@ def relevancy_check_node(state: RAGState) -> dict:
     }
 
 def query_rewrite_node(state: RAGState) -> dict:
+    _emit_chat_status("Refining the search to find the missing evidence…")
     original_query = state.get("original_query") or state["query"]
     previous_query = state["query"]
     rewrite_count = state.get("rewrite_count", 0)
@@ -584,15 +637,18 @@ def verify_claim_node(state: RAGState) -> dict:
     general_query = f"recent research superseding: {claim[:200]}"
     arxiv_query = f"site:arxiv.org {claim[:200]}"
 
+    _emit_chat_status("Searching recent research for studies addressing the claim…")
     general_results = tavily_client.search(
         general_query,
         max_results=5,
     ).get("results", [])
+    _emit_chat_status("Checking arXiv for relevant research papers…")
     arxiv_results = tavily_client.search(
         arxiv_query,
         max_results=5,
     ).get("results", [])
 
+    _emit_chat_status("Assessing the returned research records…")
     verification_results = _normalise_verification_results(general_results, arxiv_results)
     verification_manifest = _build_external_citation_manifest(verification_results)
 
@@ -1256,6 +1312,7 @@ def generate_answer_node(state: RAGState) -> dict:
     manifest: list[dict] = []
     citation_repair_attempted = False
     citation_repair_succeeded: bool | None = None
+    streamed_model_text = False
 
     if route == "retrieve":
         docs = _dedupe_docs(state.get("retrieved_docs") or [])
@@ -1280,8 +1337,7 @@ def generate_answer_node(state: RAGState) -> dict:
                 f"Retrieved evidence:\n{context}\n\n"
                 "Write the answer now. Cite factual claims with the exact source IDs shown in the evidence."
             )
-            answer_response = llm.invoke([{"role": "user", "content": prompt}])
-            answer = content_to_text(answer_response.content).strip()
+            answer, streamed_model_text = _stream_model_answer(prompt)
             if not answer:
                 answer = "I couldn't generate an answer from the retrieved evidence."
 
@@ -1354,8 +1410,9 @@ def generate_answer_node(state: RAGState) -> dict:
             "Do not claim to have consulted uploaded documents or live sources.\n\n"
             f"Question: {query}"
         )
-        answer_response = llm.invoke([{"role": "user", "content": prompt}])
-        answer = content_to_text(answer_response.content).strip()
+        answer, streamed_model_text = _stream_model_answer(prompt)
+        if not answer:
+            answer = "I couldn't generate an answer to that question."
 
     citation_body = answer
     if route in {"retrieve", "verify_claim"} and manifest:
@@ -1371,6 +1428,13 @@ def generate_answer_node(state: RAGState) -> dict:
             manifest,
             heading=heading,
         )
+
+    # direct_answer/retrieve use real Gemini stream chunks. verify_claim remains a
+    # structured, deterministic result: progress is shown during its searches and
+    # the completed formatted result is then delivered in display-safe segments.
+    # Deterministic fallback responses also use this path.
+    if not streamed_model_text:
+        _emit_static_answer(answer)
 
     audit_record = _build_turn_audit_record(
         state,
