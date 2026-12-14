@@ -324,8 +324,17 @@ def _matches_original_paper(source: dict, scope: dict) -> bool:
     """Require an exact normalized title or explicit DOI/arXiv identity match."""
     original_title = _normalise_paper_title(scope.get("paper_title") or "")
     source_title = _normalise_paper_title(source.get("title") or "")
-    if original_title and source_title and original_title == source_title:
-        return True
+    if original_title and source_title:
+        if original_title == source_title:
+            return True
+        # Publisher and university repository records often append a venue or
+        # portal suffix to the exact paper title. Accept the original title as
+        # a complete token-bounded phrase only for sufficiently distinctive
+        # titles; do not use fuzzy similarity.
+        if len(original_title.split()) >= 4:
+            padded_source = f" {source_title} "
+            if f" {original_title} " in padded_source:
+                return True
 
     original_identifiers = {
         _canonical_identifier(value)
@@ -368,6 +377,113 @@ def _requested_source_title(user_query: str, document_titles: list[str]) -> str 
     ]
     unique_title_matches = list(dict.fromkeys(title_matches))
     return unique_title_matches[0] if len(unique_title_matches) == 1 else None
+
+
+_CLAIM_QUERY_STOP_WORDS = {
+    "verify", "verification", "check", "assess", "evaluate", "test", "whether",
+    "does", "do", "did", "has", "have", "had", "is", "are", "was", "were",
+    "the", "a", "an", "this", "that", "these", "those", "paper", "papers",
+    "claim", "claims", "finding", "findings", "result", "results", "main", "key",
+    "subsequent", "later", "research", "study", "studies", "independent",
+    "independently", "reproduced", "reproduction", "replicate", "replication",
+    "challenged", "challenge", "contradictory", "contradict", "superseded",
+    "supported", "support", "valid", "true", "false", "still", "against",
+    "from", "of", "in", "on", "for", "and", "or", "to", "with", "by",
+    "what", "which", "whether", "their", "its", "key", "performance",
+}
+
+
+def _claim_query_terms(value: str) -> set[str]:
+    """Keep topical terms while removing generic verification/request wording."""
+    return {
+        token
+        for token in re.findall(r"[a-z0-9]+", _normalise_text(value))
+        if len(token) >= 2
+        and not token.isdigit()
+        and token not in _CLAIM_QUERY_STOP_WORDS
+    }
+
+
+def _infer_target_document_title(
+    user_query: str,
+    docs: list[Document],
+    available_documents: list[str],
+) -> str | None:
+    """Choose a unique uploaded source from query/content relevance, never by list order."""
+    explicit = _requested_source_title(user_query, available_documents)
+    if explicit:
+        return explicit
+
+    grouped: dict[str, list[Document]] = {}
+    for doc in docs:
+        metadata = doc.metadata or {}
+        title = str(metadata.get("title") or "").strip()
+        if title:
+            grouped.setdefault(title, []).append(doc)
+
+    if not grouped:
+        return None
+
+    available = {
+        _normalise_paper_title(str(title))
+        for title in available_documents
+        if str(title).strip()
+    }
+    if available:
+        grouped = {
+            title: items for title, items in grouped.items()
+            if _normalise_paper_title(title) in available
+        }
+    if not grouped:
+        return None
+    if len(grouped) == 1:
+        return next(iter(grouped))
+
+    query_terms = _claim_query_terms(user_query)
+    if not query_terms:
+        return None
+
+    raw_tokens = re.findall(r"[A-Za-z][A-Za-z0-9_-]*", user_query or "")
+    high_signal = {
+        token.casefold()
+        for token in raw_tokens
+        if (token.isupper() and len(token) >= 2) or any(char.isdigit() for char in token)
+    }
+
+    ranked: list[tuple[int, int, str]] = []
+    for title, documents in grouped.items():
+        title_terms = _claim_query_terms(title)
+        body_terms = _claim_query_terms(
+            " ".join(str(doc.page_content or "")[:MAX_SOURCE_TEXT_CHARS] for doc in documents)
+        )
+        matched = query_terms & (title_terms | body_terms)
+        if not matched:
+            continue
+        title_matches = query_terms & title_terms
+        body_matches = query_terms & body_terms
+        score = 3 * len(title_matches) + 2 * len(body_matches)
+        strong_anchor_count = len(matched & high_signal)
+        ranked.append((score, strong_anchor_count, title))
+
+    if not ranked:
+        return None
+    ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    best_score, best_strong, best_title = ranked[0]
+    second_score = ranked[1][0] if len(ranked) > 1 else 0
+    matched_count = len(
+        query_terms & (
+            _claim_query_terms(best_title)
+            | _claim_query_terms(
+                " ".join(str(doc.page_content or "")[:MAX_SOURCE_TEXT_CHARS]
+                         for doc in grouped[best_title])
+            )
+        )
+    )
+    # Require at least two topical matches, or one distinctive acronym/ID,
+    # and a strictly better candidate than every other uploaded source.
+    if (matched_count < 2 and best_strong == 0) or best_score <= second_score:
+        return None
+    return best_title
 
 
 def _source_identity(url: str, title: str = "", content: str = "") -> str:
@@ -581,6 +697,7 @@ def _build_search_queries(scope: dict, user_query: str) -> list[tuple[str, str]]
         for key in ("metric", "dataset", "baseline_or_comparator")
         if str(scope.get(key) or "").strip()
     )
+    claim_anchor = claim[:115]
 
     # Keep the user's topic focus (e.g. "link-prediction results") but do not
     # let generic verification wording replace the extracted paper proposition.
@@ -610,15 +727,15 @@ def _build_search_queries(scope: dict, user_query: str) -> list[tuple[str, str]]
         ),
         (
             "independent_reproduction",
-            build(method_anchor, metric_anchor, user_focus, "independent replication reproduction evaluation benchmark"),
+            build(method_anchor, metric_anchor, user_focus, claim_anchor, "independent replication reproduction evaluation benchmark"),
         ),
         (
             "contradictory_or_qualifying_evidence",
-            build(method_anchor, metric_anchor, user_focus, "contradictory findings limitations counterexample failed replication"),
+            build(method_anchor, metric_anchor, user_focus, claim_anchor, "contradictory findings limitations counterexample failed replication"),
         ),
         (
             "subsequent_work",
-            build(title_anchor, method_anchor, metric_anchor, identifier_anchor, "subsequent studies later work independent evaluation follow-up comparison"),
+            build(title_anchor, method_anchor, metric_anchor, claim_anchor, identifier_anchor, "subsequent studies later work independent evaluation follow-up comparison"),
         ),
     ]
     return [(kind, query) for kind, query in queries if query]
@@ -882,6 +999,101 @@ def _build_document_evidence(
             "manifest_entry": entry,
         })
     return manifest, evidence
+
+
+_RESULT_WORDS = {
+    "achieve", "achieved", "achieves", "outperform", "outperformed", "improve",
+    "improved", "improvement", "higher", "lower", "better", "worse", "increase",
+    "increased", "decrease", "decreased", "reduce", "reduced", "reduction",
+    "accuracy", "efficiency", "performance", "effective", "effectiveness",
+    "significant", "significantly", "result", "results", "demonstrate",
+    "demonstrated", "show", "shows", "showed", "found", "finding", "findings",
+    "state", "art", "f1", "mrr", "hits", "auc", "score", "scores", "beats",
+    "beat", "outperforms", "faster", "slower", "robust", "robustness",
+}
+_RESULT_SECTION_WORDS = {
+    "abstract", "result", "results", "conclusion", "conclusions", "experiment",
+    "experiments", "evaluation", "evaluations", "performance", "findings",
+}
+
+
+def _fallback_claim_scope_from_documents(
+    user_query: str,
+    document_records: list[dict],
+) -> dict | None:
+    """Extract one conservative verbatim result sentence when structured extraction fails."""
+    query_terms = _claim_query_terms(user_query)
+    candidates: list[tuple[int, int, dict, str]] = []
+
+    for record_index, record in enumerate(document_records):
+        content = str(record.get("content") or "")
+        if len(content) < 40:
+            continue
+        section = _normalise_text(str(record.get("section") or ""))
+        section_hint = any(word in section for word in _RESULT_SECTION_WORDS)
+
+        # Split only on sentence boundaries followed by a likely sentence start.
+        # Every returned claim and original_source_excerpt is copied verbatim.
+        for sentence_index, raw_sentence in enumerate(
+            re.split(r"(?<=[.!?])\\s+(?=[A-Z0-9])", content)
+        ):
+            sentence = " ".join(raw_sentence.split()).strip(" \\t\\r\\n-•")
+            words = re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", sentence)
+            if not (10 <= len(words) <= 65 and 65 <= len(sentence) <= 550):
+                continue
+            if _is_instruction_only_claim(sentence, user_query):
+                continue
+
+            sentence_terms = _claim_query_terms(sentence)
+            topical_matches = query_terms & sentence_terms
+            result_markers = {
+                word.casefold().rstrip("s")
+                for word in words
+                if word.casefold().rstrip("s") in _RESULT_WORDS
+            }
+            has_number = bool(re.search(r"\\d|%|\\bF1\\b|\\bMRR\\b|\\bHits@", sentence, re.IGNORECASE))
+            has_empirical_signal = bool(result_markers) or has_number
+
+            if query_terms:
+                # Do not substitute an unrelated result sentence simply because
+                # the extractor failed. At least one user-topic anchor must match.
+                if not topical_matches or not has_empirical_signal:
+                    continue
+            elif not (has_empirical_signal and has_number and section_hint):
+                # For a completely broad "main findings" request, require an
+                # abstract/results/conclusion section and a reported value.
+                continue
+
+            score = (
+                3 * len(topical_matches)
+                + 2 * len(result_markers)
+                + (2 if has_number else 0)
+                + (2 if section_hint else 0)
+            )
+            candidates.append((score, -record_index * 100 - sentence_index, record, sentence))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    _, _, source, sentence = candidates[0]
+    identifiers = list(source.get("identifiers") or [])
+    source_url = str(source.get("url") or "")
+    arxiv_match = re.search(
+        r"(?:arxiv\\.org/(?:abs|pdf|html)/|ar5iv(?:\\.labs)?\\.arxiv\\.org/html/)"
+        r"(\\d{4}\\.\\d{4,5})(?:v\\d+)?",
+        source_url,
+        re.IGNORECASE,
+    )
+    if arxiv_match:
+        identifiers.append(f"arXiv:{arxiv_match.group(1)}")
+    return {
+        "claim_found": True,
+        "claim_text": sentence,
+        "paper_title": source.get("title"),
+        "paper_identifiers": list(dict.fromkeys(identifiers)),
+        "original_source_excerpt": sentence,
+        "subclaims": [],
+    }
 
 
 def _build_web_evidence(
@@ -1236,6 +1448,17 @@ def run_claim_verification(
                         source_title=requested_source_title,
                     ) or [])
                     docs = list(dedupe_docs(initial_raw_docs))
+                    if not requested_source_title:
+                        inferred_title = _infer_target_document_title(
+                            user_query, docs, available_documents
+                        )
+                        if inferred_title:
+                            requested_source_title = inferred_title
+                            docs = [
+                                doc for doc in docs
+                                if str((doc.metadata or {}).get("title") or "").strip()
+                                == inferred_title
+                            ]
                     _record_qdrant_attempt(
                         "original_source_retrieval",
                         initial_query,
@@ -1298,7 +1521,32 @@ def run_claim_verification(
         }
 
     scope = _validate_scope(raw_scope, user_query, initial_evidence)
-    scope["extraction_status"] = extraction_status
+    if not scope["claim_found"] and requested_source_title and initial_evidence:
+        fallback_raw_scope = _fallback_claim_scope_from_documents(
+            user_query,
+            initial_evidence,
+        )
+        if fallback_raw_scope:
+            fallback_scope = _validate_scope(
+                fallback_raw_scope,
+                user_query,
+                initial_evidence,
+            )
+            if fallback_scope["claim_found"]:
+                scope = fallback_scope
+                trace.append({
+                    "provider": "local_source_fallback",
+                    "search_type": "claim_extraction",
+                    "status": "used",
+                    "selected_source_title": requested_source_title,
+                    "reason": "structured extraction was unavailable or not grounded; "
+                              "a topical result sentence was copied from the selected uploaded source",
+                })
+    scope["extraction_status"] = (
+        f"fallback_source_sentence_after_{extraction_status}"
+        if trace and trace[-1].get("provider") == "local_source_fallback"
+        else extraction_status
+    )
 
     # Resolve the extracted paper title back to the exact uploaded metadata
     # title, so the focused second pass cannot pull chunks from another paper
@@ -1793,6 +2041,8 @@ def run_claim_verification(
             "completed" if model_assessments else "no_assessments"
         ),
         "assessment_error_type": assessment_error,
+        "claim_extraction_status": scope.get("extraction_status"),
+        "selected_source_title": requested_source_title,
         "note": (
             "Searches are discovery evidence, not proof of exhaustive coverage. "
             "An empty result set never confirms the original claim."
