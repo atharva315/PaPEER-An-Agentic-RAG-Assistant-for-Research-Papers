@@ -15,6 +15,7 @@ from backend.claim_verification import (
     _publication_source_type,
     _validate_scope,
     _build_search_queries,
+    _detect_secondary_source,
     run_claim_verification,
 )
 
@@ -70,7 +71,7 @@ def _scope_payload() -> dict:
         "original_source_excerpt": ORIGINAL_PASSAGE,
         "subclaims": [
             {"id": "C1", "text": "Model X version 2 achieved 92% accuracy on Dataset Y."},
-            {"id": "C2", "text": "Model X version 2 exceeded Baseline Z under protocol P."},
+            {"id": "C2", "text": "Model X version 2 exceeded Baseline Z by four percentage points under protocol P."},
         ],
     }
 
@@ -460,6 +461,48 @@ def test_subclaim_cannot_change_named_dataset_or_reverse_comparison_direction():
     assert result["claim_scope"]["subclaims"] == [{"id": "C1", "text": CLAIM}]
 
 
+def test_subclaim_decomposition_must_cover_numeric_and_named_parent_anchors():
+    scope = _scope_payload()
+    scope["subclaims"] = [
+        {"id": "C1", "text": "Model X version 2 achieved 92% accuracy on Dataset Y."}
+    ]
+
+    result, _ = _run(scope=scope, search_results=[], assessments=[])
+
+    # The subclaim omitted the baseline comparison and four-point margin.
+    assert result["claim_scope"]["subclaims"] == [{"id": "C1", "text": CLAIM}]
+
+
+def test_explicit_review_title_overrides_model_mislabelling_as_experimental():
+    sources = [{
+        "title": "A systematic review of Model X on Dataset Y",
+        "url": "https://example.org/systematic-review-model-x",
+        "content": "This systematic review synthesizes prior evaluations of Model X.",
+        "raw_content": SUPPORT_PASSAGE,
+        "published_date": "2026-08-12",
+    }]
+    result, _ = _run(
+        search_results=sources,
+        assessments=[_model_evidence(study_design="experimental")],
+    )
+
+    web_row = next(
+        item for item in result["claim_evidence_matrix"]
+        if item["evidence_id"] == "W1"
+    )
+    assert web_row["study_design"] == "survey_or_review"
+    assert web_row["secondary_source_signal"] == "survey_or_review"
+    assert web_row["verdict_eligible"] is False
+    assert result["claim_verdict_code"] == "inconclusive"
+
+
+def test_primary_experimental_title_is_not_mistaken_for_a_review():
+    assert _detect_secondary_source(
+        "Independent experimental evaluation of Model X",
+        "We evaluate Model X on Dataset Y using a controlled benchmark.",
+    ) is None
+
+
 def test_secondary_or_unknown_study_design_cannot_determine_the_verdict():
     for study_design in ("survey_or_review", "secondary_summary", "documentation", "other", "unknown"):
         result, _ = _run(
@@ -629,7 +672,7 @@ def test_subclaim_ids_are_reassigned_after_parent_grounding_and_duplicates_are_r
     scope = _scope_payload()
     scope["subclaims"] = [
         {"id": "C2", "text": "Model X version 2 achieved 92% accuracy on Dataset Y."},
-        {"id": "C2", "text": "Model X version 2 exceeded Baseline Z under protocol P."},
+        {"id": "C2", "text": "Model X version 2 exceeded Baseline Z by four percentage points under protocol P."},
         {"id": "C9", "text": "Model X version 2 achieved 92% accuracy on Dataset Y."},
     ]
 

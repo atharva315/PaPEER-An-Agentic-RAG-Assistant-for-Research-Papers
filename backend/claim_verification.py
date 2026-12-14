@@ -113,6 +113,26 @@ _CLAIM_STOP_WORDS = {
 }
 
 
+_NUMBER_WORD_MAP = {
+    "zero": "0", "one": "1", "two": "2", "three": "3", "four": "4",
+    "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9",
+    "ten": "10", "eleven": "11", "twelve": "12", "thirteen": "13",
+    "fourteen": "14", "fifteen": "15", "sixteen": "16", "seventeen": "17",
+    "eighteen": "18", "nineteen": "19", "twenty": "20",
+}
+
+
+def _numeric_anchors(value: str) -> set[str]:
+    """Capture numeric values, including common number-word spellings."""
+    tokens = re.findall(
+        r"\d+(?:\.\d+)?%?|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|"
+        r"ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|"
+        r"nineteen|twenty)\b",
+        _normalise_text(value),
+    )
+    return {_NUMBER_WORD_MAP.get(token, token) for token in tokens}
+
+
 def _named_scope_anchors(value: str) -> set[tuple[str, str]]:
     """Capture named dataset/model/baseline/protocol labels as high-salience anchors."""
     return {
@@ -190,8 +210,8 @@ def _claim_matches_original_excerpt(claim_text: str, source_excerpt: str) -> boo
 
     # Numerical values are high-salience scope anchors; never accept a paraphrase
     # that silently changes them.
-    claim_numbers = re.findall(r"(?<![a-z])\d+(?:\.\d+)?%?", claim)
-    if any(number not in excerpt for number in claim_numbers):
+    claim_numbers = _numeric_anchors(claim)
+    if not claim_numbers.issubset(_numeric_anchors(excerpt)):
         return False
     if not _named_scope_anchors(claim).issubset(_named_scope_anchors(excerpt)):
         return False
@@ -257,8 +277,8 @@ def _subclaim_is_grounded_in_claim(subclaim_text: str, claim_text: str) -> bool:
     if len(child_terms) < 3:
         return False
 
-    child_numbers = set(re.findall(r"(?<![a-z])\d+(?:\.\d+)?%?", child))
-    parent_numbers = set(re.findall(r"(?<![a-z])\d+(?:\.\d+)?%?", parent))
+    child_numbers = _numeric_anchors(child)
+    parent_numbers = _numeric_anchors(parent)
     if not child_numbers.issubset(parent_numbers):
         return False
 
@@ -623,9 +643,36 @@ def _validate_scope(
                 invalid_decomposition = True
                 break
 
-    # Never silently drop an ungrounded component from a compound proposition.
-    # Fall back to one parent subclaim so unsupported model decomposition cannot
-    # redirect the evidence assessment or conceal an untested part of the claim.
+    # Check decomposition completeness as well as individual child validity.
+    # Every salient number and named entity in the parent must remain represented,
+    # and the child set must preserve most of the parent's content anchors.
+    if claim_found and candidates and not invalid_decomposition:
+        parent_terms = _normalise_claim_terms(claim_text)
+        covered_terms = set().union(*(
+            _normalise_claim_terms(statement) for statement in candidates
+        ))
+        parent_numbers = _numeric_anchors(claim_text)
+        covered_numbers = set().union(*(
+            _numeric_anchors(statement) for statement in candidates
+        ))
+        parent_named_anchors = _named_scope_anchors(claim_text)
+        covered_named_anchors = set().union(*(
+            _named_scope_anchors(statement) for statement in candidates
+        ))
+        term_coverage = (
+            len(parent_terms & covered_terms) / len(parent_terms)
+            if parent_terms else 0.0
+        )
+        if (
+            term_coverage < 0.72
+            or not parent_numbers.issubset(covered_numbers)
+            or not parent_named_anchors.issubset(covered_named_anchors)
+        ):
+            invalid_decomposition = True
+
+    # Never silently drop an ungrounded or omitted component from a compound
+    # proposition. Fall back to the whole parent claim rather than hide an
+    # untested condition, comparator, numeric result or named entity.
     if claim_found:
         if invalid_decomposition or not candidates:
             subclaims = [{"id": "C1", "text": claim_text}]
@@ -846,6 +893,35 @@ def _assessment_prompt(scope: dict, evidence_records: list[dict]) -> str:
         f"Extracted claim scope:\n{scope}\n\n"
         f"Evidence records:\n{records}"
     )
+
+
+def _detect_secondary_source(title: str, content: str) -> str | None:
+    """Detect explicit review/survey identity independently of the model label."""
+    title_text = _normalise_text(title)
+    title_patterns = (
+        r"^(?:(?:a|an) )?(?:systematic|scoping|narrative|literature) review\b",
+        r"^(?:(?:a|an) )?meta[ -]?analysis\b",
+        r"^(?:(?:a|an) )?review (?:article|of|on)\b",
+        r"^(?:(?:a|an) )?survey (?:of|on)\b",
+        r"^(?:(?:a|an) )?systematic mapping (?:study|review)\b",
+    )
+    if any(re.search(pattern, title_text) for pattern in title_patterns):
+        return "survey_or_review"
+
+    opening = _normalise_text(str(content or "")[:1_800])
+    abstract_patterns = (
+        r"\bwe conducted (?:a|an) (?:systematic|scoping|narrative|literature) review\b",
+        r"\bwe performed (?:a|an) (?:systematic|scoping|narrative|literature) review\b",
+        r"\bthis (?:paper|article|study) (?:is|presents|provides) (?:a|an) "
+        r"(?:systematic|scoping|narrative|literature) review\b",
+        r"\bwe (?:conducted|performed) (?:a|an) meta[ -]?analysis\b",
+        r"\bwe present (?:a|an) (?:systematic|scoping) mapping study\b",
+        r"\bwe conducted (?:a|an) bibliometric analysis\b",
+        r"\bwe survey the (?:literature|existing|prior)\b",
+    )
+    if any(re.search(pattern, opening) for pattern in abstract_patterns):
+        return "survey_or_review"
+    return None
 
 
 def _assessment_to_dicts(assessment: Any) -> tuple[list[dict], list[dict], str, list[str]]:
@@ -1327,6 +1403,14 @@ def run_claim_verification(
             "documentation", "other", "unknown",
         }:
             study_design = "unknown"
+        secondary_source_signal = _detect_secondary_source(
+            str(source.get("title") or ""),
+            str(source.get("content") or ""),
+        )
+        if secondary_source_signal:
+            # Source title/abstract evidence overrides a model label that may
+            # mistakenly classify a review as a primary experiment.
+            study_design = secondary_source_signal
 
         eligibility_reason = None
         if not quote_verified:
@@ -1340,6 +1424,11 @@ def run_claim_verification(
         elif directness != "direct":
             eligibility_reason = (
                 "The model classified this passage as indirect or background evidence; it cannot determine the verdict."
+            )
+        elif secondary_source_signal:
+            eligibility_reason = (
+                "The source title or opening text identifies a review/survey; it is retained for context "
+                "but cannot determine the verdict."
             )
         elif study_design not in _VERDICT_ELIGIBLE_STUDY_DESIGNS:
             eligibility_reason = (
@@ -1366,6 +1455,7 @@ def run_claim_verification(
             "quote_verified": quote_verified,
             "verdict_eligible": verdict_eligible,
             "verdict_eligibility_reason": eligibility_reason,
+            "secondary_source_signal": secondary_source_signal,
             "assessment": accepted_assessment,
             "study_design": study_design,
         }
@@ -1385,6 +1475,7 @@ def run_claim_verification(
                 "quote_verified": False,
                 "verdict_eligible": False,
                 "verdict_eligibility_reason": "No validated direct primary-study assessment was returned for this source.",
+                "secondary_source_signal": None,
                 "assessment": (
                     "The assessment model did not return a verifiable quotation for this source."
                 ),
