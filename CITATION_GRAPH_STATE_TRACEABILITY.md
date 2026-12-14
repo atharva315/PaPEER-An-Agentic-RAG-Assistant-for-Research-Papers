@@ -30,7 +30,7 @@ This change makes source references inspectable and repeatable:
 5. Ask Gemini to cite supported factual claims using only those labels. The prompt forbids invented metadata and instructs the model to explain each distinct idea once without redundant restatement.
 6. Append a deterministic **Retrieved source map** after Gemini's answer. Each label resolves to the source/location group and its available metadata.
 7. If inline labels are absent or invalid, attempt one citation-only repair. Accept it only when all labels are valid and the original answer text is otherwise unchanged; otherwise preserve the original answer and leave the audit flags set.
-8. Record valid/unmapped IDs, repair attempted/succeeded status and the grouped source manifest in the per-turn audit.
+8. Record valid/unmapped IDs, repair attempted/succeeded status and the grouped source manifest in the per-turn audit. Parse both single labels (\`[S1]\`) and comma-separated groups (\`[S1, S2]\`) into individual IDs consistently across repair, source-map output and audit extraction.
 
 The source map describes the distinct source locations represented by the evidence supplied to the model; it does not claim that every retrieved chunk supports every sentence. Several chunks may share one source ID when they refer to the same underlying source/location. If citation repair cannot safely add valid inline labels, the original answer is retained and the map explicitly indicates that inline IDs were not emitted.
 
@@ -70,7 +70,7 @@ Each completed turn records:
 - Retrieval-attempt count and query-rewrite count.
 - Relevance result and explanation.
 - Citation manifest supplied to answer generation.
-- Inline citation IDs, unmapped citation IDs, a missing-inline-citation flag and citation-repair attempted/succeeded flags.
+- Every inline citation ID, including each member of comma-separated groups such as \`[S1, S2]\`, unmapped citation IDs, a missing-inline-citation flag and citation-repair attempted/succeeded flags.
 - A bounded answer preview.
 
 The normal state fields `citation_manifest`, `verification_results`, `verification_queries` and `verification_trace` expose the latest turn directly. The `turn_audit` list provides the recent turn history. The app serializer exposes these fields through the existing Latest Graph State expander.
