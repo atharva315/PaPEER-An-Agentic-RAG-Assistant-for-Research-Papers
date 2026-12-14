@@ -565,10 +565,9 @@ def _subclaim_outcomes(
     matrix: list[dict],
     model_subclaims: list[dict],
 ) -> list[dict]:
-    model_by_id = {
-        str(item.get("subclaim_id") or ""): item
-        for item in model_subclaims
-    }
+    # The model-proposed subclaim summaries are intentionally not displayed.
+    # A valid source quote proves provenance, not that arbitrary explanatory
+    # prose semantically follows from it. Keep the summary deterministic.
     outcomes = []
     for subclaim in scope.get("subclaims") or []:
         subclaim_id = subclaim["id"]
@@ -579,29 +578,31 @@ def _subclaim_outcomes(
             and item.get("directness") == "direct"
             and item.get("relationship") in _ALLOWED_RELATIONS - {"original_source", "unrelated"}
         ]
+        relations = {item["relationship"] for item in related}
         verdict = _relationship_verdict([item["relationship"] for item in related])
-        model_item = model_by_id.get(subclaim_id, {})
-        related_ids = {item["evidence_id"] for item in related}
-        model_ids = set(model_item.get("evidence_ids") or [])
-        model_summary_is_grounded = bool(related_ids) and bool(model_ids) and model_ids.issubset(related_ids)
-        outcome = {
+        evidence_ids = sorted({item["evidence_id"] for item in related})
+
+        if not related:
+            summary = "No direct quote-verified evidence was found for this subclaim."
+        elif relations & _SUPPORTED_RELATIONS and relations & _CONTRADICTING_RELATIONS:
+            summary = "Direct quote-verified evidence both supports and contradicts this subclaim."
+        elif "qualifies" in relations:
+            summary = "Direct quote-verified evidence qualifies this subclaim or limits its scope."
+        elif relations & _SUPPORTED_RELATIONS:
+            summary = "Direct quote-verified supporting evidence was found for this subclaim."
+        elif relations & _CONTRADICTING_RELATIONS:
+            summary = "Direct quote-verified contradicting evidence was found for this subclaim."
+        else:
+            summary = "No direct quote-verified evidence was found for this subclaim."
+
+        outcomes.append({
             "subclaim_id": subclaim_id,
             "text": subclaim["text"],
             "verdict": verdict,
-            "evidence_ids": sorted(related_ids),
-            "summary": (
-                str(model_item.get("summary") or "").strip()[:600]
-                if model_summary_is_grounded else
-                (
-                    "Direct quote-verified evidence was found for this subclaim."
-                    if related else
-                    "No direct quote-verified evidence was found for this subclaim."
-                )
-            ),
-        }
-        outcomes.append(outcome)
+            "evidence_ids": evidence_ids,
+            "summary": summary,
+        })
     return outcomes
-
 
 def _overall_verdict(subclaim_outcomes: list[dict], matrix: list[dict]) -> str:
     direct_relations = [
