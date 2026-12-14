@@ -616,23 +616,23 @@ def verify_claim_node(state: RAGState) -> dict:
     lines = []
     for entry in verification_manifest:
         lines.append(
-            f"[{entry['citation_id']}] Search types: {', '.join(entry.get('search_types') or [])}\\n"
-            f"Title: {entry['title']}\\n"
-            f"URL: {entry['url']}\\n"
-            f"Other returned URL variants: {', '.join(entry.get('source_urls') or [])}\\n"
-            f"Published date: {entry.get('published_date') or 'Not provided by search result'}\\n"
-            f"Snippet: {entry.get('snippet') or 'No snippet provided'}\\n"
+            f"[{entry['citation_id']}] Search types: {', '.join(entry.get('search_types') or [])}\n"
+            f"Title: {entry['title']}\n"
+            f"URL: {entry['url']}\n"
+            f"Other returned URL variants: {', '.join(entry.get('source_urls') or [])}\n"
+            f"Published date: {entry.get('published_date') or 'Not provided by search result'}\n"
+            f"Snippet: {entry.get('snippet') or 'No snippet provided'}\n"
         )
 
-    context = "\\n".join(lines) if lines else "No usable web results with URLs were returned."
+    context = "\n".join(lines) if lines else "No usable web results with URLs were returned."
     if verification_results:
         result: ClaimVerificationResult = verification_llm.invoke([
             {
                 "role": "user",
                 "content": (
-                    f"{CLAIM_ANALYSIS_PROMPT}\\n\\n"
-                    f"Claim to verify:\\n{claim}\\n\\n"
-                    f"Search Results (source IDs map to the exact grouped result records):\\n{context}"
+                    f"{CLAIM_ANALYSIS_PROMPT}\n\n"
+                    f"Claim to verify:\n{claim}\n\n"
+                    f"Search Results (source IDs map to the exact grouped result records):\n{context}"
                 ),
             }
         ])
@@ -671,17 +671,17 @@ def _external_source_identity(url: str, title: str = "", snippet: str = "") -> s
     """Group URL variants of the same arXiv work while keeping unrelated URLs distinct."""
     raw_url = str(url or "").strip()
     arxiv_url_match = re.search(
-        r"(?:arxiv\\.org/(?:abs|pdf|html)/|ar5iv(?:\\.labs)?\\.arxiv\\.org/html/)"
-        r"(\\d{4}\\.\\d{4,5})(?:v\\d+)?",
+        r"(?:arxiv\.org/(?:abs|pdf|html)/|ar5iv(?:\.labs)?\.arxiv\.org/html/)"
+        r"(\d{4}\.\d{4,5})(?:v\d+)?",
         raw_url,
         flags=re.IGNORECASE,
     )
     if arxiv_url_match:
         return f"arxiv:{arxiv_url_match.group(1)}"
 
-    metadata_text = f"{title}\\n{snippet}"
+    metadata_text = f"{title}\n{snippet}"
     metadata_match = re.search(
-        r"(?:abs/|arxiv(?:\\.org)?[/:\\s]+)(\\d{4}\\.\\d{4,5})(?:v\\d+)?",
+        r"(?:abs/|arxiv(?:\.org)?[/:\s]+)(\d{4}\.\d{4,5})(?:v\d+)?",
         metadata_text,
         flags=re.IGNORECASE,
     )
@@ -703,13 +703,13 @@ def _preferred_external_url(urls: list[str]) -> str:
 
     def rank(url: str) -> tuple[int, int]:
         lowered = url.casefold()
-        if re.search(r"arxiv\\.org/abs/", lowered):
+        if re.search(r"arxiv\.org/abs/", lowered):
             return (0, len(url))
-        if re.search(r"arxiv\\.org/html/", lowered):
+        if re.search(r"arxiv\.org/html/", lowered):
             return (1, len(url))
-        if re.search(r"ar5iv(?:\\.labs)?\\.arxiv\\.org/html/", lowered):
+        if re.search(r"ar5iv(?:\.labs)?\.arxiv\.org/html/", lowered):
             return (2, len(url))
-        if re.search(r"arxiv\\.org/pdf/", lowered):
+        if re.search(r"arxiv\.org/pdf/", lowered):
             return (3, len(url))
         return (10, len(url))
 
@@ -1228,7 +1228,7 @@ def generate_answer_node(state: RAGState) -> dict:
             reason = state.get("relevance_reason") or "The retrieved evidence did not support the question."
             answer = (
                 "I couldn't find sufficient supporting evidence in the retrieved documents or web results "
-                "to answer this question reliably.\\n\\n"
+                "to answer this question reliably.\n\n"
                 f"**Retrieval note:** {reason}"
             )
         elif not docs:
@@ -1238,9 +1238,9 @@ def generate_answer_node(state: RAGState) -> dict:
             )
         else:
             prompt = (
-                f"{GROUNDED_ANSWER_SYSTEM}\\n\\n"
-                f"Original user question:\\n{query}\\n\\n"
-                f"Retrieved evidence:\\n{context}\\n\\n"
+                f"{GROUNDED_ANSWER_SYSTEM}\n\n"
+                f"Original user question:\n{query}\n\n"
+                f"Retrieved evidence:\n{context}\n\n"
                 "Write the answer now. Cite factual claims with the exact source IDs shown in the evidence."
             )
             answer_response = llm.invoke([{"role": "user", "content": prompt}])
@@ -1269,25 +1269,25 @@ def generate_answer_node(state: RAGState) -> dict:
             source = sources_by_identity.get(paper_identity)
             citation = f" [{source['label']}]" if source else " (search result mapping unavailable)"
             papers_lines.append(
-                f"- **{paper.get('title') or 'Untitled paper'}**{citation}\\n"
-                f"  {paper.get('summary') or ''}\\n"
+                f"- **{paper.get('title') or 'Untitled paper'}**{citation}\n"
+                f"  {paper.get('summary') or ''}\n"
                 f"  URL: {paper.get('url') or 'Not provided'}"
             )
 
         if papers_lines:
-            papers_text = "\\n\\n".join(papers_lines)
+            papers_text = "\n\n".join(papers_lines)
             answer = (
-                f"**Claim Verification Result**\\n\\n"
-                f"> {query}\\n\\n"
-                f"**Verdict:** {verdict}\\n\\n"
-                f"**Papers identified by the verifier:**\\n\\n"
+                f"**Claim Verification Result**\n\n"
+                f"> {query}\n\n"
+                f"**Verdict:** {verdict}\n\n"
+                f"**Papers identified by the verifier:**\n\n"
                 f"{papers_text}"
             )
         else:
             answer = (
-                f"**Claim Verification Result**\\n\\n"
-                f"> {query}\\n\\n"
-                f"**Verdict:** {verdict}\\n\\n"
+                f"**Claim Verification Result**\n\n"
+                f"> {query}\n\n"
+                f"**Verdict:** {verdict}\n\n"
                 "No returned paper was identified by the verifier as directly superseding the claim. "
                 "This is an inconclusive result limited to the returned search set; it is not proof "
                 "that the original finding remains correct."
@@ -1304,17 +1304,17 @@ def generate_answer_node(state: RAGState) -> dict:
                 suffix = f" — {snippet}" if snippet else ""
                 reviewed_lines.append(f"- **{title}** [{citation_id}]{suffix}")
             answer += (
-                "\\n\\n**Search-result records reviewed** "
-                "(these identify returned records; they are not all direct evidence for the claim):\\n"
-                + "\\n".join(reviewed_lines)
+                "\n\n**Search-result records reviewed** "
+                "(these identify returned records; they are not all direct evidence for the claim):\n"
+                + "\n".join(reviewed_lines)
             )
         elif not state.get("verification_results"):
-            answer += "\\n\\nNo usable web search records were returned, so the claim could not be assessed."
+            answer += "\n\nNo usable web search records were returned, so the claim could not be assessed."
 
     else:  # direct_answer
         prompt = (
             "Answer the following stable general-knowledge question clearly and accurately. "
-            "Do not claim to have consulted uploaded documents or live sources.\\n\\n"
+            "Do not claim to have consulted uploaded documents or live sources.\n\n"
             f"Question: {query}"
         )
         answer_response = llm.invoke([{"role": "user", "content": prompt}])
