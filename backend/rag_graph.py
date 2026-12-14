@@ -436,6 +436,7 @@ def web_search(
         return [ToolMessage(content="No web results found.", tool_call_id=tool_call_id)]
 
     web_docs = []
+    excluded_entity_docs: list[Document] = []
     excluded_entity_mismatches: list[dict] = []
     # Avoid reintroducing the same Tavily page when the agent issues a
     # targeted follow-up search during this retrieval turn.
@@ -470,13 +471,36 @@ def web_search(
         )
         if entity_name and not entity_match_method:
             parts = urlsplit(url)
+            domain = parts.netloc.lower().removeprefix("www.")
+            reason = f"Named entity '{entity_name}' not found in title, content or URL."
             excluded_entity_mismatches.append({
                 "title": title[:180],
-                "domain": parts.netloc.lower().removeprefix("www."),
+                "domain": domain,
                 "url": url[:400],
                 "score": result.get("score"),
-                "reason": f"Named entity '{entity_name}' not found in title, content or URL.",
+                "reason": reason,
             })
+            excluded_metadata = {
+                "url": url,
+                "canonical_url": canonical_url,
+                "source": url,
+                "domain": domain,
+                "title": title or "Web Result",
+                "element_type": "Web",
+                "search_query": optimized_query,
+                "search_depth": "basic",
+                "entity_name": entity_name,
+                "entity_match": False,
+                "excluded_entity_mismatch": True,
+                "exclusion_reason": reason,
+            }
+            if isinstance(result.get("score"), (int, float)):
+                excluded_metadata["search_score"] = float(result["score"])
+            if result.get("published_date"):
+                excluded_metadata["published_date"] = str(result["published_date"])
+            excluded_entity_docs.append(
+                Document(page_content=page_content, metadata=excluded_metadata)
+            )
             seen_urls.add(canonical_url)
             continue
 
@@ -531,7 +555,8 @@ def web_search(
                         f"Excluded search hits (diagnostic only):\n{excluded_preview}"
                     ),
                     tool_call_id=tool_call_id,
-                )
+                ),
+                Command(update={"retrieved_docs": (current_docs or []) + excluded_entity_docs}),
             ]
         return [
             ToolMessage(
@@ -572,7 +597,9 @@ def web_search(
     )
     return [
         ToolMessage(content=summary, tool_call_id=tool_call_id),
-        Command(update={"retrieved_docs": (current_docs or []) + web_docs}),
+        Command(update={
+            "retrieved_docs": (current_docs or []) + web_docs + excluded_entity_docs
+        }),
     ]
 
 RETRIEVAL_TOOLS = [retrieve_from_vectorstore, web_search]
@@ -764,6 +791,10 @@ def _dedupe_docs(docs: list[Document]) -> list[Document]:
     for doc in docs or []:
         metadata = doc.metadata or {}
         if not (doc.page_content or "").strip():
+            continue
+        if metadata.get("excluded_entity_mismatch"):
+            # Keep these diagnostic-only pages in state for follow-up URL
+            # deduplication, but never expose them as answer evidence or citations.
             continue
 
         is_structured_asset = (
