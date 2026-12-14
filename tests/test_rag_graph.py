@@ -202,6 +202,8 @@ def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch)
     assert "required input is absent" in captured["prompt"]
     assert "Avoid redundancy" in captured["prompt"]
     assert "explain each distinct idea once" in captured["prompt"]
+    assert "comparison table" in captured["prompt"]
+    assert "Do not add a later comparison section" in captured["prompt"]
 
 
 def test_vector_search_scopes_source_title_without_qdrant_payload_filter(monkeypatch):
@@ -280,6 +282,15 @@ def test_direct_answer_uses_original_question(monkeypatch):
     assert result["answer"] == "Softmax converts logits into probabilities."
     assert "What is softmax?" in captured["prompt"]
     assert "rewritten search phrase" not in captured["prompt"]
+    audit = result["turn_audit"][0]
+    assert audit["route"] == "direct_answer"
+    assert audit["citation_manifest"] == []
+    assert audit["citation_ids_in_answer"] == []
+    assert audit["unmapped_citation_ids"] == []
+    assert audit["missing_inline_citations"] is False
+    assert audit["tool_trace"] == {"tool_calls": [], "tool_results": []}
+    assert audit["verification_queries"] == []
+    assert audit["verification_trace"] == []
 
 
 def test_claim_verification_searches_original_claim(monkeypatch):
@@ -331,6 +342,13 @@ def test_claim_verification_searches_original_claim(monkeypatch):
     assert result["verification_results"][0]["search_types"] == ["general_web", "arxiv_targeted"]
     assert result["verification_results"][0]["published_date"] == "2026-11-20"
     assert result["verification_queries"][0].startswith("recent research superseding")
+    assert len(result["verification_trace"]) == 2
+    assert [item["search_type"] for item in result["verification_trace"]] == [
+        "general_web", "arxiv_targeted"
+    ]
+    assert all(item["provider"] == "Tavily" for item in result["verification_trace"])
+    assert all(item["raw_result_count"] == 1 for item in result["verification_trace"])
+    assert all(item["usable_unique_source_count"] == 1 for item in result["verification_trace"])
 
 
 def test_document_citation_manifest_maps_title_section_page_and_table_location():
@@ -679,3 +697,125 @@ def test_citation_repair_rejects_rewritten_answer_and_preserves_original(monkeyp
     assert result["turn_audit"][0]["citation_repair_attempted"] is True
     assert result["turn_audit"][0]["citation_repair_succeeded"] is False
 
+
+
+
+def test_verification_results_group_arxiv_url_variants_and_keep_search_provenance():
+    general_results = [
+        {
+            "title": "[1910.06708] Efficiently Embedding Dynamic Knowledge Graphs",
+            "url": "https://ar5iv.arxiv.org/html/1910.06708",
+            "content": "The original study discusses relation-path lengths.",
+        },
+        {
+            "title": "[PDF] Efficiently Embedding Dynamic Knowledge Graphs | Semantic Scholar",
+            "url": "https://www.semanticscholar.org/paper/577d8eaec36b875c7e85d4489245f0477dec2486",
+            "content": "@article{Wu2019EfficientlyED, journal={ArXiv}, volume={abs/1910.06708}}",
+        },
+        {
+            "title": "Updating Embeddings for Dynamic Knowledge Graphs",
+            "url": "https://arxiv.org/html/2109.10896v1",
+            "content": "A later work about updating dynamic knowledge graph embeddings.",
+        },
+    ]
+    arxiv_results = [
+        {
+            "title": "[1910.06708v1] Efficiently Embedding Dynamic Knowledge Graphs",
+            "url": "https://arxiv.org/abs/1910.06708v1",
+            "content": "The same original paper in abstract form.",
+        },
+        {
+            "title": "[2109.10896] Updating Embeddings for Dynamic Knowledge Graphs",
+            "url": "https://arxiv.org/abs/2109.10896",
+            "content": "The same later paper in abstract form.",
+        },
+    ]
+
+    normalised = rag_graph._normalise_verification_results(general_results, arxiv_results)
+    manifest = rag_graph._build_external_citation_manifest(normalised)
+
+    assert len(normalised) == 2
+    original = next(item for item in normalised if item["source_identity"] == "arxiv:1910.06708")
+    assert len(original["source_urls"]) == 3
+    assert "https://arxiv.org/abs/1910.06708v1" == original["url"]
+    assert original["search_types"] == ["general_web", "arxiv_targeted"]
+    assert original["evidence_count"] == 3
+    assert len(manifest) == 2
+    original_manifest = next(item for item in manifest if item["source_identity"] == "arxiv:1910.06708")
+    assert original_manifest["citation_id"] == "W1"
+    assert len(original_manifest["source_urls"]) == 3
+
+
+def test_claim_answer_without_superseding_papers_still_maps_returned_search_records():
+    trace = [
+        {
+            "provider": "Tavily",
+            "search_type": "general_web",
+            "query": "recent research superseding claim",
+            "raw_result_count": 2,
+            "usable_unique_source_count": 2,
+        }
+    ]
+    result = rag_graph.generate_answer_node({
+        "route": "verify_claim",
+        "query": "Verify a paper claim.",
+        "original_query": "Verify a paper claim.",
+        "claim_verdict": "The returned results do not directly test this specific claim.",
+        "superseding_papers": [],
+        "verification_results": [
+            {
+                "title": "Original research paper",
+                "url": "https://arxiv.org/abs/1910.06708",
+                "snippet": "The original paper reports the relation-path-length finding.",
+                "search_types": ["general_web"],
+            },
+            {
+                "title": "Later dynamic graph work",
+                "url": "https://arxiv.org/abs/2109.10896",
+                "snippet": "This later work discusses updating dynamic graph embeddings.",
+                "search_types": ["arxiv_targeted"],
+            },
+        ],
+        "verification_queries": ["recent research superseding claim"],
+        "verification_trace": trace,
+        "messages": [HumanMessage(content="Verify a paper claim.")],
+    })
+
+    audit = result["turn_audit"][0]
+    assert "**Search-result records reviewed**" in result["answer"]
+    assert "[W1]" in result["answer"]
+    assert "[W2]" in result["answer"]
+    assert "not proof that the original finding remains correct" in result["answer"]
+    assert audit["route"] == "verify_claim"
+    assert audit["citation_ids_in_answer"] == ["W1", "W2"]
+    assert audit["unmapped_citation_ids"] == []
+    assert audit["missing_inline_citations"] is False
+    assert audit["citation_repair_attempted"] is False
+    assert audit["verification_trace"] == trace
+
+
+def test_claim_answer_matches_superseding_paper_across_arxiv_url_variants():
+    result = rag_graph.generate_answer_node({
+        "route": "verify_claim",
+        "query": "Is the claim still valid?",
+        "original_query": "Is the claim still valid?",
+        "claim_verdict": "A later paper addresses this claim.",
+        "superseding_papers": [{
+            "title": "Later Research",
+            "url": "https://arxiv.org/abs/2109.10896v1",
+            "summary": "The later paper reports a relevant update.",
+        }],
+        "verification_results": [{
+            "title": "Later Research",
+            "url": "https://ar5iv.labs.arxiv.org/html/2109.10896",
+            "snippet": "The later paper reports a relevant update.",
+            "search_types": ["arxiv_targeted"],
+        }],
+        "verification_queries": ["recent research superseding: claim"],
+        "messages": [HumanMessage(content="Is the claim still valid?")],
+    })
+
+    assert "**Later Research** [W1]" in result["answer"]
+    assert result["turn_audit"][0]["citation_ids_in_answer"] == ["W1"]
+    assert result["turn_audit"][0]["unmapped_citation_ids"] == []
+    assert result["turn_audit"][0]["missing_inline_citations"] is False
