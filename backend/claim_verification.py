@@ -205,16 +205,38 @@ def _subclaim_is_grounded_in_claim(subclaim_text: str, claim_text: str) -> bool:
         r"\b(?:not|no|never|without|cannot|can't|couldn't|doesn't|didn't|"
         r"isn't|wasn't|fails?|failed|failure)\b"
     )
-    comparison_pattern = (
-        r"\b(?:above|below|higher|lower|greater|less|exceed\w*|outperform\w*|"
-        r"better|worse|increase\w*|decrease\w*|improv\w*|declin\w*|"
-        r"reduc\w*|more|fewer|same|equal|equivalent)\b"
-    )
+    comparison_groups = {
+        "positive_comparison": {
+            "above", "higher", "greater", "exceed", "exceeds", "exceeding",
+            "exceeded", "outperform", "outperforms", "outperforming",
+            "outperformed", "better", "superior", "more",
+        },
+        "negative_comparison": {
+            "below", "lower", "less", "underperform", "underperforms",
+            "underperformed", "worse", "inferior", "fewer",
+        },
+        "increase": {
+            "increase", "increases", "increased", "increasing", "rise",
+            "rises", "rose", "improve", "improves", "improved", "improving",
+        },
+        "decrease": {
+            "decrease", "decreases", "decreased", "decreasing", "decline",
+            "declines", "declined", "reduce", "reduces", "reduced", "reducing",
+        },
+        "equality": {"same", "equal", "equals", "equivalent"},
+    }
+
+    def comparison_directions(value: str) -> set[str]:
+        words = set(re.findall(r"[a-z]+", value))
+        return {
+            direction
+            for direction, variants in comparison_groups.items()
+            if words & variants
+        }
+
     if set(re.findall(polarity_pattern, child)) != set(re.findall(polarity_pattern, parent)):
         return False
-    if not set(re.findall(comparison_pattern, child)).issubset(
-        set(re.findall(comparison_pattern, parent))
-    ):
+    if not comparison_directions(child).issubset(comparison_directions(parent)):
         return False
 
     overlap = len(child_terms & parent_terms) / len(child_terms)

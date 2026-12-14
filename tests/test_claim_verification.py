@@ -14,6 +14,7 @@ from backend.claim_verification import (
     _assessment_prompt,
     _publication_source_type,
     _validate_scope,
+    _build_search_queries,
     run_claim_verification,
 )
 
@@ -726,7 +727,7 @@ def test_subclaim_summary_uses_deterministic_wording_not_model_generated_prose()
     assert outcome["verdict"] == "supported"
     assert outcome["evidence_ids"] == ["W1"]
     assert outcome["summary"] == (
-        "Direct quote-verified supporting evidence was found for this subclaim."
+        "Direct quote-verified supporting primary-study evidence was found for this subclaim."
     )
     assert model_summary not in outcome["summary"]
 
