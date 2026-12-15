@@ -942,11 +942,18 @@ def search(
     # Qdrant payload index. If the first bounded pool contains no chunk from the
     # requested document, widen it once before reporting a false no-match.
     if source_title:
-        has_source_candidate = any(
-            isinstance((point.payload or {}).get(BM25_PAYLOAD_FIELD), str)
-            and (point.payload or {}).get("metadata", {}).get("title") == source_title
-            for point in response.points
-        )
+        has_source_candidate = False
+        for point in response.points:
+            payload = point.payload or {}
+            metadata = payload.get("metadata")
+            if (
+                isinstance(payload.get(BM25_PAYLOAD_FIELD), str)
+                and payload.get(BM25_PAYLOAD_FIELD, "").strip()
+                and isinstance(metadata, dict)
+                and metadata.get("title") == source_title
+            ):
+                has_source_candidate = True
+                break
         expanded_candidate_k = min(max(candidate_k * 2, 120), 180)
         if not has_source_candidate and expanded_candidate_k > candidate_k:
             response = run_hybrid_query(expanded_candidate_k)
@@ -964,8 +971,9 @@ def search(
         if not isinstance(metadata, dict):
             metadata = {}
 
-        # Apply the exact source-title filter locally after RRF. This avoids
-        # requiring an additional persistent payload index under Qdrant Cloud strict mode.
+        # Apply the exact source-title filter locally after RRF. If the first
+        # candidate pool missed the requested title, one wider bounded query was
+        # attempted above; no persistent payload index or stored-data mutation is needed.
         if source_title and metadata.get("title") != source_title:
             continue
 
