@@ -200,7 +200,8 @@ def test_retrieval_answer_streams_once_and_still_finalizes_citations_manifest_an
     })
 
     deltas = [text for kind, text in emitted if kind == "answer_delta"]
-    assert "".join(deltas) == "The policy target is 10% [S1]."
+    assert "".join(deltas) == result["answer"]
+    assert "### Retrieved source map" in "".join(deltas)
     assert result["answer"].startswith("The policy target is 10% [S1].")
     assert "### Retrieved source map" in result["answer"]
     assert "[S1] **Policy Manual**" in result["answer"]
