@@ -1395,12 +1395,13 @@ def test_grounded_answer_validation_accepts_exact_quote_and_matching_numeric_fac
         [document],
     )
 
-    assert result == {
-        "passed": True,
-        "status": "passed",
-        "claim_count": 1,
-        "failure_reasons": [],
-    }
+    assert result["passed"] is True
+    assert result["status"] == "passed"
+    assert result["claim_count"] == 1
+    assert result["failure_reasons"] == []
+    assert result["verified_answer"] == "The model achieved 92.5% accuracy [S1]."
+    assert result["citation_assignment_attempted"] is False
+    assert result["citation_assignment_succeeded"] is True
 
 
 def test_grounded_answer_validation_rejects_numeric_mismatch_even_when_model_says_supported(monkeypatch):
