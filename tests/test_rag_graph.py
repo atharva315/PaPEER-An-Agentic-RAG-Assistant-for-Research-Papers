@@ -550,6 +550,8 @@ def test_vector_search_scopes_source_title_with_bounded_client_side_post_filter(
     assert captured["embedded_query"] == "expense reimbursement threshold"
     assert captured["request"]["collection_name"] == "papeer_session_123"
     assert captured["request"]["limit"] == 24
+    assert len(captured["requests"]) == 1
+    assert result[0].metadata["_papeer_retrieval"]["candidate_pool_expanded"] is False
     assert captured["request"].get("filter") is None
     assert all(item.filter is None for item in captured["request"]["prefetch"])
     assert captured["request"]["with_payload"] is True
@@ -607,6 +609,37 @@ def test_vector_search_expands_source_scoped_candidates_when_initial_pool_misses
     assert trace["candidate_pool_expanded"] is True
     assert [request["limit"] for request in captured["requests"]] == [24, 120]
     assert all(request.get("filter") is None for request in captured["requests"])
+
+
+def test_vector_search_expands_saturated_pool_when_named_source_has_too_few_chunks(monkeypatch):
+    captured = {}
+    target_a = _doc("Policy evidence chunk A.", title="Policy Manual", page=4)
+    target_b = _doc("Policy evidence chunk B.", title="Policy Manual", page=5)
+    unrelated = _doc("Unrelated research evidence.", title="Research Paper", page=9)
+    initial_pool = [target_a] + [unrelated for _ in range(23)]
+    expanded_pool = [target_a, target_b] + [unrelated for _ in range(22)]
+    _mock_hybrid_qdrant_search(
+        monkeypatch,
+        [initial_pool, expanded_pool],
+        captured,
+    )
+
+    result = vector_store.search(
+        "policy reimbursement threshold",
+        session_id="session-123",
+        k=4,
+        source_title="Policy Manual",
+    )
+
+    assert [doc.page_content for doc in result] == [
+        target_a.page_content,
+        target_b.page_content,
+    ]
+    trace = result[0].metadata["_papeer_retrieval"]
+    assert trace["candidate_pool_expanded"] is True
+    assert trace["initial_candidate_limit"] == 24
+    assert trace["candidate_limit_per_retriever"] == 120
+    assert [request["limit"] for request in captured["requests"]] == [24, 120]
 
 
 def test_vector_search_without_source_filter_uses_bounded_candidate_pool_and_top_k(monkeypatch):
