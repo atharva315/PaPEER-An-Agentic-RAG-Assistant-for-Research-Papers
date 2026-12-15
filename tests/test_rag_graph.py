@@ -1091,6 +1091,7 @@ def test_claim_answer_groups_one_study_across_subclaims_and_shows_verified_compa
                 "relationship": "supports",
                 "directness": "direct",
                 "subclaim_ids": ["C1"],
+                "quote_verification_available": True,
                 "quote_verified": True,
                 "evidence_excerpt": (
                     "GPT-4 scores approximately 297 points, significantly in excess of the passing threshold."
@@ -1156,6 +1157,7 @@ def test_claim_answer_groups_one_study_across_subclaims_and_shows_verified_compa
     assert "Evaluation/grading method (source quote)" in evidence_section
     assert "scaled scoring system" in evidence_section
     assert "C2 excluded:" in evidence_section
+    assert "extracted source-page text available" in evidence_section
     assert evidence_section.count(
         "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4389233"
     ) == 1
