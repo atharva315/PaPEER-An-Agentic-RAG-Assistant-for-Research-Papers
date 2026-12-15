@@ -247,7 +247,9 @@ def _measurement_units(value: str) -> set[str]:
     units: set[str] = set()
     if re.search(r"\bpercentage points?\b|\bpp\b", text):
         units.add("percentage_points")
-    elif re.search(r"%|\bpercent(?:age)?\b", text):
+    # A sentence can contain both an absolute percentage (92%) and a
+    # percentage-point difference. Preserve both units independently.
+    if re.search(r"%|\bpercent(?:age)?\b(?![-\s]+points?\b)", text):
         units.add("percent")
     if re.search(r"\b(?:milliseconds?|msecs?|ms)\b", text):
         units.add("milliseconds")
