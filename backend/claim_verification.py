@@ -105,6 +105,19 @@ def _metric_family(metric: str | None, subclaim_text: str) -> str | None:
     return None
 
 
+def _metric_bearing_subclaim_ids(
+    metric: str | None,
+    subclaims: list[dict],
+) -> list[str]:
+    """Return only subclaims that explicitly assert the claim's extracted metric."""
+    return [
+        str(item.get("id") or "")
+        for item in subclaims
+        if str(item.get("id") or "")
+        and _metric_family(metric, str(item.get("text") or "")) is not None
+    ]
+
+
 def _percentile_values(value: str) -> set[int]:
     """Extract percentile positions, translating 'top X%' to its percentile equivalent."""
     text = _normalise_text(value)
@@ -740,12 +753,7 @@ def _build_requested_study_coverage(
     """Report discovery and eligibility for the claim's asserted metric, not incidental facts."""
     coverage: list[dict] = []
     subclaims = list(subclaims or [])
-    core_subclaim_ids = [
-        str(item.get("id") or "")
-        for item in subclaims
-        if str(item.get("id") or "")
-        and _metric_family(metric, str(item.get("text") or "")) is not None
-    ]
+    core_subclaim_ids = _metric_bearing_subclaim_ids(metric, subclaims)
     if not core_subclaim_ids:
         core_subclaim_ids = [
             str(item.get("id") or "")
@@ -1881,7 +1889,26 @@ def _subclaim_outcomes(
     return outcomes
 
 
-def _overall_verdict(subclaim_outcomes: list[dict], matrix: list[dict]) -> str:
+def _overall_verdict(
+    subclaim_outcomes: list[dict],
+    matrix: list[dict],
+    *,
+    core_subclaim_ids: list[str] | None = None,
+) -> str:
+    # The overall verdict must answer the proposition's central metric, not be
+    # lifted by an ancillary subclaim (for example, proving that an exam was
+    # taken does not prove the claimed percentile).
+    if core_subclaim_ids:
+        core_ids = set(core_subclaim_ids)
+        subclaim_outcomes = [
+            item for item in subclaim_outcomes
+            if str(item.get("subclaim_id") or "") in core_ids
+        ]
+        matrix = [
+            item for item in matrix
+            if core_ids.intersection(item.get("subclaim_ids") or [])
+        ]
+
     direct_relations = [
         item["relationship"]
         for item in matrix
@@ -2635,8 +2662,16 @@ def run_claim_verification(
         subclaims=scope.get("subclaims") or [],
         metric=scope.get("metric"),
     )
+    metric_subclaim_ids = _metric_bearing_subclaim_ids(
+        scope.get("metric"),
+        scope.get("subclaims") or [],
+    )
     verdict_code = (
-        _overall_verdict(subclaim_outcomes, matrix)
+        _overall_verdict(
+            subclaim_outcomes,
+            matrix,
+            core_subclaim_ids=metric_subclaim_ids or None,
+        )
         if scope["claim_found"] else "inconclusive"
     )
     verdict_gating_reasons: list[str] = []
