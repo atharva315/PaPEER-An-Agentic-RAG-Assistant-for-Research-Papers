@@ -40,7 +40,7 @@ def test_relevance_prompt_accepts_partial_support_but_names_unanswered_parts():
 
     assert "at least one material part" in prompt
     assert "state which requested parts are supported" in prompt
-    assert "do not mark the entire question fully answered" in prompt
+    assert "Do not mark the entire question fully answered" in prompt
     assert "retrieval score" in prompt
 
 
@@ -65,7 +65,7 @@ def test_query_rewrite_preserves_original_entities_metrics_and_source_restrictio
 
     system_prompt = captured["messages"][0]["content"]
     user_prompt = captured["messages"][1]["content"]
-    assert "preserve the original meaning" in system_prompt
+    assert "Preserve the original meaning" in system_prompt
     assert "paper identifiers" in system_prompt
     assert "numeric values" in system_prompt
     assert "strict web-only source constraint" in system_prompt
@@ -119,7 +119,7 @@ def test_direct_answer_prompt_does_not_claim_live_or_document_retrieval():
 
     assert "stable questions" in prompt
     assert "Do not claim to have searched the web" in prompt
-    assert "Do not invent citations" in prompt
+    assert "do not invent citations" in prompt
     assert "needs a current source" in prompt
 
 
