@@ -7,6 +7,7 @@ from langchain_core.documents import Document
 from backend import rag_graph
 from backend.claim_verification import (
     _is_verifiable_evidence_excerpt,
+    _metric_family,
     _metric_evidence_alignment_reason,
     _overall_verdict,
     _normalise_search_batches,
