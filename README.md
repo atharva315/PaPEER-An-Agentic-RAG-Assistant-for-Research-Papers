@@ -6,7 +6,7 @@
 
 ## Current project status — 15 December 2026
 
-All agreed implementation milestones through Task 3 are merged into \`main\`.
+All agreed implementation milestones through the prompt-quality improvement are merged into \`main\`.
 
 | Milestone | Status | Merge |
 |---|---|---|
@@ -16,8 +16,9 @@ All agreed implementation milestones through Task 3 are merged into \`main\`.
 | Milestone S — main-chat streaming | Merged | [PR #8](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/8) |
 | Task 2 — Qdrant hybrid retrieval and ordinary Tavily improvements | Merged | [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9) |
 | Task 3 — evidence-led claim verification | Merged | [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10) |
+| Prompt quality — retrieval, relevance, rewriting, grounded/direct answers, claim assessment and `/btw` prompts | Merged | [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13) |
 
-**Repository checkpoint before the previous documentation refresh:** \`main\` at \`bef822d37e15c1a7968129da78e8c5dbab8ee493\`. The owner confirmed that the synchronized local main test run passed **138 tests**. Task 3 reconciled PR validation [run #250](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49490091117) and post-merge main validation [run #251](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49490305508) each passed **138 tests with 2 warnings**. Documentation refresh PR #11 and its post-merge CI also passed.
+**Current repository checkpoint:** `main` at `3296d2bbef5be6133baa2d0e5edf471c664f4866`, including the prompt-quality merge (PR #13). Post-merge main CI [run #49534703162](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49534703162) passed **150 tests with 2 warnings**. The owner also confirmed **150 tests passed locally** after synchronizing the local `main` branch. Earlier Task 3 validation (138 tests) is retained in the historical milestone records.
 
 The latest live GPT-4 Uniform Bar Examination (UBE) claim-verification acceptance result remained **Inconclusive**. The verifier rejected a scaled-score quotation as proof of a percentile and excluded an institutional news page from primary-study verdict evidence. However, exact original-passage traceability and accepted quotation assessments for the requested Katz/Martínez studies were incomplete. This is an improvement in evidence eligibility and conservative handling, **not a conclusive research comparison**.
 
@@ -37,6 +38,7 @@ Docker and hosted deployment have not been validated end-to-end. The application
 | Web-only requests | Explicit live-web-only requests use a Tavily-only tool path. Qdrant is unavailable for that turn, even when documents are loaded. |
 | Evidence citations | Deterministic per-answer source manifests and source maps; guarded citation repair; a bounded per-turn audit in Graph State. |
 | Claim verification | Active-session source lookup, claim/subclaim scope, four focused Tavily searches, same-source quote provenance checks, requested-study coverage and deterministic conservative verdict aggregation. |
+| Prompt quality | Refined retrieval, relevance, rewrite, grounded-answer, direct-answer, claim-assessment and `/btw` instructions; existing strong prompts and deterministic safeguards retained. |
 | Main-chat streaming | Safe progress and answer events are rendered progressively; the final displayed answer is read back from the same LangGraph checkpoint. |
 | Direct answers | Stable general questions can use Gemini without invoking Qdrant or Tavily. |
 | \`/btw\` side channel | Handles off-topic questions outside the normal paper-chat history. |
@@ -70,6 +72,12 @@ The main chat streams only explicitly authored \`status\` and \`answer_delta\` c
 Direct/retrieval answer text is streamed from one Gemini generation call, then passes through citation validation/repair, deterministic source-map construction and turn-audit recording. Claim verification performs its structured extraction/assessment method and then progressively renders the already-computed formatted result; this is not represented as token streaming from the verifier. At stream completion, the UI reads the final \`answer\` from the checkpoint for the same session \`thread_id\` and replaces transient output with that saved answer.
 
 The Latest Graph State panel exposes the current state and a bounded audit of the latest 25 turns. Citation IDs are local to one answer. A valid source-ID mapping means that the label points to a retrieved record; it does not independently prove semantic support for every cited sentence.
+
+## Prompt-quality improvements
+
+Prompt-quality improvements are merged through [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13). The work refined retrieval evidence selection, partial-question coverage, meaning-preserving query rewriting, grounded-answer instructions, direct-answer boundaries, claim evidence directness/independence criteria and the `/btw` side-channel prompts. Existing router/source-boundary and claim-scope/citation-repair prompts were retained where their contracts were already strong.
+
+The changes add prompt-contract regression coverage but do not add a model, provider, agent, reranker, embedding change, Qdrant schema change or extra LLM call. Four live checks were run in the owner's existing session: policy amendment precedence, travel-table values and unchanged per diem, the GPT-4 report's bar-exam result and scaling limitation, and conservative DKGE claim verification. The first three produced the expected grounded answers; the DKGE check remained Inconclusive because no later independent quote-verified evidence was accepted. These are targeted behavioural checks, not a broad statistical accuracy benchmark. See [PROMPT_QUALITY.md](PROMPT_QUALITY.md) for prompt ownership, regression coverage and the acceptance record.
 
 ## Document ingestion
 
@@ -156,7 +164,7 @@ Open the local URL printed by Streamlit, normally \`http://localhost:8501\`. The
 uv run --no-sync pytest -q tests/
 \`\`\`
 
-The owner confirmed **138 tests passed locally** on the synchronized main baseline (15 December 2026). Automated tests use mocks/fakes for external services where appropriate; this is not a full live-service accuracy benchmark.
+The owner confirmed **150 tests passed locally** on synchronized `main` after PR #13 was merged (15 December 2026). Post-merge GitHub Actions run #49534703162 also passed 150 tests with 2 warnings. Automated tests use mocks/fakes for external services where appropriate; this is not a full live-service accuracy benchmark.
 
 ## Repository layout
 
@@ -180,6 +188,7 @@ The owner confirmed **138 tests passed locally** on the synchronized main baseli
 │   ├── test_document_ingestion.py
 │   ├── test_main_chat_streaming.py
 │   ├── test_rag_graph.py
+│   ├── test_prompt_quality.py
 │   ├── test_task2_retrieval.py
 │   └── test_vector_store_indexing.py
 ├── scripts/
@@ -188,6 +197,7 @@ The owner confirmed **138 tests passed locally** on the synchronized main baseli
 ├── .env.example
 ├── DOCUMENT_INGESTION.md
 ├── CLAIM_VERIFICATION_DESIGN.md
+├── PROMPT_QUALITY.md
 ├── CITATION_GRAPH_STATE_TRACEABILITY.md
 ├── RETRIEVAL_ANSWER_QUALITY.md
 ├── PROJECT_HANDOFF.md

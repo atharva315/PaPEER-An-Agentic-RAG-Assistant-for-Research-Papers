@@ -8,12 +8,12 @@
 **Usage model:** Personal-use, single-user workflow; not a public multi-user service  
 **Runtime:** Python 3.12+, Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
 **Documentation checkpoint:** 15 December 2026  
-**Remote main before this documentation refresh:** bef822d37e15c1a7968129da78e8c5dbab8ee493  
-**Owner-reported local validation:** synchronized main; full suite 138 passed.
+**Current remote main checkpoint:** 3296d2bbef5be6133baa2d0e5edf471c664f4866 (prompt-quality PR #13 merged)  
+**Owner-reported local validation:** synchronized main; full suite 150 passed.
 
 ## 1. Current project status
 
-All implementation milestones through Task 3 are merged into main:
+All implementation milestones through the prompt-quality improvement are merged into main:
 
 | Workstream | Status | Reference |
 |---|---|---|
@@ -23,8 +23,9 @@ All implementation milestones through Task 3 are merged into main:
 | Milestone S — safe main-chat streaming | Merged | [PR #8](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/8) |
 | Task 2 — Qdrant Dense + BM25 + RRF and ordinary Tavily quality | Merged | [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9) |
 | Task 3 — evidence-led claim-verification redesign | Merged | [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10) |
+| Prompt quality — retrieval, relevance, rewriting, grounded/direct answers, claim assessment and `/btw` prompts | Merged | [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13) |
 
-Task 3 was squash-merged as 0f47ceab97cdf75952b336cba38e5bb7f3fe97b1. Reconciled PR validation [run #250](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49490091117) and post-merge main validation [run #251](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49490305508) passed 138 tests with 2 warnings. The owner subsequently confirmed the full 138-test run locally after synchronizing main. Documentation-only checks #252 and #253 also succeeded.
+Task 3 was squash-merged as 0f47ceab97cdf75952b336cba38e5bb7f3fe97b1. Its reconciled PR and post-merge checks (#250 and #251) each passed 138 tests with 2 warnings. Prompt-quality improvements were subsequently merged through [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13) as part of main commit `3296d2bbef5be6133baa2d0e5edf471c664f4866`. Post-merge main CI [run #49534703162](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49534703162) passed 150 tests with 2 warnings, and the owner confirmed 150 tests passed locally after syncing main.
 
 The live GPT-4 Uniform Bar Examination (UBE) acceptance result remained **Inconclusive**. The merged safeguards prevented a scaled-score quotation from proving a percentile claim and excluded institutional news/press pages from primary-study verdict evidence. However, the requested Katz/Martínez quotation assessments and exact original-passage verification were incomplete in that live result. Treat this as an evidence-eligibility and conservative-verdict improvement, not a conclusive research comparison.
 
@@ -54,6 +55,7 @@ No next feature scope is selected in this handoff. The next change must be agree
 │   ├── test_document_ingestion.py
 │   ├── test_main_chat_streaming.py
 │   ├── test_rag_graph.py
+│   ├── test_prompt_quality.py
 │   ├── test_task2_retrieval.py
 │   └── test_vector_store_indexing.py
 ├── documents/
@@ -62,6 +64,7 @@ No next feature scope is selected in this handoff. The next change must be agree
 ├── RETRIEVAL_ANSWER_QUALITY.md
 ├── CITATION_GRAPH_STATE_TRACEABILITY.md
 ├── CLAIM_VERIFICATION_DESIGN.md
+├── PROMPT_QUALITY.md
 ├── NEXT_PHASE_ROADMAP.md
 ├── DOCKER_GUIDE.md
 ├── requirements-ingestion.txt
@@ -134,6 +137,10 @@ For ordinary retrieval, the agent selects Qdrant or Tavily; the router does not 
 
 - direct_answer uses Gemini without the Qdrant/Tavily retrieval path for stable general questions.
 - /btw is a separate side-channel implemented in backend/btw_handler.py; it is not added to the normal chat history/audit flow.
+
+### 3.4 Prompt-quality baseline
+
+Prompt-quality work is merged into main through PR #13. It refined retrieval evidence-selection instructions, partial-coverage relevance assessment, meaning-preserving query rewrites, grounded and direct answer prompts, claim evidence directness/independence criteria, and the `/btw` prompts. Existing strong router, strict web-only tool boundary, claim-scope extraction, citation-only repair, visual-analysis and session-name prompts were retained. No structured schemas, retrieval providers, models, agents, rerankers, embedding settings or Qdrant data structures were added or changed. See PROMPT_QUALITY.md for the detailed prompt inventory and live acceptance results.
 
 ## 4. Session state and protected data
 
@@ -298,16 +305,16 @@ uv run --no-sync pytest -q tests/
 uv run streamlit run app.py
 ~~~
 
-The full test command most recently reported by the owner is 138 passed. Re-run tests after code changes; documentation-only updates should also retain green CI.
+The full test command most recently reported by the owner is 150 passed on synchronized main. Post-merge main CI run #49534703162 also passed 150 tests with 2 warnings. Re-run tests after code changes; documentation-only updates should also retain green CI.
 
 ## 10. Validation and known limitations
 
 ### Automated validation
 
-- Owner-confirmed local test run on synchronized main: 138 passed (15 December 2026).
-- Task 3 reconciled PR CI #250: 138 passed, 2 warnings.
-- Post-merge main CI #251: 138 passed, 2 warnings.
-- Documentation-only CI checks #252 and #253 succeeded.
+- Owner-confirmed local test run on synchronized main after PR #13: 150 passed (15 December 2026).
+- Prompt-quality PR CI #262: 150 passed, 2 warnings.
+- Post-merge main CI #49534703162: 150 passed, 2 warnings.
+- Earlier Task 3 CI runs #250 and #251 each passed 138 tests with 2 warnings; those counts are historical for that milestone.
 - Test coverage is distributed across claim verification, ingestion parsing, main-chat streaming, graph routing/retrieval, Task 2 retrieval and vector-store indexing.
 
 Automated tests validate code contracts with mocks/fakes where appropriate. They do not establish end-to-end accuracy across all research domains or guarantee external provider result quality.
@@ -339,7 +346,7 @@ Do not assume a next feature scope from this handoff. Ask the owner to define th
 1. README.md — product status and user-facing overview.
 2. PROJECT_HANDOFF.md — this architecture/persistence/guardrail handoff.
 3. NEXT_PHASE_ROADMAP.md — merged baseline and next-task process.
-4. PROMPT_QUALITY.md — prompt ownership, changed prompt contracts and live acceptance checks (feature branch until merged).
+4. PROMPT_QUALITY.md — merged prompt ownership, changed prompt contracts, regression coverage and live acceptance record.
 5. DOCUMENT_INGESTION.md — extraction, indexing and resume details.
 6. RETRIEVAL_ANSWER_QUALITY.md — Qdrant/Tavily retrieval.
 7. CITATION_GRAPH_STATE_TRACEABILITY.md — sources, citations and audit.

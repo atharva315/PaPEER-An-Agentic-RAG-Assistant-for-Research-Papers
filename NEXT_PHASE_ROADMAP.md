@@ -2,8 +2,8 @@
 
 **Checkpoint date:** 15 December 2026  
 **Repository:** https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers  
-**Remote main before this documentation-only refresh:** bef822d37e15c1a7968129da78e8c5dbab8ee493  
-**Owner-reported local validation:** main synchronized; full test suite 138 passed.
+**Current remote main checkpoint:** 3296d2bbef5be6133baa2d0e5edf471c664f4866  
+**Owner-reported local validation:** main synchronized; full test suite 150 passed.
 
 ## 1. Purpose
 
@@ -11,7 +11,7 @@ This file is the handoff for the next PaPEER improvement cycle. It records what 
 
 ## 2. Current merged baseline
 
-All work through Task 3 is merged into main:
+All work through the prompt-quality improvement is merged into main:
 
 | Workstream | Status | Reference |
 |---|---|---|
@@ -21,8 +21,9 @@ All work through Task 3 is merged into main:
 | Milestone S — main-chat streaming | Complete/merged | [PR #8](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/8) |
 | Task 2 — Qdrant hybrid and Tavily improvements | Complete/merged | [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9) |
 | Task 3 — evidence-led claim verification | Complete/merged | [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10) |
+| Prompt quality — retrieval, relevance, rewriting, grounded/direct answers, claim assessment and `/btw` | Complete/merged | [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13) |
 
-Task 3 merge commit: 0f47ceab97cdf75952b336cba38e5bb7f3fe97b1. Reconciled PR CI [#250](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49490091117) and post-merge main CI [#251](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49490305508) each passed 138 tests (2 warnings). The owner then reported 138 local tests passed after synchronizing main. Documentation commits' checks #252 and #253 succeeded.
+Task 3 merge commit: 0f47ceab97cdf75952b336cba38e5bb7f3fe97b1. Its original PR and post-merge CI runs (#250 and #251) each passed 138 tests (2 warnings). Prompt-quality PR #13 is now merged; post-merge main CI [#49534703162](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49534703162) passed 150 tests (2 warnings), and the owner confirmed 150 tests passed locally after syncing main.
 
 ## 3. Current architecture at a glance
 
@@ -56,15 +57,17 @@ Do not represent this test as a successful or conclusive research comparison. Ex
 
 This is a personal-use application without login or per-user access control. Preserve .env, session/checkpoint SQLite state and WAL/SHM, ingestion-job SQLite state and WAL/SHM, embedding/vision caches, extracted document assets, session/thread IDs and all Qdrant data. Never use git clean, git reset --hard, force-pushes or manual Qdrant collection recreation.
 
-## 5. Active prompt-quality improvement
+## 5. Merged prompt-quality improvement
 
-The owner has approved a prompt-quality improvement cycle on branch `feature/prompt-quality`, created from the verified main baseline `61b7764137e282a101dfb8cb9f9eef14f8d6eee2`.
+Prompt-quality improvement is complete and merged into `main` through [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13), included in main commit `3296d2bbef5be6133baa2d0e5edf471c664f4866`.
 
-Scope and implementation details are in PROMPT_QUALITY.md. The branch refines retrieval, relevance, query rewrite, grounded-answer and claim-evidence assessment prompts; adds a dedicated direct-answer prompt; and hardens the /btw prompts by separating untrusted web result data from system instructions. Existing router, strict web-only tool boundary, claim-scope extraction, citation-only repair, visual analysis and session-naming prompts were reviewed and retained.
+The merged work refined retrieval evidence selection, partial-coverage relevance assessment, meaning-preserving query rewriting, grounded-answer instructions, a dedicated direct-answer system prompt, claim evidence directness/independence criteria, and the `/btw` prompts. Existing strong router, strict web-only tool boundary, claim-scope extraction, citation-only repair, visual-analysis and session-naming prompts were retained. Structured schemas, retrieval architecture, providers, model count, embedding configuration and Qdrant schema/data were not changed. Full details are in PROMPT_QUALITY.md.
 
-The branch includes prompt-contract regression tests. GitHub Actions PR run #262 passed 150 tests (2 warnings), including compileall, Qdrant SDK/BM25 checks and parser-import smoke tests. The branch is not merged, and live Gemini/Tavily acceptance remains outstanding. Do not claim improved answer accuracy until the same-question live comparison against main is completed.
+The changes added 12 prompt-contract tests. PR CI run #262 and post-merge main CI run #49534703162 each passed 150 tests with 2 warnings (the post-merge run is the current main validation). The owner also confirmed 150 tests passed locally after syncing main.
 
-The next task after this cycle should be selected by the owner. Do not infer or implement another improvement without explicit scope and acceptance criteria.
+Four targeted live checks were run in the owner's existing session: (1) policy gift-limit amendment precedence; (2) travel hotel cap and unchanged meal per diem; (3) the GPT-4 report's bar-exam result and limitation of smaller-model prediction; and (4) conservative verification of the DKGE Figure 9 claim. The first three returned answers consistent with the requested source details. The DKGE verifier remained Inconclusive because no independent later source supplied accepted direct, quote-verified evidence. These checks demonstrate intended behaviour on selected examples; they are not a controlled statistical before/after benchmark and do not establish a general accuracy, latency or token-cost improvement.
+
+PROMPT_QUALITY.md records prompt ownership, changed/retained prompt decisions, tests and acceptance boundaries. No further improvement scope is selected in this roadmap. The owner will define the next component and acceptance criteria when ready; do not infer or begin another feature.
 
 ## 6. Safe development sequence
 
@@ -97,7 +100,7 @@ Local runtime artifacts are not Git source files. A clean Git working tree does 
 
 > Continue my PaPEER project from the latest main. First read README.md, PROJECT_HANDOFF.md, NEXT_PHASE_ROADMAP.md, DOCUMENT_INGESTION.md, RETRIEVAL_ANSWER_QUALITY.md, CITATION_GRAPH_STATE_TRACEABILITY.md, CLAIM_VERIFICATION_DESIGN.md and DOCKER_GUIDE.md.
 >
-> All milestones through Task 3 are already merged. Do not recreate or reapply the old Task 2 or Task 3 feature branches. The owner has confirmed 138 local tests passing on synchronized main. The live UBE claim-verification result remains Inconclusive because exact original-passage traceability and named-study quotation assessment were incomplete.
+> All milestones through the prompt-quality improvement (PR #13) are merged. Do not recreate or reapply old Task 2, Task 3 or prompt-quality feature branches. The owner has confirmed 150 local tests passing on synchronized main. The live DKGE claim-verification check remained Inconclusive because no independent later source supplied accepted direct, quote-verified evidence.
 >
 > Local project: C:\PaPEER\rag-papeer-project-main. Preserve .env, sessions.json, checkpoints.db and WAL/SHM, ingestion_jobs.sqlite3 and WAL/SHM, embedding_cache, document_assets, visual_cache, all session/thread IDs and all Qdrant Cloud collections/data. Never use git clean or git reset --hard; never recreate collections or reupload already-indexed papers merely for testing.
 >
