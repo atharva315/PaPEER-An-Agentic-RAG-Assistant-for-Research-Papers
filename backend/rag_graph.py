@@ -2290,7 +2290,7 @@ def _insert_verified_inline_citations(
                 return None, False
             continue
 
-        claim_text = raw_claim
+        claim_text = re.sub(r"\\s+([.,;:!?])", r"\\1", raw_claim)
         positions = []
         search_from = 0
         while True:
