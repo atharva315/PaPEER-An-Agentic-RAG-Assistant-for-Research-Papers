@@ -1728,6 +1728,7 @@ def test_bar_exam_verdict_cannot_be_supported_by_scaled_score_or_incomplete_name
         "The examination was scored under the Uniform Bar Examination's scaled scoring system."
     )
     katz_content = " ".join([score_quote, population_quote, method_quote])
+    assert _is_verifiable_evidence_excerpt(katz_content, score_quote)
     search_results = [
         {
             "title": (
@@ -1780,12 +1781,12 @@ def test_bar_exam_verdict_cannot_be_supported_by_scaled_score_or_incomplete_name
         item for item in result["claim_evidence_matrix"]
         if item["evidence_id"] == "W1" and item.get("subclaim_ids") == ["C2"]
     )
-    assert katz_percentile["quote_verified"] is True, {
-        "evidence_row": katz_percentile,
-        "claim_coverage": result["claim_coverage"],
-        "external_manifest": result["claim_external_manifest"],
-        "verification_results": result["verification_results"],
-    }
+    assert katz_percentile["quote_verified"] is True, (
+        f"row={katz_percentile!r}; "
+        f"coverage={result['claim_coverage']!r}; "
+        f"external_manifest={result['claim_external_manifest']!r}; "
+        f"verification_results={result['verification_results']!r}"
+    )
     assert katz_percentile["verdict_eligible"] is False
     assert "scaled exam score is not" in katz_percentile["verdict_eligibility_reason"]
     assert katz_percentile["population_excerpt"] == population_quote
