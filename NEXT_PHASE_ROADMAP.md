@@ -35,7 +35,7 @@ The pass addresses:
 - A one-time, buffered evidence-only draft correction followed by the same complete validation, to reduce false refusals without displaying unverified answers.
 - Ordinary Tavily raw Markdown page extraction, bounded at 12,000 characters per page with a 3,200-character answer context when raw text is available.
 - A single bounded expansion of saturated source-scoped Qdrant candidate pools when the exact requested document has too few hits; Dense + BM25 + RRF and stored Qdrant data remain unchanged.
-- Direct-transformation classification that separates the task instruction from factual-looking text in the supplied payload and deterministically overrides a router retrieval misclassification; explicit mixed fact-check requests remain evidence-grounded.
+- Direct-transformation classification that separates the task instruction from factual-looking text in the supplied payload and deterministically overrides a router retrieval misclassification. Explicit active-document references are kept on Qdrant-capable retrieval; mixed fact-check requests remain evidence-grounded.
 - Consistent bounded raw-page text handling for `/btw`.
 
 See [FINAL_RELIABILITY_FIX.md](FINAL_RELIABILITY_FIX.md) for exact details, tests and required live acceptance. GitHub Actions run [#49639670355](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49639670355) passed 193 tests with 2 warnings on the current PR head; local full-suite and owner-run live acceptance are pending. Do not merge or deploy until they pass.
