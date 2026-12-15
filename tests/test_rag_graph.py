@@ -1032,3 +1032,126 @@ def test_grouped_claim_source_map_shows_all_original_document_pages_once():
     assert "pages 6, 5, 30" in formatted
     assert "sections Benchmarks | Uniform Bar Examination | Technical appendix" in formatted
     assert "3 retrieved chunks" in formatted
+
+
+
+def test_claim_answer_groups_one_study_across_subclaims_and_shows_verified_comparison_context():
+    result = rag_graph.generate_answer_node({
+        "route": "verify_claim",
+        "query": "Compare the GPT-4 bar exam percentile evidence.",
+        "original_query": "Compare the GPT-4 bar exam percentile evidence.",
+        "claim_verdict_code": "inconclusive",
+        "claim_verdict": "Inconclusive",
+        "claim_verdict_summary": (
+            "The supplied study passages do not establish the asserted percentile."
+        ),
+        "claim_scope": {
+            "claim_found": True,
+            "claim_text": "GPT-4 achieved approximately the 90th percentile on the UBE.",
+            "paper_title": "GPT-4 Technical Report",
+            "original_source_found": True,
+            "original_source_evidence_ids": ["S1"],
+        },
+        "claim_external_manifest": [{
+            "citation_id": "W1",
+            "label": "[W1]",
+            "source_kind": "web",
+            "source_identity": "url:https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4389233",
+            "title": "Katz et al. study",
+            "url": "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4389233",
+            "source_urls": ["https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4389233"],
+            "snippet": "The primary study reports a scaled UBE score.",
+        }],
+        "claim_subclaim_outcomes": [
+            {
+                "subclaim_id": "C1",
+                "text": "GPT-4 was evaluated on the UBE.",
+                "verdict": "supported",
+                "evidence_ids": ["W1"],
+                "summary": "The source reports an exam score.",
+            },
+            {
+                "subclaim_id": "C2",
+                "text": "GPT-4 achieved approximately the 90th percentile on the UBE.",
+                "verdict": "inconclusive",
+                "evidence_ids": [],
+                "summary": "The scaled-score passage does not establish a percentile.",
+            },
+        ],
+        "claim_evidence_matrix": [
+            {
+                "evidence_id": "W1",
+                "title": "Katz et al. study",
+                "source_kind": "live_web",
+                "relationship": "supports",
+                "directness": "direct",
+                "subclaim_ids": ["C1"],
+                "quote_verified": True,
+                "evidence_excerpt": (
+                    "GPT-4 scores approximately 297 points, significantly in excess of the passing threshold."
+                ),
+                "assessment": "The passage reports a scaled examination score.",
+                "study_design": "experimental",
+                "verdict_eligible": True,
+                "url": "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4389233",
+                "population_excerpt": (
+                    "The comparison sample consisted of 2,000 examinees who completed the Uniform Bar Examination."
+                ),
+                "methodology_excerpt": (
+                    "The examination was scored under the Uniform Bar Examination's scaled scoring system."
+                ),
+            },
+            {
+                "evidence_id": "W1",
+                "title": "Katz et al. study",
+                "source_kind": "live_web",
+                "relationship": "supports",
+                "directness": "direct",
+                "subclaim_ids": ["C2"],
+                "quote_verified": True,
+                "evidence_excerpt": (
+                    "GPT-4 scores approximately 297 points, significantly in excess of the passing threshold."
+                ),
+                "assessment": "A scaled score cannot establish a percentile by itself.",
+                "study_design": "experimental",
+                "verdict_eligible": False,
+                "verdict_eligibility_reason": (
+                    "The exact quotation reports a score or point total but does not state a percentile/rank."
+                ),
+                "url": "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4389233",
+                "population_excerpt": (
+                    "The comparison sample consisted of 2,000 examinees who completed the Uniform Bar Examination."
+                ),
+                "methodology_excerpt": (
+                    "The examination was scored under the Uniform Bar Examination's scaled scoring system."
+                ),
+            },
+        ],
+        "claim_coverage": {
+            "qdrant_status": "success",
+            "unique_web_sources": 1,
+            "tavily_queries_attempted": 4,
+            "tavily_queries_succeeded": 4,
+            "sources_with_raw_content": 1,
+            "verdict_eligible_evidence_count": 1,
+            "requested_study_targets": [],
+        },
+        "verification_queries": [],
+        "messages": [HumanMessage(content="Compare the GPT-4 bar exam percentile evidence.")],
+    })
+
+    evidence_section = result["answer"].split("**Evidence matrix**", 1)[1].split(
+        "**Search coverage and limitations**", 1
+    )[0]
+    assert evidence_section.count("**Katz et al. study** [W1]") == 1
+    assert "C1, C2" in evidence_section
+    assert "Exact quotation (C1, C2)" in evidence_section
+    assert "Population/test-taker group (source quote)" in evidence_section
+    assert "The comparison sample consisted of 2,000 examinees" in evidence_section
+    assert "Evaluation/grading method (source quote)" in evidence_section
+    assert "scaled scoring system" in evidence_section
+    assert "C2 excluded:" in evidence_section
+    assert evidence_section.count(
+        "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4389233"
+    ) == 1
+    assert result["turn_audit"][0]["citation_ids_in_answer"].count("W1") == 1
