@@ -10,7 +10,7 @@
 **Documentation checkpoint:** 15 December 2026  
 **Hallucination-control code merge commit:** 465579160a862d892c38acb0cb54e9520cecd161 (PR #15).  
 **Post-merge CI:** run #49568406577 — 181 passed, 2 warnings.  
-**Owner-confirmed local Git state at code merge:** C:\\PaPEER\\rag-papeer-project-main was on `main`, clean and synchronized with `origin/main` at that SHA. Documentation-only commits have subsequently advanced remote `main`; local `main` now needs a safe fast-forward pull to obtain the documentation updates. A local full-suite run at the code merge SHA was not reported.
+**Owner-confirmed local Git state at code merge:** C:\PaPEER\rag-papeer-project-main was on `main`, clean and synchronized with `origin/main` at that SHA. Documentation-only commits have subsequently advanced remote `main`; local `main` now needs a safe fast-forward pull to obtain the documentation updates. A local full-suite run at the code merge SHA was not reported.
 
 ## 1. Current project status
 
