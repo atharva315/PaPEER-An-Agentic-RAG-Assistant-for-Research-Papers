@@ -2736,6 +2736,10 @@ def generate_answer_node(state: RAGState) -> dict:
             f"- Tavily Basic searches: {succeeded} of {attempts} query attempts succeeded; "
             f"{coverage.get('sources_with_raw_content', 0)} source(s) supplied extracted page content.",
             f"- Direct primary-study evidence eligible for the verdict: {coverage.get('verdict_eligible_evidence_count', 0)} source(s).",
+            f"- Second-pass semantic audit: {coverage.get('semantic_audit_status', 'not recorded')}; "
+            f"{coverage.get('semantic_audit_confirmed_count', 0)} candidate relationship(s) confirmed and "
+            f"{coverage.get('semantic_audit_excluded_count', 0)} excluded. This is a second Gemini assessment, "
+            "not an independent model or independent source.",
             "- Search results are not exhaustive. A missing result, unavailable source or failed query "
             "does not prove that the original claim is true or false.",
         ])
