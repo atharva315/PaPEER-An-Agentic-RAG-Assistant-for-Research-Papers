@@ -550,10 +550,21 @@ def test_university_news_release_is_secondary_even_when_model_labels_it_experime
         iit_url,
     ) == "secondary_summary"
 
+    percentile_scope = _scope_payload()
+    percentile_claim = (
+        "GPT-4 achieved approximately the 90th percentile on the Uniform Bar Examination."
+    )
+    percentile_scope.update({
+        "claim_text": percentile_claim,
+        "metric": "percentile",
+        "dataset": "Uniform Bar Examination",
+        "model_or_method": "GPT-4",
+        "subclaims": [{"id": "C1", "text": percentile_claim}],
+    })
     result, _ = _run(
+        scope=percentile_scope,
         user_query=(
-            "Verify this claim from arXiv:2303.08774: GPT-4 achieved approximately "
-            "the 90th percentile on the Uniform Bar Examination."
+            "Verify this claim from arXiv:2303.08774: " + percentile_claim
         ),
         search_results=[{
             "title": "GPT-4 Passes the Bar Exam",
