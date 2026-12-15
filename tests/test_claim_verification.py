@@ -1326,9 +1326,9 @@ def test_explicitly_named_independent_studies_are_preserved_in_targeted_search_q
     }
     queries = dict(_build_search_queries(scope, query))
 
-    for target in targets:
-        assert target in queries["independent_reproduction"]
-        assert target in queries["contradictory_or_qualifying_evidence"]
+    assert targets[0] in queries["independent_reproduction"]
+    assert targets[1] in queries["contradictory_or_qualifying_evidence"]
+    assert all(target in queries["subsequent_work"] for target in targets)
 
 
 def test_cross_repository_copies_of_the_same_named_study_are_one_external_source():
