@@ -1598,3 +1598,34 @@ def test_original_paper_mirror_with_institutional_author_byline_is_not_later_evi
     }
 
     assert _matches_original_paper(source, scope) is True
+
+
+
+def test_merged_study_prefers_a_url_that_supplied_quote_verifiable_page_text():
+    title = "A Long Distinctive Study Title About Independent Model Evaluation"
+    results = _normalise_search_batches([
+        ("independent_reproduction", [
+            {
+                "title": title,
+                "url": "https://books.google.com/books?id=catalogue-only",
+                "content": "Bibliographic listing only.",
+                "raw_content": "",
+            },
+            {
+                "title": title,
+                "url": "https://repository.example.edu/full-text/study",
+                "content": "Institutional repository copy.",
+                "raw_content": "Full extracted research passage with the study results and methodology.",
+            },
+        ]),
+    ])
+
+    assert len(results) == 1
+    assert results[0]["url"] == "https://repository.example.edu/full-text/study"
+    assert results[0]["source_urls"] == [
+        "https://books.google.com/books?id=catalogue-only",
+        "https://repository.example.edu/full-text/study",
+    ]
+    assert results[0]["source_content_urls"] == [
+        "https://repository.example.edu/full-text/study"
+    ]
