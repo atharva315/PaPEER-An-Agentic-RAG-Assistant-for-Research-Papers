@@ -550,7 +550,7 @@ def _normalise_search_result_title(url: str, title: str) -> str:
         # Strip only a clearly formatted trailing personal byline; keep title
         # wording untouched for ordinary publisher/search result pages.
         cleaned_title = re.sub(
-            r"\\s+by\\s+[A-ZÀ-ÖØ-Þ][\\w'’.-]+(?:\\s+[A-ZÀ-ÖØ-Þ][\\w'’.-]+){1,3}\\s*$",
+            r"\s+by\s+[A-ZÀ-ÖØ-Þ][\w'’.-]+(?:\s+[A-ZÀ-ÖØ-Þ][\w'’.-]+){1,3}\s*$",
             "",
             cleaned_title,
         )
@@ -869,6 +869,14 @@ def _extract_requested_study_targets(user_query: str) -> list[str]:
     return targets
 
 
+def _study_target_query_phrase(target: str) -> str:
+    """Quote the named paper title and author independently for exact web discovery."""
+    author, separator, title = str(target or "").partition(":")
+    if separator and author.strip() and title.strip():
+        return f'"{title.strip()}" "{author.strip()}"'
+    return f'"{str(target or "").strip()}"'
+
+
 def _build_search_queries(scope: dict, user_query: str) -> list[tuple[str, str]]:
     """Build four focused searches from the proposition's scope, not its first 125 characters."""
     title = " ".join(str(scope.get("paper_title") or "").split())[:105]
@@ -936,10 +944,21 @@ def _build_search_queries(scope: dict, user_query: str) -> list[tuple[str, str]]
     )
     requested_study_anchor = " ; ".join(requested_studies)[:300]
     study_split = (len(requested_studies) + 1) // 2
-    independent_study_anchor = " ; ".join(requested_studies[:study_split])[:220]
-    critical_study_anchor = " ; ".join(
-        requested_studies[study_split:] or requested_studies[:study_split]
+    independent_study_anchor = " ; ".join(
+        _study_target_query_phrase(target)
+        for target in requested_studies[:study_split]
     )[:220]
+    critical_study_anchor = " ; ".join(
+        _study_target_query_phrase(target)
+        for target in (requested_studies[study_split:] or requested_studies[:study_split])
+    )[:220]
+    all_study_targets_anchor = " ; ".join(
+        _study_target_query_phrase(target) for target in requested_studies
+    )[:300]
+    primary_text_terms = (
+        '"full text" PDF "author manuscript" working paper DOI '
+        'published article research paper'
+    )
 
     def build(*parts: str) -> str:
         return " ".join(" ".join(str(part).split()) for part in parts if str(part).strip())[:390].strip()
@@ -949,13 +968,14 @@ def _build_search_queries(scope: dict, user_query: str) -> list[tuple[str, str]]
             independent_study_anchor,
             method_anchor[:65],
             metric_anchor[:65],
-            "independent primary study findings full text",
+            primary_text_terms,
         )
         critical_query = build(
             critical_study_anchor,
             method_anchor[:55],
             metric_anchor[:55],
             "re-evaluation comparison sample population methodology grading rubric limitations",
+            primary_text_terms,
         )
     else:
         independent_query = build(
@@ -977,7 +997,7 @@ def _build_search_queries(scope: dict, user_query: str) -> list[tuple[str, str]]
         (
             "subsequent_work",
             build(
-                requested_study_anchor,
+                all_study_targets_anchor,
                 title_anchor,
                 method_anchor,
                 metric_anchor,
