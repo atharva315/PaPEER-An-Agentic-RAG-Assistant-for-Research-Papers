@@ -4,7 +4,7 @@
 **Branch:** feature/final-rag-reliability  
 **Review PR:** [#17 — Final RAG reliability fixes before evaluation](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/17)  
 **Baseline:** main at 1220bdd992997fdf33c8638ae670266748279fd8  
-**Status:** Full GitHub Actions CI passed on 16 December 2026: run #49637589136, **192 passed, 2 warnings**. Local full-suite execution and live application acceptance remain pending. This work is not merged or deployment-approved.
+**Status:** Full GitHub Actions CI passed on 16 December 2026: run [#49639670355](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49639670355), **193 passed, 2 warnings** on the current PR head. Local full-suite execution and live application acceptance remain pending. This work is not merged or deployment-approved.
 
 ## 1. Why this work exists
 
@@ -73,7 +73,7 @@ Tests added/updated cover:
 - Qdrant title-scoped candidate expansion for an absent or insufficient target source, including no unnecessary retry when the first pool is unsaturated or already sufficient.
 - /btw raw source text capping and transformation classification.
 
-GitHub Actions run [#49637589136](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49637589136) passed the full suite: **192 passed, 2 warnings**. The local full suite and live provider acceptance are still required. Passing mocked tests is not a substitute for live provider acceptance.
+GitHub Actions run [#49639670355](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49639670355) passed the full suite on the current PR head: **193 passed, 2 warnings**. The local full suite and live provider acceptance are still required. Passing mocked tests is not a substitute for live provider acceptance.
 
 ## 5. Required live acceptance before merge
 
@@ -98,7 +98,7 @@ Preserve .env, sessions.json, checkpoints.db and its WAL/SHM files, ingestion_jo
 ## 7. Acceptance decision
 
 Do not merge PR #17 or begin deployment solely because automated tests pass. First require:
-1. Green full-suite GitHub Actions CI — completed: run #49637589136, 192 passed, 2 warnings.
+1. Green full-suite GitHub Actions CI — completed on the current PR head: run [#49639670355](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49639670355), 193 passed, 2 warnings.
 2. Green local full-suite test run on the checked-out feature branch.
 3. Owner-reviewed live acceptance for Qdrant retrieval, Tavily retrieval, claim verification and direct-answer transformations using the existing data.
 4. Review of failures, latency and repair frequency in Latest Graph State.
