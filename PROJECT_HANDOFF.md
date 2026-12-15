@@ -132,6 +132,8 @@ router_node
                         +-- not relevant after one rewrite --> answer/abstain
 ~~~
 
+**Route normalization:** if the router proposes `direct_answer` for a factual knowledge question, `router_node` promotes it to `retrieve` with `web_grounding_mode=true`. The agent then uses the Tavily-only retrieval surface and the same buffered grounded-answer validator; unrelated active-session Qdrant documents are not consulted. Only bounded user-text transformations and explicitly creative/fictional tasks remain on `direct_answer`.
+
 For ordinary retrieval, the agent selects Qdrant or Tavily; the router does not select the specific tool. The agent gathers evidence only. One tool call is executed per agent response, sequentially, with a maximum of three tool calls per retrieval cycle. Retrieved documents are deduplicated, relevance is assessed using bounded previews, and one query rewrite is allowed.
 
 **Explicit web-only mode:** deterministic detection selects a structurally isolated Tavily-only model/tool path. The ToolNode for that path does not contain the Qdrant tool. The web-only constraint and three-call budget survive a query rewrite. If no relevant web evidence remains, uploaded-document content and source maps are suppressed; the answer says the returned search results did not establish an update and does not claim that no update exists.
