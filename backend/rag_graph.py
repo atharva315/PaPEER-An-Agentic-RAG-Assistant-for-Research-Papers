@@ -1978,6 +1978,12 @@ def generate_answer_node(state: RAGState) -> dict:
     citation_repair_attempted = False
     citation_repair_succeeded: bool | None = None
     streamed_model_text = False
+    grounding_check = {
+        "status": "not_run",
+        "claim_count": 0,
+        "failure_reasons": [],
+    }
+    grounding_rejected = False
 
     if route == "retrieve":
         docs = _dedupe_docs(state.get("retrieved_docs") or [])
@@ -2011,16 +2017,60 @@ def generate_answer_node(state: RAGState) -> dict:
                 "Please check that the relevant document is loaded or rephrase the question."
             )
         else:
+            coverage = state.get("evidence_coverage") or []
+            coverage_lines = [
+                f"- {item.get('requested_part')}: {item.get('status')}. {item.get('reason') or ''}".strip()
+                for item in coverage
+                if isinstance(item, dict)
+            ]
+            coverage_text = "\n".join(coverage_lines) or "No structured coverage assessment was returned."
             prompt = (
                 f"Original user question:\n{query}\n\n"
+                f"Pre-answer evidence coverage (identify gaps honestly):\n{coverage_text}\n\n"
                 f"Retrieved evidence:\n{context}\n\n"
-                "Answer the original question using this evidence. Cite factual claims with the exact source IDs shown."
+                "Answer the original question using only supported evidence. Address supported parts, "
+                "state missing or conflicting parts explicitly, and cite factual claims with the exact source IDs shown."
             )
-            answer, streamed_model_text = _stream_model_answer(
+            # Grounded drafts are buffered: no token is sent to the UI until the
+            # structured claim-support check and deterministic quote/value checks pass.
+            answer, _ = _stream_model_answer(
                 prompt,
                 system_prompt=GROUNDED_ANSWER_SYSTEM,
+                emit_chunks=False,
             )
-            if not answer:
+            if answer:
+                try:
+                    check = _validate_grounded_answer(
+                        answer,
+                        query,
+                        context,
+                        manifest,
+                        docs,
+                        coverage=coverage,
+                    )
+                except Exception as exc:
+                    logger.exception("Grounded-answer verification failed")
+                    check = {
+                        "passed": False,
+                        "status": "verifier_unavailable",
+                        "claim_count": 0,
+                        "failure_reasons": [type(exc).__name__],
+                    }
+
+                grounding_check = {
+                    "status": check["status"],
+                    "claim_count": check["claim_count"],
+                    "failure_reasons": check["failure_reasons"],
+                }
+                if not check["passed"]:
+                    grounding_rejected = True
+                    answer = (
+                        "PaPEER could not verify every factual statement in the generated draft "
+                        "against the retrieved source passages, so it withheld that draft rather "
+                        "than present potentially unsupported information. Please narrow the "
+                        "question or inspect the retrieved source map below."
+                    )
+            else:
                 answer = "I couldn't generate an answer from the retrieved evidence."
 
     elif route == "verify_claim":
@@ -2325,11 +2375,13 @@ def generate_answer_node(state: RAGState) -> dict:
 
     citation_body = answer
     if route in {"retrieve", "verify_claim"} and manifest:
-        # Apply the same guarded citation validation to every evidence-backed route.
-        answer, citation_repair_attempted, citation_repair_succeeded = _repair_missing_inline_citations(
-            answer,
-            manifest,
-        )
+        # A rejected draft is already an abstention; do not spend another model
+        # call attempting citation repair on that fallback message.
+        if not grounding_rejected:
+            answer, citation_repair_attempted, citation_repair_succeeded = _repair_missing_inline_citations(
+                answer,
+                manifest,
+            )
         citation_body = answer
         heading = "Retrieved source map" if route == "retrieve" else "Verification source map"
         answer, _, _ = _append_final_citations(
@@ -2352,10 +2404,12 @@ def generate_answer_node(state: RAGState) -> dict:
         citation_body=citation_body,
         citation_repair_attempted=citation_repair_attempted,
         citation_repair_succeeded=citation_repair_succeeded,
+        grounding_check=grounding_check,
     )
     return {
         "answer": answer,
         "citation_manifest": manifest,
+        "answer_grounding_check": grounding_check,
         "turn_audit": [audit_record],
         "messages": [AIMessage(content=answer, name="assistant_final")],
     }
