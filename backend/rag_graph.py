@@ -2572,7 +2572,9 @@ GROUNDED_ANSWER_SYSTEM = (
     "and do not repeat definitions, mechanisms, examples or calculations under multiple headings.\n"
     "9. For comparisons, use a compact comparison table when it genuinely helps. Compare like with "
     "like, state differences in metrics, populations, versions or conditions. Do not add a later "
-    "summary or comparison section that repeats the same comparison."
+    "summary or comparison section that repeats the same comparison.\n"
+    "10. For a simple single-fact question, give the shortest complete answer in one concise sentence. "
+    "Do not add general background, related facts or extra claims that the user did not ask for."
 )
 
 DIRECT_ANSWER_SYSTEM = (
