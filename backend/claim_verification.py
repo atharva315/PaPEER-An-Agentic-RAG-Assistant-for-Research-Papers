@@ -108,18 +108,16 @@ def _metric_family(metric: str | None, subclaim_text: str) -> str | None:
 def _percentile_values(value: str) -> set[int]:
     """Extract percentile positions, translating 'top X%' to its percentile equivalent."""
     text = _normalise_text(value)
-    values = {
-        int(match.group(1))
-        for match in re.finditer(
-            r"\b(\d{1,3})(?:st|nd|rd|th)?\s*percentile\b|"
-            r"\bpercentile(?:\s+rank)?\s*(?:at|of|:)?\s*(\d{1,3})\b",
-            text,
-        )
-        for group in [match.groups()]
-        for value_text in group if value_text
-        for value_int in [int(value_text)]
-        if value_int <= 100
-    }
+    values: set[int] = set()
+    patterns = (
+        r"\b(\d{1,3})(?:st|nd|rd|th)?\s*percentile\b",
+        r"\bpercentile(?:\s+rank)?\s*(?:at|of|:)?\s*(\d{1,3})\b",
+    )
+    for pattern in patterns:
+        for match in re.finditer(pattern, text):
+            percentile = int(match.group(1))
+            if percentile <= 100:
+                values.add(percentile)
     for match in re.finditer(r"\btop\s+(\d{1,2})\s*(?:%|percent)\b", text):
         top_share = int(match.group(1))
         if 0 < top_share < 100:
@@ -1840,7 +1838,7 @@ def _subclaim_outcomes(
     model_subclaims: list[dict],
 ) -> list[dict]:
     # Model-proposed subclaim summaries are intentionally not displayed.
-    # A valid source quote proves provenance, not semantic entailment.
+    # Source quotations must pass provenance, directness, study-design and known-metric gates.
     outcomes = []
     for subclaim in scope.get("subclaims") or []:
         subclaim_id = subclaim["id"]
