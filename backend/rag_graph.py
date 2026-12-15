@@ -184,8 +184,9 @@ def _stream_model_answer(
     prompt: str,
     *,
     system_prompt: str | None = None,
+    emit_chunks: bool = True,
 ) -> tuple[str, bool]:
-    """Stream one Gemini answer with stable instructions separated from user data."""
+    """Generate one answer; optionally buffer it until grounding checks pass."""
     messages = []
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
@@ -196,9 +197,10 @@ def _stream_model_answer(
         text = content_to_text(getattr(chunk, "content", None))
         if text:
             chunks.append(text)
-            _emit_chat_event("answer_delta", text)
+            if emit_chunks:
+                _emit_chat_event("answer_delta", text)
     answer = "".join(chunks).strip()
-    return answer, bool(chunks)
+    return answer, bool(chunks) and emit_chunks
 
 
 def _requires_web_only_search(query: str) -> bool:
