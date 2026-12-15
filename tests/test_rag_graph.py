@@ -81,6 +81,41 @@ def test_factual_general_knowledge_direct_route_is_promoted_to_web_grounding(mon
     }
 
 
+def test_uploaded_document_request_is_not_forced_to_direct_or_web_only(monkeypatch):
+    class MisclassifyingRouter:
+        def invoke(self, values):
+            from backend.models import RouterDecision
+            return RouterDecision(route="direct_answer")
+
+    monkeypatch.setattr(rag_graph, "router_chain", MisclassifyingRouter())
+    result = rag_graph.router_node({
+        "messages": [HumanMessage(content="Summarize this document")],
+        "original_query": "Summarize this document",
+        "query": "Summarize this document",
+        "available_documents": ["Meridian Arcworks Policy Manual"],
+    })
+
+    assert result == {"route": "retrieve", "web_only_mode": False}
+
+
+def test_exact_uploaded_document_title_routes_to_qdrant_even_when_router_suggests_direct(monkeypatch):
+    query = "Rewrite Meridian Arcworks Policy Manual in simpler language."
+    class MisclassifyingRouter:
+        def invoke(self, values):
+            from backend.models import RouterDecision
+            return RouterDecision(route="direct_answer")
+
+    monkeypatch.setattr(rag_graph, "router_chain", MisclassifyingRouter())
+    result = rag_graph.router_node({
+        "messages": [HumanMessage(content=query)],
+        "original_query": query,
+        "query": query,
+        "available_documents": ["Meridian Arcworks Policy Manual"],
+    })
+
+    assert result == {"route": "retrieve", "web_only_mode": False}
+
+
 def test_explicit_text_transformation_overrides_router_retrieval_misclassification(monkeypatch):
     query = (
         "Translate this text into Marathi: What is softmax? "
