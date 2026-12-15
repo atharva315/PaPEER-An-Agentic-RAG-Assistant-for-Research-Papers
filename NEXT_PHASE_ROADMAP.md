@@ -67,11 +67,11 @@ Prompt-quality improvement is complete and merged into `main` through [PR #13](h
 
 The merged work refined retrieval evidence selection, partial-coverage relevance assessment, meaning-preserving query rewriting, grounded-answer instructions, a dedicated direct-answer system prompt, claim evidence directness/independence criteria, and the `/btw` prompts. Existing strong router, strict web-only tool boundary, claim-scope extraction, citation-only repair, visual-analysis and session-naming prompts were retained. Structured schemas, retrieval architecture, providers, model count, embedding configuration and Qdrant schema/data were not changed. Full details are in PROMPT_QUALITY.md.
 
-The changes added 12 prompt-contract tests. PR CI run #262 and post-merge main CI run #49534703162 each passed 150 tests with 2 warnings (the post-merge run is the current main validation). The owner also confirmed 150 tests passed locally after syncing main.
+At the PR #13 milestone, the changes added 12 prompt-contract tests. PR CI run #262 and the then-current post-merge main CI run #49534703162 each passed 150 tests with 2 warnings. This is a historical milestone result, superseded by the PR #15 current code validation (181 passed, 2 warnings in post-merge run #49568406577).
 
 Four targeted live checks were run in the owner's existing session: (1) policy gift-limit amendment precedence; (2) travel hotel cap and unchanged meal per diem; (3) the GPT-4 report's bar-exam result and limitation of smaller-model prediction; and (4) conservative verification of the DKGE Figure 9 claim. The first three returned answers consistent with the requested source details. The DKGE verifier remained Inconclusive because no independent later source supplied accepted direct, quote-verified evidence. These checks demonstrate intended behaviour on selected examples; they are not a controlled statistical before/after benchmark and do not establish a general accuracy, latency or token-cost improvement.
 
-PROMPT_QUALITY.md records prompt ownership, changed/retained prompt decisions, tests and acceptance boundaries. No further improvement scope is selected in this roadmap. The owner will define the next component and acceptance criteria when ready; do not infer or begin another feature.
+PROMPT_QUALITY.md records the historical PR #13 prompt decisions. HALLUCINATION_CONTROL.md records the later PR #15 code and the still-pending live retest. No new feature scope is selected yet; first complete that retest, then the owner will define the next component and acceptance criteria. Do not infer or begin another feature.
 
 ## 6. Current hallucination-control acceptance status
 
@@ -113,7 +113,7 @@ Local runtime artifacts are not Git source files. A clean Git working tree does 
 
 > Continue PaPEER from current `main`. First read README.md, PROJECT_HANDOFF.md, NEXT_PHASE_ROADMAP.md, HALLUCINATION_CONTROL.md, PROMPT_QUALITY.md, DOCUMENT_INGESTION.md, RETRIEVAL_ANSWER_QUALITY.md, CITATION_GRAPH_STATE_TRACEABILITY.md, CLAIM_VERIFICATION_DESIGN.md and DOCKER_GUIDE.md.
 >
-> Current main is `465579160a862d892c38acb0cb54e9520cecd161`. PR #15 hallucination controls are merged; post-merge CI run #49568406577 passed 181 tests, 2 warnings. The owner confirmed local `C:\PaPEER\rag-papeer-project-main` is clean, on `main`, synchronized with `origin/main` at that SHA. Do not recreate or reapply the historical feature branch.
+> PR #15 hallucination controls were merged at code commit `465579160a862d892c38acb0cb54e9520cecd161`; post-merge CI run #49568406577 passed 181 tests, 2 warnings. The owner confirmed local `C:\PaPEER\rag-papeer-project-main` was clean and synchronized at that code commit. Documentation-only commits have since advanced remote `main`; first run `git fetch origin`, inspect `git status --short --branch`, and use `git pull --ff-only origin main` only if the local tree is clean. Do not recreate or reapply the historical feature branch.
 >
 > **Immediate task:** the four live hallucination questions (GPT-4 technical report, DKGE paper, Meridian Circular 2026-01 hotel/meal values, and withdrawn password-rule trap) were all withheld on the pre-citation-fix run because drafts emitted no inline IDs. PR #15 now assigns a citation only from the structured verifier's selected source after exact-quote/value/claim checks. Rerun those same four questions in the existing session and inspect full answers, source map, Latest Graph State and latency. Do not re-upload already-indexed documents.
 >
