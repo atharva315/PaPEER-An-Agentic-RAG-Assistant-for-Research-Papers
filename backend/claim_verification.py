@@ -595,8 +595,8 @@ def _requested_study_match_score(
     return 0
 
 
-def _named_study_priority(item: dict, targets: list[str]) -> tuple[int, int, int, float]:
-    """Prioritize exact named-study hits and quote-capable pages before the source cap."""
+def _named_study_priority(item: dict, targets: list[str]) -> tuple[int, int, int, int, float]:
+    """Prioritize named-study matches, then full text, ahead of catalogue-only matches."""
     match_score = max(
         (_requested_study_match_score(item.get("title") or "", target, str(item.get("url") or "")) for target in targets),
         default=0,
@@ -607,7 +607,7 @@ def _named_study_priority(item: dict, targets: list[str]) -> tuple[int, int, int
         "catalogue" in source_type or "video" in source_type or "secondary" in source_type
     )
     raw_score = float(item.get("score") or 0.0)
-    return (match_score, int(has_page_text), -catalogue_penalty, raw_score)
+    return (int(match_score > 0), int(has_page_text), match_score, -catalogue_penalty, raw_score)
 
 
 def _build_requested_study_coverage(
