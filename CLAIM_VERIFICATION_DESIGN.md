@@ -1,6 +1,6 @@
 # PaPEER — Claim Verification Redesign (Task 3)
 
-**Status:** Task 3 now includes general source selection, source-grounded extraction fallback, named-study discovery and duplicate-source consolidation. Latest-head GitHub Actions run [#205](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49471673706) passed **126 tests, 2 warnings** at code/test head `0a0b09bd246437f8b2ab67b6a530a5607c01a198`. Owner local/live acceptance remains pending.  
+**Status:** Final bounded Task 3 evidence-discovery refinement is implemented on this feature branch. Latest-head GitHub Actions run [#218](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49475776524) passed **131 tests, 2 warnings** at `a96382c8f3d1a1ca5d7c08e04ca407f71f0324f1`. The change targets explicitly named primary studies, consolidates repository/DOI copies safely, reports per-study discovery/assessment status, and prefers citation URLs that supplied page text. Owner local/live acceptance remains pending.  
 **Branch:** \`feature/claim-verification-redesign\`  
 **Base:** Task 2 merge commit \`28d7c7006bd1c588cad143c1a75cad101abd98a9\`  
 **Scope:** Claim-verification route only. This design does not replace ordinary RAG retrieval, ingestion, main-chat streaming or persistence.
@@ -332,3 +332,28 @@ CI does not guarantee Tavily will return every named paper in a live run. Live a
 ### Local acceptance boundary
 
 The Windows checkout previously showed an unfinished merge with three documentation files marked UU, and its HEAD was older than the remote feature branch. Back up those files and safely abort the unfinished merge before pulling. Preserve .env, session/checkpoint/ingestion SQLite files and WAL/SHM, caches, assets, session/thread IDs and all Qdrant collections. Do not use git reset --hard or git clean. Run the full local suite and repeat the same GPT-4 bar-exam question. Merge Task 3 only after local behavior and evidence are accepted.
+## 15. Final named-evidence discovery and provenance pass (15 December 2026)
+
+### Remaining failure mode
+
+A live GPT-4 bar-exam answer could produce a partially supported verdict from one eligible Martínez assessment while the explicitly named Katz study appeared only as a Google Books catalogue entry. The answer did not clearly distinguish a named search target, a catalogue hit, a page with extracted text, a quote-verified assessment and evidence that actually qualified for the verdict. Copies of one study could also arrive via different URLs or title bylines, and the preferred citation URL could be a short catalogue link even when another alias supplied the page text.
+
+### Final changes
+
+1. **Exact named-study discovery queries.** Quoted study titles and parsed author names are now quoted separately in the relevant query. The existing four Tavily Basic calls are retained. The targeted searches include full-text intent terms such as PDF, author manuscript, working paper, DOI and published article. This improves query precision without adding a search/API call or hardcoding Katz, Martínez or a particular user's documents.
+2. **Prioritize requested studies before the source cap.** Results that exactly match a named study title are ranked before unrelated results are truncated to the existing source limit. Within named-study matches, a result with extracted page text is preferred over a catalogue/video/secondary record. A catalogue hit remains visible as a discovery record but cannot become quote-verified evidence without page text.
+3. **Consolidate repository and DOI aliases safely.** Repository bylines are normalized for institutional `.edu`, `.ac.uk`, `.edu.au`, SSRN, DSpace and scholarship/repository hosts. Same-title records can be linked across a DOI URL and a repository URL when there is one exact normalized-title match and no conflicting explicit DOI/arXiv identity. If two different explicit DOI/arXiv identifiers conflict, the records remain separate. This avoids both duplicate counting and unsafe fuzzy merges.
+4. **Exclude original-paper repository mirrors consistently.** The original-paper identity check now uses the repository-aware title normalizer, so a byline or institutional title suffix cannot cause a copy of the original paper to be counted as later independent research.
+5. **Per-named-study coverage.** The verifier records each requested study separately with one of these states: not found; search/catalogue record only without page text; page text retrieved but no quote-verified assessment; quotation verified but not verdict-eligible; or assessed with quote-verified verdict-eligible evidence. The formatted answer displays these states and matched record titles. A study included in a search plan is never described as retrieved or assessed solely because it was named by the user.
+6. **Citation URL provenance.** When multiple aliases are consolidated, the preferred link now comes from a URL that actually supplied extracted page text, when available. DOI/arXiv preference is applied within those content-bearing URLs. All returned aliases remain attached to the source record.
+7. **Retain evidence safeguards.** The four-call Tavily Basic budget, exact 8–35-word quotation gate, directness check, primary-study eligibility rules, source/subclaim conflict handling and inconclusive fallback are unchanged. Distinct studies with conflicting explicit identifiers are not merged. The verdict is still derived from validated evidence, not search ranking or a named-target match.
+
+### Automated validation
+
+GitHub Actions run [#218](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49475776524) passed **131 tests, 2 warnings** at `a96382c8f3d1a1ca5d7c08e04ca407f71f0324f1`. Regression coverage includes exact author/title query construction, prioritization of named full-text results over catalogue-only records, repository author-byline normalization, DOI/repository alias consolidation, refusal to merge conflicting explicit identifiers, per-named-study coverage states, original-paper mirror exclusion, and citation URL selection from the page that supplied raw text.
+
+### Remaining limitation and acceptance
+
+This is still discovery with Tavily Basic, not a guarantee that every named paper will be returned. If a named work is not found or only a catalogue record is returned, the answer must state that explicitly and must not pretend to have assessed it. Live acceptance must repeat the same GPT-4 question against the current feature head and verify that Katz and Martínez each receive an honest status, that page text and exact quotations are present where claimed, that the same study appears once, and that source-map URLs open the content-bearing version.
+
+No changes were made to ordinary retrieval, document ingestion, main-chat streaming, Qdrant collections/vectors, SQLite sessions/checkpoints, or user credentials. This feature branch has not been merged into `main`; local and live acceptance remains the final gate.
