@@ -1733,6 +1733,90 @@ def test_grounded_answer_validation_rejects_quote_from_wrong_or_unmapped_source(
     assert "unmapped_evidence_id" in result["failure_reasons"]
 
 
+def test_generated_answer_repairs_an_overbroad_draft_then_reverifies_before_display(monkeypatch):
+    emitted = []
+    generation_calls = {"count": 0}
+    verification_calls = {"count": 0}
+    source_text = (
+        "Tokyo is the capital of Japan and serves as the seat of Japan's national government."
+    )
+    document = _doc(source_text, title="Reference Source")
+
+    class FakeLLM:
+        def stream(self, messages):
+            generation_calls["count"] += 1
+            prompt = messages[-1]["content"]
+            if generation_calls["count"] == 1:
+                yield SimpleNamespace(content=(
+                    "Tokyo is the capital of Japan. "
+                    "Japan's population exceeds one hundred million people."
+                ))
+            else:
+                assert "Checks that failed" in prompt
+                assert "claim_unsupported" in prompt
+                assert "one sentence" in prompt
+                yield SimpleNamespace(content="Tokyo is the capital of Japan.")
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            verification_calls["count"] += 1
+            if verification_calls["count"] == 1:
+                return GroundedAnswerAssessment(
+                    all_claims_reviewed=True,
+                    assessments=[
+                        AnswerClaimAssessment(
+                            claim="Tokyo is the capital of Japan.",
+                            status="supported",
+                            evidence_id="S1",
+                            evidence_excerpt=source_text,
+                        ),
+                        AnswerClaimAssessment(
+                            claim="Japan's population exceeds one hundred million people.",
+                            status="unsupported",
+                            evidence_id="",
+                            evidence_excerpt="",
+                        ),
+                    ],
+                )
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="Tokyo is the capital of Japan.",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=source_text,
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    monkeypatch.setattr(rag_graph, "_emit_static_answer", emitted.append)
+    result = rag_graph.generate_answer_node({
+        "route": "retrieve",
+        "query": "What is the capital of Japan?",
+        "original_query": "What is the capital of Japan?",
+        "is_relevant": True,
+        "rewrite_count": 0,
+        "retrieved_docs": [document],
+        "messages": [HumanMessage(content="What is the capital of Japan?")],
+    })
+
+    assert generation_calls["count"] == 2
+    assert verification_calls["count"] == 2
+    assert result["answer"].startswith("Tokyo is the capital of Japan [S1].")
+    assert "population exceeds" not in result["answer"]
+    check = result["answer_grounding_check"]
+    assert check["status"] == "recovered_after_repair"
+    assert check["repair_attempted"] is True
+    assert check["repair_succeeded"] is True
+    assert check["initial_failure_reasons"] == ["claim_unsupported"]
+    assert check["failure_reasons"] == []
+    assert result["turn_audit"][0]["answer_grounding_check"]["repair_succeeded"] is True
+    assert emitted and emitted[0] == result["answer"]
+
+
 def test_generated_answer_is_withheld_when_grounding_or_numeric_check_fails(monkeypatch):
     emitted = []
     document = _doc(
@@ -1776,4 +1860,6 @@ def test_generated_answer_is_withheld_when_grounding_or_numeric_check_fails(monk
     assert result["answer"].startswith("PaPEER could not verify every factual statement")
     assert "The model achieved 95% accuracy" not in result["answer"]
     assert result["answer_grounding_check"]["status"] == "blocked"
+    assert result["answer_grounding_check"]["repair_attempted"] is True
+    assert result["answer_grounding_check"]["repair_succeeded"] is False
     assert emitted and emitted[0].startswith("PaPEER could not verify every factual statement")
