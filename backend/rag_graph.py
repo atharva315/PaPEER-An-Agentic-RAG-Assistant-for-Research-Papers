@@ -1751,18 +1751,82 @@ def _numeric_fact_tokens(value: str) -> set[tuple[str, str]]:
         raw = re.sub(r"(?:st|nd|rd|th)$", "", match.group(0), flags=re.IGNORECASE)
         tokens.add(("NUMBER", normalise_number(raw)))
 
-    # Month names carry date information when adjacent to a day or four-digit year.
-    months = {
-        "january": "01", "february": "02", "march": "03", "april": "04",
-        "may": "05", "june": "06", "july": "07", "august": "08",
-        "september": "09", "october": "10", "november": "11", "december": "12",
+    # Preserve date ordering so 03/04/2026 cannot silently become 04/03/2026.
+    # ISO and unambiguous numeric dates are normalised to YYYY-MM-DD. Ambiguous
+    # numeric dates remain explicitly ambiguous and are never guessed.
+    month_values = {
+        "jan": "01", "january": "01",
+        "feb": "02", "february": "02",
+        "mar": "03", "march": "03",
+        "apr": "04", "april": "04",
+        "may": "05",
+        "jun": "06", "june": "06",
+        "jul": "07", "july": "07",
+        "aug": "08", "august": "08",
+        "sep": "09", "sept": "09", "september": "09",
+        "oct": "10", "october": "10",
+        "nov": "11", "november": "11",
+        "dec": "12", "december": "12",
     }
-    month_pattern = re.compile(
-        r"\b(" + "|".join(months) + r")\b(?=\s+(?:\d{1,2}(?:st|nd|rd|th)?[, ]+)?\d{4}\b)",
+
+    def add_normalised_date(year_text: str, month_text: str, day_text: str) -> None:
+        year, month, day = int(year_text), int(month_text), int(day_text)
+        try:
+            parsed = datetime(year, month, day)
+        except ValueError:
+            return
+        tokens.add(("DATE", parsed.strftime("%Y-%m-%d")))
+        tokens.add(("MONTH", f"{month:02d}"))
+
+    # ISO / year-first numeric dates.
+    iso_date = re.compile(
+        r"(?<!\\d)(?P<year>\\d{4})[-/.](?P<month>\\d{1,2})[-/.](?P<day>\\d{1,2})(?!\\d)"
+    )
+    for match in iso_date.finditer(text):
+        add_normalised_date(
+            match.group("year"), match.group("month"), match.group("day")
+        )
+
+    # Day-first or month-first numeric dates with a four-digit year.
+    numeric_date = re.compile(
+        r"(?<!\\d)(?P<first>\\d{1,2})[-/.](?P<second>\\d{1,2})[-/.](?P<year>\\d{4})(?!\\d)"
+    )
+    for match in numeric_date.finditer(text):
+        first, second = int(match.group("first")), int(match.group("second"))
+        if first > 12 and second <= 12:
+            add_normalised_date(match.group("year"), str(second), str(first))
+        elif second > 12 and first <= 12:
+            add_normalised_date(match.group("year"), str(first), str(second))
+        elif first <= 12 and second <= 12:
+            raw_date = f"{first:02d}/{second:02d}/{match.group('year')}"
+            tokens.add(("DATE_AMBIGUOUS", raw_date))
+
+    # Month-name dates, including common abbreviated English month names.
+    month_regex = "|".join(sorted(month_values, key=len, reverse=True))
+    month_first = re.compile(
+        rf"\\b(?P<month>{month_regex})\\.?\\s+"
+        r"(?P<day>\\d{1,2})(?:st|nd|rd|th)?[,]?\\s+"
+        r"(?P<year>\\d{4})\\b",
         re.IGNORECASE,
     )
-    for match in month_pattern.finditer(text):
-        tokens.add(("MONTH", months[match.group(1).casefold()]))
+    day_first = re.compile(
+        rf"\\b(?P<day>\\d{1,2})(?:st|nd|rd|th)?\\s+"
+        rf"(?P<month>{month_regex})\\.?[,]?\\s+"
+        r"(?P<year>\\d{4})\\b",
+        re.IGNORECASE,
+    )
+    for pattern in (month_first, day_first):
+        for match in pattern.finditer(text):
+            month = month_values[match.group("month").casefold()]
+            add_normalised_date(match.group("year"), month, match.group("day"))
+
+    # Retain month-only information for statements such as "published in May 2025".
+    for match in re.finditer(
+        rf"\\b(?P<month>{month_regex})\\.?\\s+(?P<year>\\d{{4}})\\b",
+        text,
+        re.IGNORECASE,
+    ):
+        tokens.add(("MONTH", month_values[match.group("month").casefold()]))
 
     return tokens
 
@@ -1780,8 +1844,12 @@ def _safe_calculation_result(expression: str, evidence_text: str) -> Decimal | N
     except (SyntaxError, ValueError):
         return None
 
-    source_numbers = {value for _, value in _numeric_fact_tokens(evidence_text)}
-    source_units = {unit for unit, _ in _numeric_fact_tokens(evidence_text)}
+    source_tokens = _numeric_fact_tokens(evidence_text)
+    source_numbers = {
+        value for unit, value in source_tokens
+        if unit not in {"DATE", "DATE_AMBIGUOUS"}
+    }
+    source_units = {unit for unit, _ in source_tokens}
     allowed_constants = set(source_numbers) | {"0", "1"}
     if source_units & {"PERCENT", "PERCENTAGE_POINTS"}:
         allowed_constants.add("100")
