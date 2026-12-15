@@ -422,3 +422,42 @@ A further regression check found that an overall compound-claim verdict could st
 Regression coverage verifies that (a) a supported exam-participation side fact does not turn an inconclusive percentile assertion into a partially supported overall claim, (b) a contradicted core percentile component remains contradicted, and (c) the existing mixed-support/baseline-comparison tests retain their expected partially supported outcome.
 
 Latest GitHub Actions run [#238](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49481833357) passed **135 tests, 2 warnings** at code/test head `33b8af5f40ecd96386c22ea03589188bc40cc83c`. This is the latest full code/test validation. The subsequent documentation-only update does not change the tested code or tests.
+
+
+## 17. Live UBE acceptance diagnosis and fallback metric correction (15 December 2026)
+
+### Live failure observed
+
+The first live test used the existing GPT-4 Technical Report session and the exact UBE question. The run completed all four Tavily Basic searches and retrieved ten unique web records. However, structured claim extraction failed with `GoogleAPIError`, so the verifier used its conservative source-sentence fallback and extracted the original wording:
+
+> Notably, it passes a simulated version of the Uniform Bar Examination with a score in the top 10% of test takers (Table 1, Figure 4).
+
+The fallback correctly preserved the exact source sentence, but did not supply a structured `metric` field. The earlier `_metric_family` detector also required the literal word `percentile` in the subclaim. It therefore failed to recognize the equivalent rank formulation `top 10% of test takers`. As a result, Katz et al.'s verbatim 297-point scaled-score quotation was accepted as supporting/reproducing evidence for the combined top-10% proposition.
+
+The overall answer was **Inconclusive** because the explicitly requested Martínez study had page text but no accepted quote-verified assessment. That named-study completeness gate worked, but it masked an incorrect **C1 — Supported** subclaim. This live output was not acceptable.
+
+### Correction implemented
+
+- `_metric_family` now detects percentile/rank semantics directly from the subclaim wording, including `top X%`, `top X percent`, `top decile`, `top tenth` and `top quintile`.
+- The rank/percentile detector no longer requires a structured metric field when the subclaim itself expresses the metric. It also handles a broader structured label such as `score` when the actual subclaim is explicitly a rank claim.
+- The existing metric evidence gate then rejects a scaled-score quotation that contains no percentile/rank statement. The rank subclaim is also retained as a core metric subclaim for deterministic overall-verdict aggregation.
+- A compatible explicit percentile quotation can still pass; for example, a top-10% claim can align with an explicit 90th-percentile quotation. The existing numeric percentile mismatch guard remains in place.
+
+### Regression coverage and validation
+
+Two additional tests were added:
+1. A focused metric-alignment test verifies top-10% detection when the structured metric is absent or broadly labelled as score, rejects a 297-point quotation, and accepts an equivalent 90th-percentile quotation.
+2. An integration regression reproduces the live fallback path: structured extraction fails, the original top-10% sentence is recovered from Qdrant, and a Katz 297-point quotation is offered as support. The expected result is quote provenance verified but **not verdict-eligible**, C1 **Inconclusive**, and zero verdict-eligible Katz evidence for that subclaim.
+
+GitHub Actions run [#242](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49484736460) passed **137 tests, 2 warnings** at code/test head `2619d92dd3f7a73adb650fc0a08bdfd930b02907`. Compile, Qdrant SDK and parser smoke checks also passed.
+
+### Remaining live acceptance
+
+After pulling this corrected feature head, repeat the same UBE question. Confirm:
+- The Katz 297-point quotation remains quote-verified for provenance but is not verdict-eligible for the top-10% claim.
+- C1 is not labelled Supported on the basis of that quotation.
+- Martínez is assessed from an exact quotation in source-page text, or is explicitly reported as retrieved but not assessed / not verdict-eligible.
+- If the explicitly requested Martínez study remains unassessed, the overall comparison stays Inconclusive and clearly explains why.
+- Population and grading-method comparisons are displayed only when supported by exact source quotations.
+
+This CI run is automated/mocked validation. It does not validate the owner's live Gemini/Tavily credentials or guarantee live source availability. The original semantic-entailment, study-comparability and search-exhaustiveness limitations remain. `main`, Qdrant data, SQLite session/checkpoint data, ingestion, ordinary retrieval and credentials remain unchanged.
