@@ -81,14 +81,16 @@ def _validated_context_excerpt(source_text: str, passage: str | None) -> str | N
 
 
 def _metric_family(metric: str | None, subclaim_text: str) -> str | None:
-    """Identify a known metric only when the subclaim actually asserts that metric."""
+    """Identify the metric actually asserted by the subclaim, including fallback wording."""
     metric_text = _normalise_text(metric or "")
     statement = _normalise_text(subclaim_text or "")
-    if not metric_text or not statement:
+    if not statement:
         return None
 
     metric_patterns = (
-        ("percentile", r"\bpercentile\b"),
+        # Percentile/rank claims are often phrased as a top-X% share rather
+        # than using the word "percentile" (for example, "top 10% of test takers").
+        ("percentile", r"\bpercentile\b|\btop\s+\d{1,2}\s*(?:%|\bpercent\b)|\btop\s+(?:decile|tenth|quintile)\b"),
         ("f1", r"\bf1(?:[- ]?score)?\b"),
         ("accuracy", r"\baccuracy\b"),
         ("precision", r"\bprecision\b"),
@@ -100,7 +102,13 @@ def _metric_family(metric: str | None, subclaim_text: str) -> str | None:
         ("throughput", r"\bthroughput\b"),
     )
     for family, pattern in metric_patterns:
-        if re.search(pattern, metric_text) and re.search(pattern, statement):
+        if not re.search(pattern, statement):
+            continue
+        # Subclaim wording is the source of truth. The structured metric can
+        # be absent on a source-sentence fallback, or use a broader label such
+        # as "score" while the actual proposition asserts a percentile/rank.
+        # Do not require a literal "percentile" token in both fields.
+        if family == "percentile" or not metric_text or re.search(pattern, metric_text):
             return family
     return None
 
