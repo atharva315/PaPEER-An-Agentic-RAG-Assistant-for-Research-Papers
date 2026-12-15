@@ -1294,12 +1294,36 @@ def _format_source_map_entry(entry: dict) -> str:
     title = _clean_source_value(entry.get("title"), 300) or "Untitled source"
     details: list[str] = []
 
-    if entry.get("section"):
-        details.append(f"section {entry['section']}")
-    if entry.get("page") is not None:
-        details.append(f"page {entry['page']}")
-    if entry.get("element_type"):
-        details.append(str(entry["element_type"]))
+    source_locations = list(entry.get("source_locations") or [])
+    if source_locations:
+        pages = list(dict.fromkeys(
+            item.get("page")
+            for item in source_locations
+            if item.get("page") is not None
+        ))
+        sections = list(dict.fromkeys(
+            str(item.get("section")).strip()
+            for item in source_locations
+            if str(item.get("section") or "").strip()
+        ))
+        element_types = list(dict.fromkeys(
+            str(item.get("element_type")).strip()
+            for item in source_locations
+            if str(item.get("element_type") or "").strip()
+        ))
+        if pages:
+            details.append("pages " + ", ".join(str(value) for value in pages))
+        if sections:
+            details.append("sections " + " | ".join(sections[:6]))
+        if element_types:
+            details.append("elements " + ", ".join(element_types[:4]))
+    else:
+        if entry.get("section"):
+            details.append(f"section {entry['section']}")
+        if entry.get("page") is not None:
+            details.append(f"page {entry['page']}")
+        if entry.get("element_type"):
+            details.append(str(entry["element_type"]))
 
     if entry.get("source_kind") == "web" or entry.get("url"):
         if entry.get("published_date"):
