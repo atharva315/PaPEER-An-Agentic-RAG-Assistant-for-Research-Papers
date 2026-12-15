@@ -8,13 +8,13 @@
 **Usage model:** Personal-use, single-user workflow; not a public multi-user service  
 **Runtime:** Python 3.12+, Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
 **Documentation checkpoint:** 15 December 2026  
-**Current remote main checkpoint:** 465579160a862d892c38acb0cb54e9520cecd161 (hallucination-control PR #15 merged)  
+**Hallucination-control code merge commit:** 465579160a862d892c38acb0cb54e9520cecd161 (PR #15).  
 **Post-merge CI:** run #49568406577 — 181 passed, 2 warnings.  
-**Owner-confirmed local Git state:** C:\\PaPEER\\rag-papeer-project-main on `main`, clean and synchronized with `origin/main` at the same SHA. A local full-suite run at this exact SHA has not been reported.
+**Owner-confirmed local Git state at code merge:** C:\\PaPEER\\rag-papeer-project-main was on `main`, clean and synchronized with `origin/main` at that SHA. Documentation-only commits have subsequently advanced remote `main`; local `main` now needs a safe fast-forward pull to obtain the documentation updates. A local full-suite run at the code merge SHA was not reported.
 
 ## 1. Current project status
 
-All implementation milestones through the prompt-quality improvement are merged into main:
+All implementation milestones through the hallucination-control improvement are merged into main:
 
 | Workstream | Status | Reference |
 |---|---|---|
@@ -31,7 +31,7 @@ Task 3 was squash-merged as 0f47ceab97cdf75952b336cba38e5bb7f3fe97b1. Its reconc
 
 The live GPT-4 Uniform Bar Examination (UBE) acceptance result remained **Inconclusive**. The merged safeguards prevented a scaled-score quotation from proving a percentile claim and excluded institutional news/press pages from primary-study verdict evidence. However, the requested Katz/Martínez quotation assessments and exact original-passage verification were incomplete in that live result. Treat this as an evidence-eligibility and conservative-verdict improvement, not a conclusive research comparison.
 
-**Immediate remaining acceptance task:** rerun the same four live hallucination checks (GPT-4 report, DKGE paper, Meridian Circular 2026-01 travel amendment, and withdrawn-password-rule trap) in the existing Streamlit session on this merged main. All four were blocked in the pre-fix live run because answer drafts omitted inline source IDs despite relevant retrieved source maps. PR #15 now assigns IDs deterministically from the verifier-selected source only after exact quote/value checks pass. The four live questions have not yet been rerun after this fix. See HALLUCINATION_CONTROL.md. After that acceptance review, the owner will select the next feature scope; do not infer or start another feature.
+**Immediate remaining acceptance task:** rerun the same four live hallucination checks (GPT-4 report, DKGE paper, Meridian Circular 2026-01 travel amendment, and withdrawn-password-rule trap) in the existing Streamlit session on this merged main. All four were blocked in the pre-fix live run because answer drafts omitted inline source IDs despite relevant retrieved source maps. PR #15 now assigns IDs deterministically from the verifier-selected source only after exact quote/value checks pass. The four live questions have not yet been rerun after this fix. See HALLUCINATION_CONTROL.md. After that acceptance review, the owner will select the next feature scope; do not infer or start another feature. Documentation-only commits have advanced remote `main` after the owner's sync screenshot, so safely fast-forward the clean local `main` before continuing.
 
 ## 2. Repository map
 
@@ -97,7 +97,7 @@ Separate thread IDs and Qdrant collections isolate normal chats from one another
 
 ### 3.2 Main LangGraph routing
 
-The router produces one of three route values: retrieve, verify_claim or direct_answer.
+The router produces one of three graph route values: `retrieve`, `verify_claim` or `direct_answer`. A factual-general request that would otherwise enter `direct_answer` is promoted to web-grounded retrieval; `direct_answer` is reserved for bounded text transformation and explicitly creative/fictional output.
 
 ~~~text
 User message
@@ -105,7 +105,7 @@ User message
     v
 router_node
     |
-    +-- direct_answer ----------------------------------+
+    +-- direct_answer (bounded writing/fiction only) --+
     |                                                   |
     +-- verify_claim --> verify_claim_node --------------+--> generate_answer_node --> END
     |                         |
