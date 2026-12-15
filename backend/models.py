@@ -61,6 +61,10 @@ class ClaimEvidenceAssessment(BaseModel):
     subclaim_ids: list[str] = Field(default_factory=list)
     evidence_excerpt: str = ""
     assessment: str = ""
+    # Optional methodology context; the application accepts these only when
+    # they are exact, contiguous quotations from the source-page text.
+    population_excerpt: str = ""
+    methodology_excerpt: str = ""
     study_design: Literal[
         "experimental",
         "observational",
