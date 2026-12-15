@@ -2452,6 +2452,7 @@ def run_claim_verification(
                 "directness": directness if quote_verified else "unknown",
                 "subclaim_ids": [subclaim_id] if subclaim_id else [],
                 "evidence_excerpt": excerpt if quote_verified else None,
+                "quote_verification_available": bool(source.get("quote_verification_available")),
                 "quote_verified": quote_verified,
                 "verdict_eligible": verdict_eligible,
                 "verdict_eligibility_reason": eligibility_reason,
