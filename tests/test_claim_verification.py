@@ -15,6 +15,8 @@ from backend.claim_verification import (
     _publication_source_type,
     _validate_scope,
     _build_search_queries,
+    _build_document_evidence,
+    _extract_requested_study_targets,
     _requested_source_title,
     _infer_target_document_title,
     _fallback_claim_scope_from_documents,
@@ -1296,3 +1298,124 @@ def test_publisher_and_university_mirrors_are_removed_before_external_source_bud
     )
 
     assert results == []
+
+
+
+def test_explicitly_named_independent_studies_are_preserved_in_targeted_search_queries():
+    query = (
+        'Verify the GPT-4 bar-exam claim. Compare the findings of independent studies, '
+        'particularly Katz et al., "GPT-4 passes the bar exam", and Martínez, '
+        '"Re-evaluating GPT-4\'s bar exam performance".'
+    )
+    targets = _extract_requested_study_targets(query)
+
+    assert targets == [
+        "Katz et al.: GPT-4 passes the bar exam",
+        "Martínez: Re-evaluating GPT-4's bar exam performance",
+    ]
+
+    scope = {
+        **_scope_payload(),
+        "paper_title": "GPT-4 Technical Report",
+        "paper_identifiers": ["arXiv:2303.08774"],
+        "model_or_method": "GPT-4",
+        "metric": "Uniform Bar Examination percentile",
+        "claim_text": (
+            "GPT-4 achieved approximately the 90th percentile on the Uniform Bar Examination."
+        ),
+    }
+    queries = dict(_build_search_queries(scope, query))
+
+    for target in targets:
+        assert target in queries["independent_reproduction"]
+        assert target in queries["contradictory_or_qualifying_evidence"]
+
+
+def test_cross_repository_copies_of_the_same_named_study_are_one_external_source():
+    batches = [("independent_reproduction", [
+        {
+            "title": "Re-evaluating GPT-4's bar exam performance",
+            "url": "https://dspace.mit.edu/entities/publication/example",
+            "content": "The independent study reassesses the percentile estimate.",
+            "raw_content": "The study recalculates the reported percentile using a different test-taker population.",
+            "published_date": "2024-03-30",
+        },
+        {
+            "title": "Re-Evaluating GPT-4's Bar Exam Performance - Institute for Law & AI",
+            "url": "https://law-ai.org/re-evaluating-gpt-4s-bar-exam-performance",
+            "content": "The same study discusses test-taker populations and grading.",
+            "raw_content": "The study recalculates the reported percentile using a different test-taker population.",
+        },
+        {
+            "title": "Re-Evaluating GPT-4's Bar Exam Performance by Eric Martínez :: SSRN",
+            "url": "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4441311",
+            "content": "SSRN record for the same study.",
+            "raw_content": "The study recalculates the reported percentile using a different test-taker population.",
+        },
+    ])]
+
+    results = _normalise_search_batches(batches)
+
+    assert len(results) == 1
+    assert results[0]["evidence_count"] == 3
+    assert len(results[0]["source_urls"]) == 3
+    assert results[0]["source_identity"].startswith("title:")
+
+
+def test_uploaded_claim_evidence_groups_all_chunks_from_one_paper_into_one_source_record():
+    title = "[2303.08774] GPT-4 Technical Report"
+    url = "https://arxiv.org/abs/2303.08774"
+    docs = [
+        Document(
+            page_content=f"Unique passage from page {page}.",
+            metadata={
+                "title": title,
+                "source": "gpt-4-report.pdf",
+                "url": url,
+                "page_number": page,
+                "section_title": section,
+                "element_type": "Text",
+                "chunk_index": index,
+                "arxiv_id": "2303.08774",
+            },
+        )
+        for index, (page, section) in enumerate([
+            (6, "Benchmarks"),
+            (5, "Uniform Bar Examination"),
+            (30, "Technical appendix"),
+        ])
+    ]
+
+    def manifest_builder(items):
+        return [
+            {
+                "citation_id": f"S{index}",
+                "title": title,
+                "source": "gpt-4-report.pdf",
+                "url": url,
+                "page": (doc.metadata or {}).get("page_number"),
+                "section": (doc.metadata or {}).get("section_title"),
+                "element_type": "Text",
+                "evidence_count": 1,
+            }
+            for index, doc in enumerate(items, start=1)
+        ]
+
+    def groups_builder(items):
+        return [{"doc_indices": [index]} for index in range(len(items))]
+
+    manifest, evidence = _build_document_evidence(
+        docs,
+        manifest_builder,
+        groups_builder,
+    )
+
+    assert len(manifest) == 1
+    assert len(evidence) == 1
+    assert manifest[0]["citation_id"] == "S1"
+    assert manifest[0]["source_pages"] == [6, 5, 30]
+    assert manifest[0]["source_citation_ids"] == ["S1", "S2", "S3"]
+    assert evidence[0]["evidence_id"] == "S1"
+    assert evidence[0]["citation_ids"] == ["S1", "S2", "S3"]
+    assert evidence[0]["source_identity"] == "arxiv:2303.08774"
+    assert all(f"Unique passage from page {page}." in evidence[0]["content"] for page in (6, 5, 30))
