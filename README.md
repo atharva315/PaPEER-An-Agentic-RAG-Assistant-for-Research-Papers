@@ -1,366 +1,216 @@
 # PaPEER — Research Paper Assistant
 
-**Technical continuation:** See [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) for the architecture/current-state handoff, [DOCUMENT_INGESTION.md](DOCUMENT_INGESTION.md) for ingestion, [RETRIEVAL_ANSWER_QUALITY.md](RETRIEVAL_ANSWER_QUALITY.md) for the merged Part 2 implementation, [CITATION_GRAPH_STATE_TRACEABILITY.md](CITATION_GRAPH_STATE_TRACEABILITY.md) for Task 1, and [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md) for the next-chat handoff and ordered improvement plan, and [CLAIM_VERIFICATION_DESIGN.md](CLAIM_VERIFICATION_DESIGN.md) for the active Task 3 evidence-verification design.
+**PaPEER** is a personal, multi-session research assistant for uploading papers, asking evidence-grounded questions, exploring current web sources and checking research claims against later evidence.
 
-A personal, multi-session research assistant that lets you upload academic papers, ask questions about them, verify claims against recent literature, and use web search through a conversational interface.
+**Technical documentation:** [Project handoff](PROJECT_HANDOFF.md) · [Document ingestion](DOCUMENT_INGESTION.md) · [Retrieval and answer quality](RETRIEVAL_ANSWER_QUALITY.md) · [Citation and graph-state traceability](CITATION_GRAPH_STATE_TRACEABILITY.md) · [Claim-verification design](CLAIM_VERIFICATION_DESIGN.md) · [Next-phase roadmap](NEXT_PHASE_ROADMAP.md) · [Docker guide](DOCKER_GUIDE.md)
 
-PaPEER is built with **Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, and SQLite**.
+## Current project status — 15 December 2026
 
-> **Project status (15 December 2026):** Part 1, Part 2, Task 1, Milestone S, Task 2 retrieval quality and **Task 3 claim-verification redesign are merged into `main`**. Task 2 was squash-merged through [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9) as `28d7c7006bd1c588cad143c1a75cad101abd98a9`. Task 3 was squash-merged through [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10) as `0f47ceab97cdf75952b336cba38e5bb7f3fe97b1`; the reconciled PR CI [run #250](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49490091117) passed **138 tests, 2 warnings**. Claim verification now uses active-session Qdrant source lookup, four focused Tavily Basic searches, source/subclaim quotation validation, requested-study coverage, metric-alignment safeguards and secondary-news-source exclusion. Its live GPT-4 UBE acceptance result remained Inconclusive because named-study quotation assessment and exact original-passage verification were incomplete; this limitation remains documented and should guide the next improvement cycle. The owner passed 137 local tests on the prior feature head; rerun the merged 138-test suite after synchronizing local `main`. See [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md), [CLAIM_VERIFICATION_DESIGN.md](CLAIM_VERIFICATION_DESIGN.md) and [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md). Docker/hosted deployment remains unvalidated.
+All agreed implementation milestones through Task 3 are merged into \`main\`:
+
+| Milestone | Status | Merge |
+|---|---|---|
+| Part 1 — high-accuracy ingestion and resumable indexing | Merged | Earlier main history |
+| Part 2 — document-aware routing and retrieval foundations | Merged | Earlier main history |
+| Task 1 — citation and Graph State traceability | Merged | [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7) |
+| Milestone S — main-chat streaming | Merged | [PR #8](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/8) |
+| Task 2 — Qdrant hybrid retrieval and ordinary Tavily improvements | Merged | [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9) |
+| Task 3 — evidence-led claim verification | Merged | [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10) |
+
+**Repository checkpoint before this documentation-only refresh:** \`main\` at \`bef822d37e15c1a7968129da78e8c5dbab8ee493\`. The owner has confirmed that the synchronized local main test run passed **138 tests**. The Task 3 reconciled PR validation [run #250](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49490091117) and post-merge main validation [run #251](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49490305508) each passed **138 tests with 2 warnings**. Subsequent documentation commits' CI runs #252 and #253 also succeeded.
+
+The latest live GPT-4 Uniform Bar Examination (UBE) claim-verification acceptance result remained **Inconclusive**. The verifier rejected a scaled-score quotation as proof of a percentile and excluded an institutional news page from primary-study verdict evidence. However, exact original-passage traceability and accepted quotation assessments for the requested Katz/Martínez studies were incomplete. This is an improvement in evidence eligibility and conservative handling, **not a conclusive research comparison**.
+
+Docker and hosted deployment have not been validated end-to-end. The application is intended for personal use and does not provide user authentication or per-user authorization.
 
 ---
 
-## Features currently implemented
+## Features implemented
 
-| Feature | Current behaviour |
+| Area | Current implementation |
 |---|---|
-| Paper Q&A | Ask questions about documents uploaded to the active chat. Retrieved passages are supplied to Gemini with source/page labels; answers are instructed to cite evidence and identify missing inputs. |
-| Agentic retrieval | A LangGraph retrieval agent chooses between the active session's Qdrant collection and Tavily. Automatic tool choice lets it stop when evidence is sufficient; tool results include bounded previews, and the graph retains a three-call ceiling per retrieval cycle. Task 2's Qdrant dense + native BM25 + RRF and Tavily entity/source-isolation improvements are merged into `main` through PR #9. Explicit web-only requests use a separate Tavily-only tool path. |
-| Claim verification | Task 3 is merged into `main` through PR #10 at `0f47ceab97cdf75952b336cba38e5bb7f3fe97b1`. It uses active-session Qdrant retrieval, four focused Tavily Basic searches, exact source-page quote validation, source/subclaim evidence matrices, requested-study coverage, deterministic verdicts, top-X-percent metric alignment and secondary-news-source exclusion. The merge-tree CI passed 138 tests (2 warnings). Live acceptance remains conservative: the UBE comparison was Inconclusive because Katz/Martínez assessment and exact original-passage traceability were incomplete. Use this as the baseline for the next improvement cycle; do not describe the research comparison as conclusive. |
-| Direct answers | Stable general-knowledge questions are answered using Gemini without a Qdrant or Tavily retrieval step. |
-| Main-chat streaming | Merged through PR #8. User-safe progress and answer events stream through LangGraph custom mode. Direct/retrieval prose uses one Gemini streaming call; claim verification keeps its structured verdict method and progressively renders the completed formatted result. Streamlit replaces transient output with the exact final answer read from the same session checkpoint. The owner confirmed visible streaming during local Meridian retrieval testing. |
-| Multi-session chats | Each chat has a unique session/thread ID, its own LangGraph checkpoint thread, and its own Qdrant collection. |
-| Chat naming and restoration | The first user question is used to generate a session title. Session metadata is stored in `sessions.json`; LangGraph conversation state is stored in SQLite. |
-| Document ingestion | Uses page-aware PyMuPDF4LLM/PyMuPDF extraction for PDF and ArXiv, Unstructured for Markdown/HTML, and the existing text loader for TXT. Images and table/figure descriptions are retained as searchable records. Qdrant indexing is batched, resumable and duplicate-safe, with persistent per-session job status. |
-| Latest Graph State | Merged in `main`: a bounded 25-turn audit history, source manifests grouped by source/location, guarded citation repair on retrieval and claim-verification routes, explicit Tavily verification-search traces, and citation/audit flags. Direct answers record their route without adding document/web citations. |
-| `/btw` side channel | Answers off-topic questions outside the paper-chat workflow. It uses Gemini and may use Tavily for current information; these exchanges are not stored in the active chat history. |
-| Embedding cache | Cached document and query embeddings reduce repeated embedding API calls. |
+| Multi-session chat | Each chat has a UUID, a LangGraph checkpoint thread ID and its own Qdrant collection. |
+| Document ingestion | PDF/ArXiv PDF, TXT, Markdown and webpages. PDF extraction is page-aware and preserves searchable text, tables and figure/diagram descriptions where available. |
+| Resumable indexing | Bounded embedding/upsert batches, deterministic Qdrant point IDs, duplicate-safe re-upload/resume, quota-aware retries and a local SQLite job ledger. |
+| Ordinary RAG retrieval | Dense Gemini vectors plus Qdrant-native BM25 over the existing \`page_content\` payload, fused with Reciprocal Rank Fusion (RRF). |
+| Tavily retrieval | Basic search, canonical URL deduplication, exact named-entity validation and source metadata in traces/manifests. |
+| Web-only requests | Explicit live-web-only requests use a Tavily-only tool path. Qdrant is unavailable for that turn, even when documents are loaded. |
+| Evidence citations | Deterministic per-answer source manifests and source maps; guarded citation repair; a bounded per-turn audit in Graph State. |
+| Claim verification | Active-session source lookup, claim/subclaim scope, four focused Tavily searches, same-source quote provenance checks, requested-study coverage and deterministic conservative verdict aggregation. |
+| Main-chat streaming | Safe progress and answer events are rendered progressively; the final displayed answer is read back from the same LangGraph checkpoint. |
+| Direct answers | Stable general questions can use Gemini without invoking Qdrant or Tavily. |
+| \`/btw\` side channel | Handles off-topic questions outside the normal paper-chat history. |
 
-The application is intended for **personal use** at this stage. It does not implement user authentication or per-user authorization and should not be treated as a secure multi-user service.
+## Main application flow
 
----
+The router in \`backend/rag_graph.py\` selects one of three routes:
 
-## Application workflow
+1. **\`retrieve\`** — the retrieval agent chooses between the active session's Qdrant collection and Tavily. It gathers evidence; it does not write the final answer. Tool calls are sequential, one per agent response, with a maximum of three calls in a retrieval cycle. Retrieved documents are deduplicated, checked for relevance and may be searched again after one query rewrite.
+2. **\`verify_claim\`** — the verifier checks the active session's existing Qdrant collection without creating a missing collection or modifying stored document points. It extracts a claim and scope, runs four focused Tavily Basic searches, validates source/subclaim relationships and exact source-page quotations, and derives conservative verdicts.
+3. **\`direct_answer\`** — stable general-knowledge questions are answered without document or web retrieval.
 
-### Main chat flow
+An explicit web-only request is structurally isolated to a separate Tavily-only ToolNode. A Qdrant tool is not available on that path.
 
-When a user submits a question, Streamlit sends it to the LangGraph workflow using the active chat's `thread_id`.
+### Ordinary retrieval details
 
-```text
-User question
-     |
-     v
-Router (Gemini structured output)
-     |
-     +---- direct_answer ------------------------------+
-     |                                                 |
-     +---- verify_claim --> Existing-session Qdrant (when available)
-     |                       -> Claim and scope extraction
-     |                       -> Four focused Tavily Basic searches
-     |                       -> Source-quote validation + evidence matrix
-     |                       -> Calibrated claim verdict
-     +---- retrieve --> Retrieval agent                |
-                         |                             |
-                         +--> Qdrant tool (chat papers) |
-                         |                             |
-                         +--> Tavily tool (web search)  |
-                         |                             |
-                         +--> Relevance check           |
-                                  |                     |
-                                  +--> Query rewrite ---+
-                                  |    (at most once)   |
-                                  v
-                           Generate final answer
-                                  |
-                     user-safe custom status/answer events
-                                  |
-                    citation repair + source-map + audit
-                                  |
-                    persist completed graph checkpoint
-                                  |
-                 Streamlit displays the exact saved answer
-```
+Qdrant uses a dense vector prefetch and a native BM25 text prefetch on the existing \`page_content\` payload, then fuses the two rankings with RRF. The BM25 index is checked/created lazily on an existing session collection; the implementation checks for Qdrant server support (1.20.0 or newer) and guards incompatible existing index definitions. Named-document scoping is applied as bounded client-side exact-title filtering after fusion, rather than relying on an unindexed server-side metadata filter.
 
-### Routing decisions
+Tavily keeps the original returned citation URL while a normalized URL is used for deduplication. When a distinctive \`entity_name\` is supplied, mismatched results are excluded from answer evidence and citation manifests. Their trace records are retained only for diagnosis and duplicate suppression.
 
-The router returns exactly one of three routes, defined by `RouterDecision` in `backend/models.py`:
+### Claim-verification details
 
-- **`retrieve`** — questions about uploaded papers and questions needing current information. The retrieval agent then selects the appropriate tool: Qdrant for uploaded-paper content or Tavily for current web information.
-- **`verify_claim`** — explicit requests to verify, test, challenge or check a paper's empirical claim/result, including whether it is supported, contradicted, qualified, reproduced, failed to reproduce or superseded. The path first checks the active session's existing Qdrant collection for the original passage, extracts the claim and scope, then runs four focused Tavily Basic searches. It validates source IDs and verbatim 8–35-word quotes before evidence can influence the verdict. A missing result remains inconclusive.
-- **`direct_answer`** — stable general-knowledge questions that do not need external retrieval.
+The verifier uses four search purposes: locating the original paper/claim, independent reproduction, contradictory or qualifying evidence, and subsequent work. It groups duplicate source identities (including DOI/arXiv mirrors), distinguishes original-source passages from later evidence, and requires a known evidence ID, valid subclaim mapping and a contiguous 8–35-word quotation found in that same source's extracted page text before evidence can influence a verdict.
 
-The router itself does **not** normally choose between Qdrant and Tavily. For ordinary `retrieve` turns, the retrieval agent selects the tool. An explicit instruction such as “live web only” is a hard source constraint: the router sets a web-only mode and the graph exposes a separate Tavily-only ToolNode, so Qdrant cannot be called for that turn.
+The final verdict codes are \`supported\`, \`contradicted\`, \`partially_supported\` and \`inconclusive\`. Missing results, failed searches, missing page text and unverified quotations do not establish that a claim remains true. A verified quotation establishes text provenance, not semantic entailment or study comparability.
 
-### Retrieval agent and tool execution
+## Main-chat streaming, citations and Graph State
 
-- The retrieval agent is instructed to gather context only; it must not write the final user-facing answer.
-- The agent has two tools: `retrieve_from_vectorstore` and `web_search`.
-- One tool call is retained and executed per agent response. If the model returns multiple tool calls, the graph keeps one before passing the message to LangGraph's `ToolNode`.
-- Tool calls are executed sequentially across agent/tool cycles, not concurrently for the same response.
-- The graph permits up to **three sequential tool calls per retrieval cycle**.
-- Retrieved chunks are deduplicated before relevance evaluation.
-- Tool results provide the agent with bounded previews containing document title, source, page, element type and content, so it can inspect evidence before deciding whether another search is needed. The agent receives only the active user turn rather than the entire prior chat history.
-- The retriever can scope results to one exact uploaded document title using bounded client-side filtering after Qdrant RRF fusion. Named-document queries over-fetch 24–60 fused candidates; session-wide queries use 12–40. This avoids an unindexed server-side `metadata.title` filter and does not add a persistent title payload index. With multiple documents, the agent can request an exact title or search across the active session.
-- The relevance check reviews up to eight evidence previews and records its reason. If evidence is not relevant, the graph may rewrite the query once while preserving useful evidence from the first retrieval cycle.
-- Final answer generation uses the original user question, a bounded set of source-labelled passages, and explicit instructions to cite sources, preserve exact values, resolve dated amendments, and identify missing inputs instead of guessing.
-- `generate_answer_node()` is the only node that produces the final answer for the main chat flow.
+The main chat streams only explicitly authored \`status\` and \`answer_delta\` custom events. Internal model messages, reasoning, tool arguments and ordinary graph-update events are not forwarded to the UI.
 
-The number of chunks returned is selected by the agent through the retriever tool schema (default `k=4`, maximum `k=10`). In merged `main`, Qdrant uses dense and native BM25 prefetches fused by RRF; the existing `k` remains the final evidence count. The BM25 full-text index is lazily created on the existing `page_content` payload after checking that the Qdrant server supports the required Query API.
+Direct/retrieval answer text is streamed from one Gemini generation call, then passes through citation validation/repair, deterministic source-map construction and turn-audit recording. Claim verification performs its structured extraction/assessment method and then progressively renders the already-computed formatted result; this is not represented as token streaming from the verifier. At stream completion, the UI reads the final \`answer\` from the checkpoint for the same session \`thread_id\` and replaces transient output with that saved answer.
 
-### Response rendering and graph inspection
+The Latest Graph State panel exposes the current state and a bounded audit of the latest 25 turns. Citation IDs are local to one answer. A valid source-ID mapping means that the label points to a retrieved record; it does not independently prove semantic support for every cited sentence.
 
-The normal chat uses `graph.stream(..., stream_mode="custom", version="v2")` through `backend.streaming.stream_graph_response()`. The UI consumes only explicitly authored `status` and `answer_delta` events; it does not forward general `messages` or `updates` events, retrieval-agent messages, tool arguments or model reasoning.
+## Document ingestion
 
-For `direct_answer` and `retrieve`, `generate_answer_node()` calls `llm.stream()` once and emits the visible text chunks. It then completes citation validation/repair, deterministic source-map creation and audit recording. For `verify_claim`, safe progress labels are shown during active-session Qdrant lookup, claim extraction, Tavily searches and evidence assessment; the completed structured result is then emitted in display segments. That route is not misrepresented as token generation. Deterministic fallback answers are also displayed through the custom event channel.
+- **PDF / ArXiv PDF:** PyMuPDF4LLM provides page-aware Markdown and layout handling; PyMuPDF independently extracts table cells and retains table crops. Raster images and rendered vector graphics are saved as local assets.
+- **Scanned PDFs:** Fully scanned/image-only PDFs are rejected. OCR is deliberately disabled; Tesseract and Poppler are not part of this pipeline.
+- **Markdown / webpages:** Unstructured lightweight Markdown/HTML partitioners with title-aware chunking.
+- **TXT:** LangChain text loader and recursive character splitting.
+- **Vision:** Optional Gemini Vision figure/chart/diagram descriptions and table-crop checks. Disabled by default; enable only when API quota/billing is understood.
+- **Indexing:** Default 16 records per batch, deterministic record IDs, local job progress in \`ingestion_jobs.sqlite3\`, statuses \`PENDING\`, \`IN_PROGRESS\`, \`COMPLETED\` and \`FAILED\`.
 
-After the graph stream ends, the helper reads `answer` from `graph.get_state(config)` for the same `thread_id`. Streamlit replaces the transient text with that exact checkpointed final answer and appends the same string to `st.session_state.chats`. If streaming fails or the graph does not save a final answer, the partial text is marked interrupted and is not stored as a completed assistant turn. The UI reports time to first visible answer chunk and total request time.
+Extraction coverage does not guarantee that every character, formula, table cell or chart value was recovered. Raw image pixels are not embedded as Qdrant vectors; text and optional visual descriptions are searchable. See [DOCUMENT_INGESTION.md](DOCUMENT_INGESTION.md) for the full pipeline, configuration and diagnostic procedure.
 
-The `Latest Graph State` expander continues to show the active chat's latest checkpoint snapshot. The separate `/btw` side channel keeps its existing streaming implementation and is unchanged by this milestone.
+## Session isolation and persistence
 
-Main-chat streaming was merged into `main` through PR #8. The owner confirmed visible progressive output in the Meridian mixed Qdrant+Tavily test. Exact saved-answer/checkpoint comparison and broader route-specific live checks remain useful regression checks; automated tests cover these contracts.
+| Data | Storage | Scope / notes |
+|---|---|---|
+| Session names, IDs and timestamps | Local \`sessions.json\` | One local app instance |
+| Chat and graph checkpoints | Local \`checkpoints.db\` via LangGraph \`SqliteSaver\` | Keyed by session \`thread_id\` |
+| Searchable document chunks, vectors and payloads | Qdrant Cloud | One collection per chat session |
+| Ingestion job progress | Local \`ingestion_jobs.sqlite3\` | Durable only where the local filesystem is persisted |
+| Embedding cache | Local \`embedding_cache/\` | Avoids repeated embedding requests |
+| Extracted figure/table assets | Local \`document_assets/\` | Qdrant metadata may refer to these paths |
+| Gemini Vision cache | Local \`visual_cache/\` | Reuses descriptions for matching images/configuration |
 
----
+The original uploaded file is used temporarily for parsing and is not stored as a source PDF in Qdrant. Extracted image assets remain local. Preserve all runtime databases, SQLite WAL/SHM files, cache directories, document assets and Qdrant collections when updating code or switching branches.
 
-## High-accuracy document ingestion
-
-The merged high-accuracy ingestion implementation uses:
-- PyMuPDF4LLM for page-aware Markdown extraction, multi-column reading order, tables, embedded images and vector-graphic regions.
-- PyMuPDF table-cell extraction with aligned multiline-row reconstruction and page crops retained for visual verification.
-- Gemini Vision for cached descriptions of figures, charts and diagrams, plus visual checks of extracted table crops.
-- Unstructured lightweight Markdown and HTML partitioners for Markdown and webpages. Its heavyweight PDF inference extra is not installed.
-- The existing Gemini text embeddings, embedding cache, Qdrant session collections and LangGraph retrieval remain unchanged.
-
-Install the optional dependencies from requirements-ingestion.txt after uv sync. Gemini Vision is disabled by default to prevent unexpected API usage; set PAPEER_ENABLE_VISION=true to analyze uncached figures and verify table crops. These additional multimodal requests consume quota and may incur charges depending on the account's current quota and billing configuration. See DOCUMENT_INGESTION.md for configuration and validation.
-
-### Resumable and quota-aware indexing
-
-- Parsed records are sent to Qdrant in bounded batches. The default is 16 records per batch and can be changed with \`PAPEER_INDEX_BATCH_SIZE\`.
-- Each record gets a deterministic UUID derived from the session, source, parsed-document fingerprint and record position. Re-uploading the same source to the same chat therefore uses the same Qdrant IDs.
-- Before embedding each upload, PaPEER checks which deterministic IDs already exist in Qdrant. Confirmed records are skipped; only missing records are embedded and upserted.
-- Indexing progress is persisted in the local \`ingestion_jobs.sqlite3\` database. The only job statuses are \`PENDING\`, \`IN_PROGRESS\`, \`COMPLETED\` and \`FAILED\`.
-- On failure, re-upload the unchanged file in the same chat. Previously stored records are discovered and skipped, so indexing resumes from the remaining records. The uploaded source must be available again; extracted content is not serialized into the job database.
-- Temporary rate limits and transient service errors use bounded exponential backoff with jitter and server retry hints. A daily quota-exhaustion response is detected and fails fast instead of sleeping until the quota resets.
-- The local job database is runtime state and is excluded from Git. Qdrant remains the source of truth for which deterministic record IDs have actually been stored.
-
-Defaults: \`PAPEER_INDEX_BATCH_SIZE=16\`, \`PAPEER_INDEX_MAX_ATTEMPTS=4\` (including the first attempt), \`PAPEER_INDEX_RETRY_BASE_SECONDS=2\`, and \`PAPEER_INDEX_RETRY_MAX_SECONDS=60\`.
+Session isolation prevents the normal chat flow from mixing different session collections. It is **not** a multi-user security boundary.
 
 ## Technology stack
 
-| Layer | Technology | Purpose |
-|---|---|---|
-| UI | Streamlit | Chat interface, multi-session navigation, uploads, and graph-state inspector |
-| LLM | Google Gemini via `langchain-google-genai` | Routing, retrieval-agent tool selection, relevance decisions, query rewriting, claim-verification synthesis, and final answers |
-| Embeddings | `gemini-embedding-001` | Task-aware document and query embeddings |
-| Vector database | Qdrant Cloud | Session-scoped document chunks and vector search |
-| RAG orchestration | LangGraph | State graph, conditional routing, tool execution, and checkpointing |
-| LLM framework | LangChain | Chat models, tools, prompts, documents, loaders, and embeddings |
-| Web search | Tavily | Current web information and claim-verification searches |
-| Checkpoint storage | SQLite with LangGraph `SqliteSaver` | Persisted chat state, keyed by session/thread ID |
-| Session metadata | JSON (`sessions.json`) | Session IDs, names, creation timestamps, and naming state |
-| Local embedding cache | LangChain `CacheBackedEmbeddings` + `LocalFileStore` | Reuse previously generated embeddings |
-| Dependency management | uv | Python environment and dependency lockfile |
-
-### Gemini configuration
-
-The application loads settings from the project-root `.env` file through `backend/config.py`.
-
-| Environment variable | Purpose | Default / expected value |
-|---|---|---|
-| `GOOGLE_API_KEY` (or `GEMINI_API_KEY`) | Gemini authentication | Required |
-| `GEMINI_CHAT_MODEL` | Gemini chat model | `gemini-3.5-flash-lite` |
-| `GEMINI_MAX_RETRIES` | Model retry count | `1` |
-| `GEMINI_TIMEOUT` | Model request timeout in seconds | `60` |
-| `GEMINI_EMBEDDING_MODEL` | Embedding model | `gemini-embedding-001` |
-| `GEMINI_EMBEDDING_DIM` | Embedding dimension | `3072` |
-| `TAVILY_API_KEY` | Tavily web search | Required |
-| `QDRANT_URL` | Qdrant Cloud cluster URL | Required |
-| `QDRANT_API_KEY` | Qdrant Cloud authentication | Required |
-
-Example `.env` file:
-
-```env
-GOOGLE_API_KEY=your-google-api-key
-GOOGLE_GENAI_USE_VERTEXAI=false
-
-GEMINI_CHAT_MODEL=gemini-3.5-flash-lite
-GEMINI_MAX_RETRIES=1
-GEMINI_TIMEOUT=60
-
-GEMINI_EMBEDDING_MODEL=gemini-embedding-001
-GEMINI_EMBEDDING_DIM=3072
-
-TAVILY_API_KEY=your-tavily-api-key
-QDRANT_URL=https://your-cluster.qdrant.io
-QDRANT_API_KEY=your-qdrant-api-key
-```
-
-Never commit the real `.env` file or expose API keys. The repository includes `.env.example` as a template.
-
----
-
-## Repository layout
-
-```text
-PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/
-|
-|-- app.py                    # Streamlit application, sessions, uploads, chat UI
-|-- backend/
-|   |-- __init__.py
-|   |-- config.py             # Environment configuration and Gemini settings
-|   |-- models.py             # Pydantic models for structured LLM outputs
-|   |-- rag_graph.py          # LangGraph router, agent, tools, checks and answer node
-|   |-- vector_store.py       # Gemini embeddings, cache and Qdrant operations
-|   |-- paper_loader.py       # PDF, TXT, Markdown, web and ArXiv loaders
-|   |-- btw_handler.py        # Separate /btw side-channel flow
-|   |-- llm_utils.py          # Gemini content conversion and safe error helpers
-|
-|-- documents/                # Local source documents
-|-- evaluate.py               # Existing optional DeepEval utility
-|-- goldens.json              # Input cases for the existing DeepEval utility
-|-- pyproject.toml            # Project dependencies and metadata
-|-- uv.lock                   # Locked dependency resolution
-|-- Dockerfile                # Container build definition (deployment validation pending)
-|-- DOCKER_GUIDE.md           # Docker guidance
-|-- sessions.json             # Runtime-created session metadata (not source code)
-|-- checkpoints.db            # Runtime-created LangGraph SQLite checkpoints
-|-- embedding_cache/          # Runtime embedding cache
-|-- .env                      # Local secrets; do not commit
-|-- .env.example              # Environment variable template
-```
-
-Runtime data files and directories are created when the application is used. Their presence in the tree depends on whether the app has been run locally.
-
----
-
-## Session and document isolation
-
-Each chat receives a UUID session ID.
-
-| Component | Isolation mechanism |
+| Layer | Technology |
 |---|---|
-| Chat history and graph state | LangGraph checkpoint `thread_id` equals the chat's session ID |
-| Vector data | Each session uses a Qdrant collection named `papeer_<session_id_with_underscores>` |
-| Sidebar session list | `sessions.json` maps session IDs to session names and creation timestamps |
-| Loaded documents | Displayed from the Qdrant collection belonging to the active session |
-
-This prevents the normal local chat workflow from retrieving papers belonging to a different session. It is **session isolation, not user authentication**. There is currently no login system, user-level access control, or multi-user security boundary.
-
-### Persistence notes
-
-- `sessions.json` stores session metadata.
-- `checkpoints.db` stores the graph's conversation/checkpoint state.
-- Qdrant Cloud stores document chunks, embeddings, and payload metadata.
-- `embedding_cache/` stores local cached embeddings.
-- Uploaded files are written to temporary local files for ingestion and then removed; the vector store contains the processed chunk content and metadata rather than the original uploaded PDF file.
-
-Local SQLite/filesystem persistence is suitable for the current local personal-use workflow. Behaviour on hosted platforms, including what survives restarts or redeployments, has **not yet been fully validated** and is part of the deployment phase.
-
----
+| UI | Streamlit |
+| Routing, retrieval orchestration and checkpointed conversation graph | LangGraph |
+| LLM and embeddings | Google Gemini (\`gemini-3.5-flash-lite\` and \`gemini-embedding-001\` defaults) |
+| LLM/document framework | LangChain |
+| Vector database | Qdrant Cloud |
+| Hybrid retrieval | Qdrant dense vector + native BM25 + RRF |
+| Web search | Tavily Basic |
+| Local persistence | SQLite and JSON |
+| Environment/dependency management | \`.env\`, uv |
 
 ## Local setup
 
-### Requirements
-
-- Python 3.12 or a compatible version supported by the project
-- [uv](https://docs.astral.sh/uv/)
-- Gemini API key
-- Tavily API key
-- Qdrant Cloud URL and API key
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), a Gemini API key, a Tavily API key, and a Qdrant Cloud URL/API key.
 
 ### Windows PowerShell
 
-```powershell
-# Clone the repository
+\`\`\`powershell
 git clone https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers.git
 cd PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers
 
-# Install project dependencies into the uv-managed environment
-uv sync
+uv sync --locked
+uv pip install --python .venv\Scripts\python.exe -r requirements-ingestion.txt
 
-# Create .env from the template and add your own API keys
 Copy-Item .env.example .env
+# Edit .env and add your own credentials.
 
-# Start the Streamlit app
 uv run streamlit run app.py
-```
+\`\`\`
 
 ### macOS / Linux
 
-```bash
+\`\`\`bash
 git clone https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers.git
 cd PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers
 
-uv sync
+uv sync --locked
+uv pip install -r requirements-ingestion.txt
+
 cp .env.example .env
+# Edit .env and add your own credentials.
+
 uv run streamlit run app.py
-```
+\`\`\`
 
-Open the local URL printed by Streamlit (normally `http://localhost:8501`).
+Open the local URL printed by Streamlit, normally \`http://localhost:8501\`. The real \`.env\` file must remain private; \`.env.example\` contains placeholders only.
 
-Using `uv run` automatically executes the command in the project's managed environment; manual virtual-environment activation is optional.
+### Test suite
 
----
+\`\`\`powershell
+uv run --no-sync pytest -q tests/
+\`\`\`
 
-## Recent owner testing and current findings (14 December 2026)
+The owner confirmed **138 tests passed locally** on the synchronized main baseline (15 December 2026). Automated tests use mocks/fakes for external services where appropriate; this is not a full live-service accuracy benchmark.
 
-The owner reviewed the latest five mixed questions together with their answer output and full Graph State/audit export. The test covered Qdrant retrieval, Tavily retrieval, claim verification and direct answering. It is a qualitative functional retest, not a statistically representative benchmark.
+## Repository layout
 
-After Milestone S merged, the owner confirmed visible main-chat streaming and supplied a mixed Meridian question: calculate the L3 bonus from the loaded policy and check the live web for official updates. The final answer mapped three uploaded-policy sources (formula/section and two tables) and three Tavily records. It did not calculate a numeric payout because the answer contained no specific CTC, employee rating-to-multiplier value, or announced company multiplier. The web records were unrelated to Meridian Arcworks: a social post about Meridian Health Services and SEC exhibits for other agreements. This is a useful baseline for Task 2A/2B: inspect policy-chunk/table-row coverage and why unrelated web records entered the candidate set. It is one qualitative query, not a benchmark or proof that an official Meridian Arcworks update exists or does not exist.
+\`\`\`text
+.
+├── app.py
+├── backend/
+│   ├── btw_handler.py
+│   ├── claim_verification.py
+│   ├── config.py
+│   ├── llm_utils.py
+│   ├── models.py
+│   ├── paper_loader.py
+│   ├── pdf_processor.py
+│   ├── rag_graph.py
+│   ├── streaming.py
+│   ├── vector_store.py
+│   └── vision_processor.py
+├── tests/
+│   ├── test_claim_verification.py
+│   ├── test_document_ingestion.py
+│   ├── test_main_chat_streaming.py
+│   ├── test_rag_graph.py
+│   ├── test_task2_retrieval.py
+│   └── test_vector_store_indexing.py
+├── scripts/
+│   └── diagnose_pdf_ingestion.py
+├── documents/
+├── .env.example
+├── DOCUMENT_INGESTION.md
+├── CLAIM_VERIFICATION_DESIGN.md
+├── CITATION_GRAPH_STATE_TRACEABILITY.md
+├── RETRIEVAL_ANSWER_QUALITY.md
+├── PROJECT_HANDOFF.md
+├── NEXT_PHASE_ROADMAP.md
+├── DOCKER_GUIDE.md
+├── requirements-ingestion.txt
+├── pyproject.toml
+├── uv.lock
+└── Dockerfile
+\`\`\`
 
-| Test | Result | Remaining interpretation |
-|---|---|---|
-| Meridian performance bonus | Qdrant returned the correct ₹1,72,800 result. The duplicate page-6 bonus table source entry was collapsed in the final manifest. | Task 1 source grouping worked. Candidate-level retrieval redundancy is part of Task 2. |
-| DKGE entity/relation contexts and paths | One source ID, [S1], represented the ArXiv HTML paper and retained seven contributing chunk indexes. | Source traceability worked; the answer still had some explanatory repetition. |
-| LangGraph SQLite/checkpointer/thread_id | Two Tavily searches were recorded, including a targeted official-documentation query. Source IDs mapped, but weak/tertiary sources and a questionable constructor assertion remained. | Task 2: improve authoritative source selection, freshness and answer-source alignment. |
-| DKGE relation-path claim verification | Four unique source records were retained; arXiv URL variants were grouped and all emitted IDs mapped. The verdict was appropriately inconclusive. | Task 3: improve verification research coverage and evidence comparison. |
-| Softmax explanation | Direct-answer route; no retrieval calls or source manifest. The explanation and numerical example were appropriate. | Direct-answer path works as a no-retrieval path; direct-answer streaming is covered by mocked and compiled-graph CI. |
-| Meridian L3 bonus + official update check (streaming acceptance retest) | The owner confirmed progressive main-chat output. The final response mapped the formula and L3 target/rating/company-multiplier passages from the uploaded manual, then returned one Facebook post about Meridian Health Services and two SEC exhibits for unrelated agreements. | Streaming was visible for the mixed retrieval turn. Task 2A should inspect evidence coverage/table selection and whether more specific input values exist in the source; Task 2B should investigate why unrelated web records entered the candidate set and improve authoritative, on-topic source selection. The result does not establish whether an official Meridian Arcworks update exists. |
+Runtime artifacts such as \`.env\`, \`sessions.json\`, \`checkpoints.db\`, \`ingestion_jobs.sqlite3\`, SQLite WAL/SHM files, caches and extracted assets are created locally and are not part of the tracked source tree.
 
-### Previously demonstrated strengths
+## Known limitations and safety boundaries
 
-- Meridian policy retrieval and DKGE paper retrieval generally returned useful, document-specific evidence in the broader earlier mixed test.
-- Direct-answer, Qdrant, Tavily, combined Qdrant+Tavily and claim-verification routes have all been exercised locally.
-- The resumable ingestion path handled a live Gemini daily quota failure, then completed after the unchanged source was re-uploaded in the same session.
-- Part 2 already provides current-turn retrieval-agent context, bounded evidence previews, optional exact source-title scoping, a relevance check and one evidence-preserving rewrite.
+- Live claim verification is conservative but not exhaustive. The UBE acceptance run remained Inconclusive because named-study quotation assessment and exact original-passage traceability were incomplete.
+- Exact quote provenance does not establish semantic entailment, independent replication quality, study comparability or publication status.
+- Tavily discovery can miss relevant sources; unsuccessful search is not evidence that no later work exists.
+- PDF extraction can miss or misread complex tables, mathematical notation and small/blurred chart labels. Scanned/image-only PDFs are rejected.
+- Image-semantic retrieval is not implemented.
+- Docker and hosted persistence (especially checkpoint/session and ingestion-job SQLite state) remain unvalidated.
+- The app has no authentication or per-user authorization and should not be exposed as a public multi-user service.
 
-### Remaining quality issues
+## Development workflow
 
-- Qdrant candidate selection can still return overlapping/repeated passages from the same source/page. Task 1's manifest deduplication improves traceability but is not a complete retrieval-ranking solution.
-- Tavily can surface weak tertiary sources even when official documentation is available. Freshness and exact version/API attribution also need improvement.
-- Some generated answers remain repetitive or make a specific technical assertion that is not sufficiently supported by the returned evidence.
-- Claim verification still needs a stronger research method; a failed/empty search must never be presented as proof that the original claim remains valid.
-- Citation IDs map to returned records, but Task 1 does not independently prove semantic entailment between a cited record and every adjacent sentence.
+Continue from the latest \`main\` after checking the local working tree. Implement one agreed improvement on a focused feature branch, protect the existing runtime and Qdrant data, run the full suite and relevant live checks, update the technical docs, then merge through a reviewed PR. Do not use \`git clean\`, \`git reset --hard\`, force-pushes or Qdrant collection recreation as synchronization shortcuts.
 
-### Next development sequence
-
-1. **Task 2 — retrieval quality:** complete and merged into `main` through PR #9 (squash commit `28d7c7006bd1c588cad143c1a75cad101abd98a9`). The owner confirmed local `main` synchronization and tests. Do not reapply or merge the old Task 2 branch.
-2. **Task 3 — claim-verification redesign:** active on `feature/claim-verification-redesign`. The implementation and regression tests are being finalized on that branch. The owner must pull it locally, run the full test suite and exercise known supporting, contradictory, qualifying and inconclusive claims against existing sessions before deciding whether to merge. `main` remains untouched.
-
-The detailed scope, guardrails, validation requirements and new-chat prompt are in [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md). Part 1, Part 2 and Task 1 remain the current merged implementation baseline.
-
-## Development approach
-
-PaPEER is being improved incrementally. Each agreed pipeline change is made and checked as a focused unit, then the README and technical handoff are updated to match the verified implementation.
-
-
-## Task 2 — Retrieval quality (merged into main)
-
-**PR:** [#9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9)  
-**Merge commit:** `28d7c7006bd1c588cad143c1a75cad101abd98a9`
-
-Task 2 is complete and merged. It adds dense Gemini retrieval + Qdrant-native BM25 on the existing `page_content` payload + RRF fusion, with bounded client-side exact source-title filtering. It also improves Tavily Basic result quality with exact named-entity validation, canonical URL deduplication, date/domain/score traceability and strict structural isolation for explicit web-only requests.
-
-The merged change preserves existing Qdrant points, IDs, vectors, payloads and collections. It does not add a new embedding model, ColBERT, cross-encoder, Advanced Tavily default or a second reranker. Feature CI passed 76 tests (2 warnings), post-merge `main` CI run #130 succeeded, and the owner reported successful local `main` synchronization and tests. The owner also accepted the target strict web-only Meridian regression result. Task 2 is closed unless local use identifies a new defect.
-
-## Task 3 — Claim-verification redesign (active feature branch)
-
-**Branch:** [`feature/claim-verification-redesign`](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/tree/feature/claim-verification-redesign)  
-**Base:** `28d7c7006bd1c588cad143c1a75cad101abd98a9`
-
-The old verifier's root problems were broad two-query search, no original-claim passage lookup from the active Qdrant session, snippet-led assessments, no explicit support/contradiction/qualification/reproduction relations or compound-claim decomposition, weak source identity/provenance, and the invalid risk of interpreting no search result as "still valid".
-
-The feature implementation now:
-- Retrieves candidate original passages only from the active session's already-existing Qdrant collection; it skips missing collections rather than creating them.
-- Extracts the claim, paper identity and scope fields (dataset, model/version, metric, baseline, conditions and time), and breaks compound claims into up to six subclaims.
-- Rejects generic verification instructions as if they were testable claims. A claim paraphrased from the original passage must retain matching numerical anchors and sufficient textual anchors.
-- Requires a source title or explicit DOI/arXiv identity match before an uploaded passage is treated as the confirmed original paper. An exact quote found in a secondary document remains an unconfirmed original-source candidate, not independent evidence.
-- Runs four focused Tavily Basic searches: original claim, independent reproduction, contradictory/qualifying evidence and subsequent work. Results are deduplicated by DOI/arXiv identity or normalized URL; the source budget is interleaved across search categories.
-- Balances active-session document passages and web records in the assessment context so uploaded chunks cannot consume the entire model context before later-work evidence is inspected.
-- Requires valid source IDs, known subclaim IDs and a verbatim contiguous 8–35-word quotation in the exact source's extracted page text. Snippets remain discovery-only.
-- Derives verdicts from quote-verified direct evidence and uses deterministic per-subclaim summaries. Empty results, missing raw text, failed searches and failed extraction remain inconclusive.
-- Uses strict host-boundary checks when labelling recognizable publisher/venue domains; a lookalike substring is not treated as a trusted host.
-
-Regression tests cover source identity and mirror grouping, original-source candidate handling, subclaim ID normalization, instruction-only claims, numerical claim/source scope matching, search/context fairness, exact quotes, strict host classification, empty/failure cases, and graph routing/answer/audit behaviour.
-
-The feature branch has not been locally validated with the owner's Gemini, Tavily and Qdrant credentials. CI status is tracked in [CLAIM_VERIFICATION_DESIGN.md](CLAIM_VERIFICATION_DESIGN.md); owner validation is still required. Do not re-upload already indexed papers. Do not merge to `main` until the owner accepts local tests and live evidence matrices.
-
+The next improvement scope has not been selected in this documentation update. Agree on that scope separately and start from the refreshed \`main\` baseline.

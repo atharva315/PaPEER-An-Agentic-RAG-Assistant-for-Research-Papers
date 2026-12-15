@@ -1,9 +1,14 @@
 # PaPEER — Claim Verification Redesign (Task 3)
 
-**Status:** Final bounded Task 3 evidence-discovery refinement is implemented on this feature branch. Latest-head GitHub Actions run [#218](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49475776524) passed **131 tests, 2 warnings** at `a96382c8f3d1a1ca5d7c08e04ca407f71f0324f1`. The change targets explicitly named primary studies, consolidates repository/DOI copies safely, reports per-study discovery/assessment status, and prefers citation URLs that supplied page text. Owner local/live acceptance remains pending.  
-**Branch:** \`feature/claim-verification-redesign\`  
-**Base:** Task 2 merge commit \`28d7c7006bd1c588cad143c1a75cad101abd98a9\`  
-**Scope:** Claim-verification route only. This design does not replace ordinary RAG retrieval, ingestion, main-chat streaming or persistence.
+**Status:** Merged into main through [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10) on 15 December 2026. Squash merge commit: 0f47ceab97cdf75952b336cba38e5bb7f3fe97b1. Reconciled PR CI [run #250](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49490091117) passed **138 tests, 2 warnings**; post-merge main CI [run #251](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49490305508) also passed **138 tests, 2 warnings**. The owner subsequently confirmed **138 local tests passed** after synchronizing main.
+
+**Development branch (historical):** feature/claim-verification-redesign  
+**Base used during development:** Task 2 merge commit 28d7c7006bd1c588cad143c1a75cad101abd98a9  
+**Current baseline:** The implementation described below is merged into main. Do not treat the historical feature branch or its earlier acceptance instructions as the active baseline.
+
+The live GPT-4 / Uniform Bar Examination acceptance result remained **Inconclusive**. The merged safeguards blocked a scaled-score/percentile mismatch and excluded institutional news/press pages from primary-study verdict evidence. Exact original-passage traceability and accepted quotation assessments for the requested Katz/Martínez studies were still incomplete. This document preserves the implementation and dated diagnostics; it does not claim the live research comparison was conclusive.
+
+---
 
 ## 1. Why the old verifier needed redesign
 
@@ -216,7 +221,7 @@ Existing \`tests/test_rag_graph.py\` and \`tests/test_main_chat_streaming.py\` a
 
 GitHub Actions run [#175](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49366780351) passed **111 tests, 2 warnings**, including the three new source/subclaim-assessment regressions, Python compilation, parser import smoke checks and the full mocked suite. This supersedes the earlier 97-test run #153. The test suite does not exercise the owner's live Gemini/Tavily/Qdrant accounts. Owner local and live validation is still required before merge.
 
-## 10. Owner local acceptance plan
+## 10. Historical owner local acceptance plan (superseded)
 
 After the feature branch is ready and its CI passes:
 
@@ -494,3 +499,35 @@ In the owner's latest live result:
 - W6 must now be retained as secondary context, not counted as primary evidence, even though its passage explicitly reports the 90th percentile.
 
 After pulling this correction, repeat the same UBE question and check the W6 classification, Katz eligibility, exact original-source passage retrieval and Martínez assessment. Do not mark the comparison complete while Martínez remains unassessed or the original-source passage is not traceable. This automated test run uses mocked source results; it does not validate live Gemini/Tavily source coverage.
+
+
+## 19. Merge status and current acceptance boundary (15 December 2026)
+
+Task 3 is merged into main through PR #10 at 0f47ceab97cdf75952b336cba38e5bb7f3fe97b1. The detailed implementation in backend/claim_verification.py, schemas in backend/models.py and LangGraph integration in backend/rag_graph.py are now the mainline baseline.
+
+The merged implementation includes:
+- Read-only candidate original-source retrieval from the active session's existing Qdrant collection; a missing collection is not created.
+- Conservative claim scope and subclaim extraction, with grounded fallback behaviour.
+- Four focused Tavily Basic searches covering the original claim, independent reproduction, contradictory/qualifying evidence and subsequent work.
+- DOI/arXiv/canonical URL source identity grouping and duplicate-source consolidation.
+- Exact contiguous 8–35-word quotation validation against the same source's extracted page text before an assessment can affect a verdict.
+- Source/subclaim evidence matrices, requested-study discovery/assessment coverage, and deterministic subclaim/overall verdicts.
+- Metric alignment for percentile/rank claims, including top-X-percent wording when structured extraction falls back; a scaled-score quotation alone cannot prove a percentile.
+- Institutional news/press-release URL classification as secondary summaries, so those pages can remain visible for context/traceability without deciding a primary-study verdict.
+- Citation-manifest and per-turn audit integration.
+
+### Validation record
+
+- Reconciled PR CI [run #250](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49490091117): 138 passed, 2 warnings.
+- Post-merge main CI [run #251](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49490305508): 138 passed, 2 warnings.
+- Owner-reported local run after syncing main: 138 passed.
+
+### Live acceptance boundary
+
+The latest live UBE result remained Inconclusive because the exact original passage was not verified in the active session's Qdrant result set and requested Katz/Martínez studies did not receive accepted quote-verified assessments. The fixes addressed two specific false-positive risks; they did not establish that the research comparison was complete.
+
+An exact quote check establishes provenance in the returned source text, not semantic entailment, population/method comparability or independent replication. Tavily discovery is not exhaustive. Missing results, failed searches, missing page text and missing named-study assessments must remain visible as uncertainty, not be interpreted as support for the original claim.
+
+### How to read the earlier sections
+
+Sections 1–18 retain the dated design, diagnosis, regression and live-test history. Any old instruction to pull the feature branch, complete pre-merge acceptance or keep main unchanged describes the historical development gate and is superseded by this merge record. Continue new work from the latest main on a newly agreed, focused branch; do not reapply the old Task 3 branch.
