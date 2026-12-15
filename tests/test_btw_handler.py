@@ -100,9 +100,61 @@ def test_btw_factual_answer_uses_extracted_web_page_and_runs_grounding_check(mon
     assert captured["search"]["include_raw_content"] == "markdown"
     assert len(captured["documents"]) == 1
     assert isinstance(captured["documents"][0], Document)
+    assert captured["documents"][0].metadata["raw_content_available"] is True
+    assert captured["documents"][0].metadata["raw_content_truncated"] is False
+    assert captured["documents"][0].metadata["raw_content_chars"] == len(
+        captured["documents"][0].page_content
+    )
     assert captured["validation"]["query"] == "What is softmax?"
     assert captured["validation"]["manifest"][0]["citation_id"] == "S1"
     assert captured["prompt"][0].content.find("untrusted data") >= 0
+
+
+def test_btw_caps_raw_page_text_and_records_truncation(monkeypatch):
+    captured = {}
+    long_text = ("Source passage. " * 1000) + "TRUNCATED_TAIL_MARKER"
+
+    class FakeTavily:
+        def __init__(self, *, api_key):
+            pass
+
+        def search(self, query, *, max_results, search_depth, include_raw_content):
+            return {
+                "results": [{
+                    "title": "Long source",
+                    "url": "https://example.org/long",
+                    "raw_content": long_text,
+                }]
+            }
+
+    def fake_prepare(documents):
+        captured["document"] = documents[0]
+        return "[S1] Long source\\n" + documents[0].page_content, [{
+            "citation_id": "S1",
+            "title": "Long source",
+            "url": "https://example.org/long",
+        }]
+
+    def fake_answer(prompt_value):
+        return AIMessage(content="The source describes its subject. [S1]")
+
+    monkeypatch.setattr(btw_handler, "TavilyClient", FakeTavily)
+    monkeypatch.setattr(btw_handler, "llm", RunnableLambda(fake_answer))
+    monkeypatch.setattr("backend.rag_graph._prepare_answer_context", fake_prepare)
+    monkeypatch.setattr(
+        "backend.rag_graph._validate_grounded_answer",
+        lambda *args, **kwargs: {"passed": True, "verified_answer": "The source describes its subject. [S1]"},
+    )
+
+    output = "".join(btw_handler.handle_btw("What does the source describe?"))
+
+    document = captured["document"]
+    assert len(document.page_content) == btw_handler.MAX_BTW_RAW_CONTENT_CHARS
+    assert document.metadata["raw_content_available"] is True
+    assert document.metadata["raw_content_truncated"] is True
+    assert document.metadata["raw_content_chars"] == btw_handler.MAX_BTW_RAW_CONTENT_CHARS
+    assert "TRUNCATED_TAIL_MARKER" not in document.page_content
+    assert "The source describes its subject." in output
 
 
 def test_btw_does_not_answer_from_snippets_when_source_page_text_is_missing(monkeypatch):
