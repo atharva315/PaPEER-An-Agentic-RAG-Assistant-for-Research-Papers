@@ -532,15 +532,136 @@ def _source_identity(url: str, title: str = "", content: str = "") -> str:
     return f"url:{canonical}"
 
 
+def _normalise_search_result_title(url: str, title: str) -> str:
+    """Normalize repository bylines and portal wrappers for cross-host study matching."""
+    host = (urlsplit(str(url or "")).hostname or "").casefold().rstrip(".")
+    repository_host = (
+        host.endswith(".edu")
+        or host.endswith(".ac.uk")
+        or host.endswith(".edu.au")
+        or any(
+            marker in host
+            for marker in ("ssrn.com", "dspace", "repository", "scholarship", "research-portal")
+        )
+    )
+    cleaned_title = str(title or "")
+    if repository_host:
+        # Many repositories append the record author to the paper title.
+        # Strip only a clearly formatted trailing personal byline; keep title
+        # wording untouched for ordinary publisher/search result pages.
+        cleaned_title = re.sub(
+            r"\\s+by\\s+[A-ZÀ-ÖØ-Þ][\\w'’.-]+(?:\\s+[A-ZÀ-ÖØ-Þ][\\w'’.-]+){1,3}\\s*$",
+            "",
+            cleaned_title,
+        )
+    return _normalise_paper_title(cleaned_title)
+
+
 def _search_result_identity(url: str, title: str, content: str = "") -> str:
-    """Collapse exact-title copies across repositories when DOI/arXiv URL IDs are absent."""
+    """Collapse exact-title copies across repositories while respecting conflicting IDs."""
     identity = _source_identity(url, title, content)
     if identity.startswith(("doi:", "arxiv:")):
         return identity
-    normalized_title = _normalise_paper_title(title)
+    normalized_title = _normalise_search_result_title(url, title)
     if len(normalized_title.split()) >= 5:
         return f"title:{normalized_title}"
     return identity
+
+
+def _requested_study_title(target: str) -> str:
+    """Remove the parsed author prefix from a 'Author: paper title' target."""
+    _, separator, title = str(target or "").partition(":")
+    return title.strip() if separator else str(target or "").strip()
+
+
+def _requested_study_match_score(source_title: str, target: str) -> int:
+    """Use exact normalized title phrases, not fuzzy matching, to match named studies."""
+    source = _normalise_paper_title(source_title)
+    requested = _normalise_paper_title(_requested_study_title(target))
+    if not source or not requested:
+        return 0
+    if source == requested:
+        return 100
+    padded_source = f" {source} "
+    padded_requested = f" {requested} "
+    if padded_requested in padded_source:
+        return 85
+    if padded_source in padded_requested and len(source.split()) >= 5:
+        return 70
+    return 0
+
+
+def _named_study_priority(item: dict, targets: list[str]) -> tuple[int, int, int, float]:
+    """Prioritize exact named-study hits and quote-capable pages before the source cap."""
+    match_score = max(
+        (_requested_study_match_score(item.get("title") or "", target) for target in targets),
+        default=0,
+    )
+    has_page_text = bool(str(item.get("raw_content") or "").strip())
+    source_type = str(item.get("publication_source_type") or "").casefold()
+    catalogue_penalty = int(
+        "catalogue" in source_type or "video" in source_type or "secondary" in source_type
+    )
+    raw_score = float(item.get("score") or 0.0)
+    return (match_score, int(has_page_text), -catalogue_penalty, raw_score)
+
+
+def _build_requested_study_coverage(
+    targets: list[str],
+    search_results: list[dict],
+    external_manifest: list[dict],
+    evidence_matrix: list[dict],
+) -> list[dict]:
+    """Report discovery, page-text, assessment and verdict eligibility separately."""
+    coverage: list[dict] = []
+    manifest_by_identity = {
+        str(item.get("source_identity") or ""): item
+        for item in external_manifest
+    }
+    for target in targets:
+        matches = [
+            item for item in search_results
+            if _requested_study_match_score(str(item.get("title") or ""), target) > 0
+        ]
+        evidence_ids = []
+        for item in matches:
+            identity = str(item.get("source_identity") or "")
+            manifest_entry = manifest_by_identity.get(identity)
+            citation_id = str((manifest_entry or {}).get("citation_id") or "")
+            if citation_id and citation_id not in evidence_ids:
+                evidence_ids.append(citation_id)
+        rows = [item for item in evidence_matrix if item.get("evidence_id") in evidence_ids]
+        has_page_text = any(str(item.get("raw_content") or "").strip() for item in matches)
+        quote_verified = any(item.get("quote_verified") is True for item in rows)
+        verdict_eligible = any(item.get("verdict_eligible") is True for item in rows)
+
+        if not matches:
+            status = "not_found"
+        elif not has_page_text:
+            status = "search_record_only_no_page_text"
+        elif verdict_eligible:
+            status = "assessed_and_verdict_eligible"
+        elif quote_verified:
+            status = "quote_verified_but_not_verdict_eligible"
+        else:
+            status = "page_text_retrieved_but_no_quote_verified_assessment"
+
+        coverage.append({
+            "target": target,
+            "status": status,
+            "matched_source_titles": list(dict.fromkeys(
+                str(item.get("title") or "") for item in matches
+            )),
+            "source_urls": list(dict.fromkeys(
+                url for item in matches for url in (item.get("source_urls") or [item.get("url")])
+                if url
+            )),
+            "evidence_ids": evidence_ids,
+            "page_text_available": has_page_text,
+            "quote_verified": quote_verified,
+            "verdict_eligible": verdict_eligible,
+        })
+    return coverage
 
 
 def _preferred_url(urls: list[str]) -> str:
@@ -588,6 +709,21 @@ def _publication_source_type(url: str) -> str:
     )
     if any(is_domain_or_subdomain(domain) for domain in venue_domains):
         return "publisher or venue-hosted record; acceptance status must be checked"
+    if is_domain_or_subdomain("ssrn.com"):
+        return "working-paper repository; peer-review status not established"
+    if is_domain_or_subdomain("books.google.com"):
+        return "bibliographic catalogue record; full-text research passage not established"
+    if is_domain_or_subdomain("youtube.com") or is_domain_or_subdomain("youtu.be"):
+        return "video result; not a primary research-paper record"
+    if (
+        host.endswith(".edu")
+        or host.endswith(".ac.uk")
+        or host.endswith(".edu.au")
+        or "dspace" in host
+        or "repository" in host
+        or "scholarship" in host
+    ):
+        return "institutional repository record; publication and peer-review status must be checked"
     return "web search record; publication type not established"
 
 def _normalise_search_batches(
@@ -596,6 +732,7 @@ def _normalise_search_batches(
 ) -> list[dict]:
     combined: list[dict] = []
     by_identity: dict[str, dict] = {}
+    by_title: dict[str, list[dict]] = {}
 
     # Interleave result ranks across search types before applying the source cap.
     # This prevents the first query category from consuming the whole assessment budget.
@@ -612,11 +749,34 @@ def _normalise_search_batches(
             snippet = str(result.get("content") or result.get("snippet") or "").strip()
             raw_content = str(result.get("raw_content") or "").strip()
             identity = _search_result_identity(url, title, raw_content or snippet)
+            explicit_identity = _source_identity(url, title, raw_content or snippet)
+            explicit_identity = (
+                explicit_identity
+                if explicit_identity.startswith(("doi:", "arxiv:"))
+                else None
+            )
+            normalized_title = _normalise_search_result_title(url, title)
             existing = by_identity.get(identity)
+
+            # A record with a DOI/arXiv URL can still be the same work as a
+            # repository mirror that lacks that identifier. Link them by exact
+            # normalized title only when there is one compatible candidate and
+            # no conflicting explicit DOI/arXiv identities.
+            if existing is None and len(normalized_title.split()) >= 5:
+                compatible = []
+                for candidate in by_title.get(normalized_title, []):
+                    candidate_ids = candidate.get("_explicit_paper_ids") or []
+                    if explicit_identity and candidate_ids and explicit_identity not in candidate_ids:
+                        continue
+                    compatible.append(candidate)
+                if len(compatible) == 1:
+                    existing = compatible[0]
 
             if existing is None:
                 item = {
                     "source_identity": identity,
+                    "_normalized_title_identity": normalized_title,
+                    "_explicit_paper_ids": [explicit_identity] if explicit_identity else [],
                     "title": title,
                     "url": url,
                     "source_urls": [url],
@@ -636,9 +796,14 @@ def _normalise_search_batches(
                     "publication_source_type": _publication_source_type(url),
                 }
                 by_identity[identity] = item
+                if len(normalized_title.split()) >= 5:
+                    by_title.setdefault(normalized_title, []).append(item)
                 combined.append(item)
                 continue
 
+            by_identity[identity] = existing
+            if explicit_identity and explicit_identity not in existing["_explicit_paper_ids"]:
+                existing["_explicit_paper_ids"].append(explicit_identity)
             if search_type not in existing["search_types"]:
                 existing["search_types"].append(search_type)
             if url not in existing["source_urls"]:
@@ -669,6 +834,18 @@ def _normalise_search_batches(
             item for item in combined
             if not _matches_original_paper(item, scope)
         ]
+        requested_targets = list(scope.get("requested_study_targets") or [])
+        if requested_targets:
+            # Keep exact named-study hits ahead of unrelated high-ranking
+            # results before the hard source cap. A catalogue hit may be shown
+            # as discovered, but it is not promoted to quote-verifiable evidence.
+            combined.sort(
+                key=lambda item: _named_study_priority(item, requested_targets),
+                reverse=True,
+            )
+    for item in combined:
+        item.pop("_normalized_title_identity", None)
+        item.pop("_explicit_paper_ids", None)
     return combined[:MAX_CLAIM_SOURCES]
 
 
@@ -2253,6 +2430,12 @@ def run_claim_verification(
     )
     verdict_summary = _verdict_summary(verdict_code, direct_evidence_count)
 
+    requested_study_coverage = _build_requested_study_coverage(
+        list(scope.get("requested_study_targets") or []),
+        verification_results,
+        external_manifest,
+        matrix,
+    )
     coverage = {
         "qdrant_status": qdrant_status,
         "original_source_passage_found": bool(scope.get("original_source_found")),
@@ -2272,6 +2455,7 @@ def run_claim_verification(
         "claim_extraction_status": scope.get("extraction_status"),
         "selected_source_title": requested_source_title,
         "requested_study_targets": list(scope.get("requested_study_targets") or []),
+        "requested_study_coverage": requested_study_coverage,
         "note": (
             "Searches are discovery evidence, not proof of exhaustive coverage. "
             "An empty result set never confirms the original claim."
