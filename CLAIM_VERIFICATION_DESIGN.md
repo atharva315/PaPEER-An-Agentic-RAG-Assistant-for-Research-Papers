@@ -461,3 +461,36 @@ After pulling this corrected feature head, repeat the same UBE question. Confirm
 - Population and grading-method comparisons are displayed only when supported by exact source quotations.
 
 This CI run is automated/mocked validation. It does not validate the owner's live Gemini/Tavily credentials or guarantee live source availability. The original semantic-entailment, study-comparability and search-exhaustiveness limitations remain. `main`, Qdrant data, SQLite session/checkpoint data, ingestion, ordinary retrieval and credentials remain unchanged.
+
+
+## 18. Institutional news/press-release eligibility safeguard (15 December 2026)
+
+### Live defect observed
+
+The follow-up GPT-4 / Uniform Bar Examination live run no longer counted the 297-point Katz quotation for the top-10%/percentile claim. However, it marked C1 Supported using W6, the Illinois Institute of Technology page `https://www.iit.edu/news/gpt-4-passes-bar-exam`. The exact quotation explicitly stated that GPT-4's score was good enough to place in the 90th percentile, so it passed the metric-alignment and exact-quotation checks.
+
+Inspection of the actual URL and page showed that W6 is a dated institutional news announcement that reports a finding attributed to a paper co-authored by Katz; it is not the underlying empirical paper. The existing `_publication_source_type` classified every `.edu` page as an institutional repository record, and `_detect_secondary_source` only recognized review/survey titles and abstracts. Consequently, the model's `experimental` label could leave a news release eligible for a primary-study verdict.
+
+### Correction implemented
+
+- `_publication_source_type` now checks exact URL path segments for `news`, `newsroom`, `press`, `press-release(s)`, `media`, `media-release` and `news-and-events` before the generic institutional-domain rule. Such records are explicitly labelled institutional news/press releases and secondary summaries.
+- `_detect_secondary_source` accepts the source URL and independently identifies the same news/press path categories as `secondary_summary`. This overrides an incorrect model-proposed study design such as `experimental`.
+- Secondary summaries remain in the evidence matrix for traceability and context, and their quotations can remain provenance-verified, but they cannot be verdict-eligible primary evidence.
+- The eligibility explanation now describes secondary material generically rather than referring only to reviews/surveys.
+
+### Regression and validation
+
+A regression uses the exact W6 title and URL, the explicit 90th-percentile quote and a model-proposed `experimental` study design. It verifies the source is classified as `secondary_summary`, the quote remains verified, the record is not verdict-eligible and it cannot create a Supported result.
+
+GitHub Actions run [#247](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49487191487) passed **138 tests, 2 warnings** at code/test head `586d7c098b4d3e37d17de1e0106601c2e6fbf888`.
+
+### Remaining live acceptance findings
+
+In the owner's latest live result:
+- The 297-point quotation was no longer counted as percentile evidence.
+- The output identified the claim metric as percentile.
+- Martínez still had page text but no accepted verbatim quotation assessment; the explicit named-study gate therefore kept the overall verdict Inconclusive.
+- The uploaded GPT-4 report was identity-matched in Qdrant, but the latest run did not verify the exact original claim passage in the active-session result set.
+- W6 must now be retained as secondary context, not counted as primary evidence, even though its passage explicitly reports the 90th percentile.
+
+After pulling this correction, repeat the same UBE question and check the W6 classification, Katz eligibility, exact original-source passage retrieval and Martínez assessment. Do not mark the comparison complete while Martínez remains unassessed or the original-source passage is not traceable. This automated test run uses mocked source results; it does not validate live Gemini/Tavily source coverage.
