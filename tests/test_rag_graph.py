@@ -495,6 +495,12 @@ def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch)
 
 
 def _mock_hybrid_qdrant_search(monkeypatch, docs, captured):
+    response_docs = (
+        docs
+        if docs and isinstance(docs[0], list)
+        else [docs]
+    )
+
     class FakeEmbeddings:
         def embed_query(self, query):
             captured["embedded_query"] = query
@@ -502,13 +508,16 @@ def _mock_hybrid_qdrant_search(monkeypatch, docs, captured):
 
     class FakeQdrant:
         def query_points(self, **kwargs):
+            requests = captured.setdefault("requests", [])
+            requests.append(kwargs)
             captured["request"] = kwargs
+            docs_for_call = response_docs[min(len(requests) - 1, len(response_docs) - 1)]
             return SimpleNamespace(points=[
                 SimpleNamespace(payload={
                     "page_content": doc.page_content,
                     "metadata": doc.metadata,
                 })
-                for doc in docs
+                for doc in docs_for_call
             ])
 
     monkeypatch.setattr(vector_store, "get_vectorstore", lambda session_id: object())
@@ -563,10 +572,38 @@ def test_vector_search_source_scope_returns_empty_when_title_not_in_candidates(m
     )
 
     assert result == []
-    assert captured["request"]["limit"] == 24
+    assert [request["limit"] for request in captured["requests"]] == [24, 120]
+    assert captured["request"]["limit"] == 120
     assert captured["request"].get("filter") is None
     assert captured["request"]["prefetch"][0].filter is None
     assert captured["request"]["prefetch"][1].filter is None
+
+
+def test_vector_search_expands_source_scoped_candidates_when_initial_pool_misses_title(monkeypatch):
+    captured = {}
+    target = _doc("Exact policy reimbursement threshold evidence.", title="Policy Manual", page=14)
+    unrelated = _doc("Unrelated research evidence.", title="Research Paper", page=9)
+    _mock_hybrid_qdrant_search(
+        monkeypatch,
+        [[unrelated], [unrelated, target]],
+        captured,
+    )
+
+    result = vector_store.search(
+        "policy reimbursement threshold",
+        session_id="session-123",
+        k=4,
+        source_title="Policy Manual",
+    )
+
+    assert len(result) == 1
+    assert result[0].page_content == target.page_content
+    trace = result[0].metadata["_papeer_retrieval"]
+    assert trace["initial_candidate_limit"] == 24
+    assert trace["candidate_limit_per_retriever"] == 120
+    assert trace["candidate_pool_expanded"] is True
+    assert [request["limit"] for request in captured["requests"]] == [24, 120]
+    assert all(request.get("filter") is None for request in captured["requests"])
 
 
 def test_vector_search_without_source_filter_uses_bounded_candidate_pool_and_top_k(monkeypatch):
