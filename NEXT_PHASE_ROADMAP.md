@@ -2,7 +2,7 @@
 
 **Checkpoint date:** 15 December 2026  
 **Repository:** https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers  
-**Current remote main checkpoint:** 465579160a862d892c38acb0cb54e9520cecd161 (PR #15 hallucination controls merged)  
+**Hallucination-control code merge commit:** 465579160a862d892c38acb0cb54e9520cecd161 (PR #15); subsequent documentation-only commits have advanced remote `main`.  
 **Post-merge CI:** 181 passed, 2 warnings (run #49568406577).  
 **Owner-confirmed local Git state:** clean local `main` synchronized with `origin/main` at the same SHA; a local full-suite run at that exact SHA has not been reported.
 
