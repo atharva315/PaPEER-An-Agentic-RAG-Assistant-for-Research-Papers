@@ -1384,6 +1384,10 @@ def test_cross_repository_copies_of_the_same_named_study_are_one_external_source
     assert results[0]["evidence_count"] == 5
     assert len(results[0]["source_urls"]) == 5
     assert results[0]["source_identity"].startswith("title:")
+    assert _normalise_search_result_title(
+        "https://scholarship.law.tamu.edu/facscholar/2405",
+        "Re-evaluating GPT-4's bar exam performance by Eric H. Martínez",
+    ) == _normalise_paper_title("Re-evaluating GPT-4's bar exam performance")
 
 
 def test_uploaded_claim_evidence_groups_all_chunks_from_one_paper_into_one_source_record():
@@ -1512,6 +1516,13 @@ def test_exact_named_study_hits_are_prioritized_before_the_external_source_cap()
         ]
         batches.append((f"search_{batch_index}", results))
 
+    batches[2][1][0] = {
+        "title": "GPT-4 passes the bar exam by Daniel Martin Katz",
+        "url": "https://law.repository.example.edu/papers/gpt4-bar-exam",
+        "content": "University-hosted record of the named research paper.",
+        "raw_content": "Daniel Martin Katz and colleagues present the primary study, its experiment and the reported Uniform Bar Examination score.",
+        "score": 0.4,
+    }
     batches[3][1][3] = {
         "title": "GPT-4 Passes the Bar Exam - Daniel Martin Katz et al. - Google Books",
         "url": "https://books.google.com/books?id=example",
@@ -1524,7 +1535,8 @@ def test_exact_named_study_hits_are_prioritized_before_the_external_source_cap()
 
     assert len(results) == 10
     assert any("GPT-4 Passes the Bar Exam" in item["title"] for item in results)
-    assert results[0]["title"].startswith("GPT-4 Passes the Bar Exam")
+    assert results[0]["url"] == "https://law.repository.example.edu/papers/gpt4-bar-exam"
+    assert bool(results[0]["raw_content"]) is True
 
 
 def test_named_study_coverage_distinguishes_catalogue_only_from_assessed_full_text():
