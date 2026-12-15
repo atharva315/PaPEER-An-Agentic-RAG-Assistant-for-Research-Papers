@@ -671,9 +671,14 @@ def _build_requested_study_coverage(
     return coverage
 
 
-def _preferred_url(urls: list[str]) -> str:
+def _preferred_url(urls: list[str], content_urls: list[str] | None = None) -> str:
     if not urls:
         return ""
+    # Prefer a URL that actually supplied extracted page text. Within that
+    # subset, keep the existing DOI/arXiv canonical URL preference.
+    content_urls = list(dict.fromkeys(content_urls or []))
+    if content_urls:
+        urls = content_urls
     def rank(url: str) -> tuple[int, int]:
         lowered = url.casefold()
         if "doi.org/" in lowered:
@@ -787,6 +792,7 @@ def _normalise_search_batches(
                     "title": title,
                     "url": url,
                     "source_urls": [url],
+                    "source_content_urls": [url] if raw_content else [],
                     "snippet": snippet[:900],
                     "snippet_samples": [snippet[:900]] if snippet else [],
                     "raw_content": raw_content[:MAX_SOURCE_TEXT_CHARS],
@@ -815,6 +821,8 @@ def _normalise_search_batches(
                 existing["search_types"].append(search_type)
             if url not in existing["source_urls"]:
                 existing["source_urls"].append(url)
+            if raw_content and url not in existing["source_content_urls"]:
+                existing["source_content_urls"].append(url)
             if snippet and snippet not in existing["snippet_samples"]:
                 existing["snippet_samples"].append(snippet[:900])
             if raw_content and len(raw_content) > len(existing.get("raw_content") or ""):
@@ -829,7 +837,10 @@ def _normalise_search_batches(
             existing["evidence_count"] += 1
 
     for item in combined:
-        item["url"] = _preferred_url(item["source_urls"]) or item["url"]
+        item["url"] = _preferred_url(
+            item["source_urls"],
+            item.get("source_content_urls"),
+        ) or item["url"]
         item["publication_source_type"] = _publication_source_type(item["url"])
         item["snippet_samples"] = item["snippet_samples"][:3]
 
