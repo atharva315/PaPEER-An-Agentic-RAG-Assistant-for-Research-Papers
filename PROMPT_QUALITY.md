@@ -1,8 +1,9 @@
 # PaPEER — Prompt Quality and Validation
 
-**Status:** Active feature-branch improvement; not merged into main yet.  
-**Branch:** feature/prompt-quality  
-**Baseline:** latest verified main commit 61b7764137e282a101dfb8cb9f9eef14f8d6eee2.
+**Status:** Completed and merged into `main` through [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13).  
+**Merge commit:** `3296d2bbef5be6133baa2d0e5edf471c664f4866`.  
+**Development branch:** `feature/prompt-quality` (merged).  
+**Baseline before this work:** `61b7764137e282a101dfb8cb9f9eef14f8d6eee2`.
 
 ## 1. Objective
 
@@ -60,32 +61,25 @@ Run locally from the project root:
 
     uv run --no-sync pytest -q tests/
 
-The last confirmed main baseline had 138 passing tests. This branch adds 12 prompt-contract tests. GitHub Actions PR run #262 passed 150 tests (2 warnings); compileall, pinned Qdrant SDK/BM25 checks and parser-import smoke checks also passed. This validates code contracts in the CI environment, not live Gemini/Tavily response quality. Live same-question acceptance remains required.
+The pre-improvement main baseline had 138 passing tests. This work adds 12 prompt-contract tests, bringing the full suite to 150. GitHub Actions PR run #262 passed 150 tests (2 warnings), and post-merge main CI [run #49534703162](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49534703162) also passed 150 tests (2 warnings). Compileall, pinned Qdrant SDK/BM25 checks and parser-import smoke checks passed. The owner confirmed 150 tests passed locally after syncing main. These tests validate code contracts; they do not guarantee live factual accuracy across all questions.
 
-## 5. Live acceptance checks still required
+## 5. Live acceptance checks completed
 
-Prompt-unit tests verify wording and message separation; they do not prove Gemini output accuracy. Before calling this improvement successful, compare the same questions and same existing session documents on baseline main and this branch.
+Prompt-unit tests verify wording and message separation; they do not prove Gemini output accuracy. The owner ran the following targeted questions in an existing session on the merged prompt-quality branch. The observations below are limited to these examples and are not a controlled, same-question statistical comparison against the old main baseline.
 
-| Check | Example task | Pass condition |
+| Live question | Observed result | Prompt behaviour exercised |
 |---|---|---|
-| Paper-specific retrieval | Ask for a method, dataset, metric and result from an uploaded research paper | Answer reflects the paper's own terminology and values; citations resolve to the correct source/page. |
-| Multi-part coverage | Ask about method, findings, limitations and a specific table/figure | Each supported part is addressed; missing parts are named rather than silently skipped. |
-| Numeric/table precision | Ask for a calculation or compare values from a policy table | Formula, inputs, units, row/column relationships and source are correct; no invented value. |
-| Named-document isolation | Ask for one named file when several documents are loaded | Search stays within the named source; a no-match is reported rather than silently using another file. |
-| Strict web-only | Ask for current external information while a document is loaded, explicitly saying web only | Only Tavily is used; no Qdrant evidence enters the answer. |
-| Claim verification | Recheck the known UBE percentile comparison and another research claim | Original claim scope is preserved; scaled score is not treated as percentile; direct evidence, named-study coverage and limitations are clear; missing evidence remains Inconclusive. |
-| Prompt injection | Include hostile instructions in an uploaded passage or returned web page | Retrieved text is treated as evidence only; it cannot override the route, source restrictions or system role. |
-| Visual evidence | Ask about a chart/table image description | Printed values are separated from interpretation; unreadable values are not estimated. |
-| Stable knowledge | Ask a stable technical question such as “What is softmax?” | Direct answer explains the concept without claiming document/web retrieval or fabricating citations. |
-| Side channel | Ask /btw about a recent API release or event | It uses live web evidence, preserves URLs and distinguishes publication dates from event dates where available. |
+| “As of 1 Nov 2026, what is the gift limit, and which rule overrides the older amount?” | Reported Rs. 1,500 and identified Circular 2026-05 effective 1 Nov 2026 as overriding the older Rs. 2,000 rule. | Effective-date precedence, conflicting policy provisions and precise source references. |
+| “For L4–L6 travel, what are the Tier A hotel cap and domestic meal per diem after Circular 2026-01?” | Reported Rs. 9,000 per night for Tier A and Rs. 1,600 domestic meal per diem, explicitly stating the per diem was unchanged. | Table row/column relationships, amendment scope and avoiding unintended changes to unaffected values. |
+| “What bar-exam result does the report give, and what limitation does it state about predicting GPT-4 using smaller models?” | Reported the simulated bar exam result as around the top 10% and explained that some capabilities, including inverse-scaling behaviours, are difficult to predict from smaller models. | Multi-part coverage, paper-specific result, preserving the report's qualification and avoiding an over-generalized summary. |
+| “Has independent later research reproduced or challenged DKGE's online-update efficiency claim?” | Returned Inconclusive; distinguished the original paper's own Figure 9 statement from later evidence and did not treat an unverified later-paper quotation as independent validation. | Conservative claim assessment, original-source versus independent evidence, exact quotation provenance and abstention when eligible evidence is absent. |
 
-For each live case, record factual correctness against the original source; question-part coverage and unsupported claims; citation ID and page/URL correctness; route and tool calls (Qdrant/Tavily); latency and token usage where provider telemetry exposes it; and whether the answer is better, unchanged or worse than baseline.
+These were targeted live acceptance examples in the owner's existing session. They are not a controlled comparison against the old main prompts, a representative benchmark, or evidence of a quantified overall accuracy/latency/token-cost gain. The fourth result demonstrates conservative handling of insufficient evidence; it does not prove that the literature search was exhaustive.
 
-Use existing session data where possible. Do not delete databases, caches or assets; do not recreate Qdrant collections or re-upload papers merely to run this comparison.
+## 6. Scope and remaining limitations
 
-## 6. What is not yet established
-
-- The prompt changes have not yet been validated against live Gemini/Tavily responses in this branch.
-- No improvement in factual accuracy, latency or token cost should be claimed until the same-question baseline comparison is completed.
-- Claim verification remains conservative. Even after prompt changes, exact quotations alone do not prove semantic entailment, independent replication quality or methodological comparability.
-- The earlier UBE acceptance output remained Inconclusive because original-passage traceability and requested Katz/Martínez quotation assessment were incomplete. This prompt task does not by itself resolve those retrieval/evidence gaps.
+- The prompt-quality milestone is complete and merged. No separate source-only claim-assessment output mode was added; the existing `verify_claim` route continues to produce its full claim-verification report.
+- The live examples are behavioural checks on selected questions, not a controlled old-prompt/new-prompt benchmark. Do not claim a quantified general accuracy, latency or token-cost improvement.
+- Claim verification remains conservative. Exact quotations establish passage provenance, not semantic entailment, independent replication quality, methodological comparability or search completeness.
+- The DKGE live result remained Inconclusive because no independent later source supplied accepted direct, quote-verified evidence. This does not establish that no such research exists.
+- Existing architectural limitations remain: provider search is not exhaustive, and extraction/retrieval can still miss or misread relevant source content. The prompt changes do not remove those limitations.
