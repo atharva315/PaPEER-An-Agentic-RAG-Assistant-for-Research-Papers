@@ -1002,9 +1002,10 @@ def relevancy_check_node(state: RAGState) -> dict:
         f"Retrieved evidence:\n{evidence}\n\n"
         "Determine whether the evidence contains factual information that supports answering "
         "the actual question. Topic overlap alone is NOT sufficient. Consider each requested "
-        "part of a multi-part question. Return true when at least meaningful evidence exists, "
-        "and explain any missing parts in the reason. Return false when the evidence is off-topic "
-        "or does not support the requested facts."
+        "part of a multi-part question and return one structured coverage item for each part. "
+        "Use supported, partially_supported, missing or conflicting. Return true when at least "
+        "one material part has support, and explain gaps or conflicts. Return false when no part "
+        "has factual support."
     )
     decision: RelevancyDecision = relevancy_llm.invoke([
         {"role": "system", "content": RELEVANCY_CHECK_SYSTEM},
