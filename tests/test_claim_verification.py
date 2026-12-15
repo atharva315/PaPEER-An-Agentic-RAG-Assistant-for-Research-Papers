@@ -1436,5 +1436,5 @@ def test_named_study_targets_are_preserved_in_scope_assessment_and_coverage():
     assert result["claim_scope"]["requested_study_targets"] == expected
     assert result["claim_coverage"]["requested_study_targets"] == expected
     assessment_prompt = captured["assessment_model"].messages[0][0]["content"]
-    assert "inspect each named study as a separate work" in assessment_prompt
+    assert "inspect each named study as a separate work" in assessment_prompt.casefold()
     assert all(target in assessment_prompt for target in expected)
