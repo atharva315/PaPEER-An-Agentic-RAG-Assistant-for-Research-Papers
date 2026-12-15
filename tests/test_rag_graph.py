@@ -1437,7 +1437,7 @@ def test_date_fact_tokens_preserve_date_order_and_normalize_month_names():
     assert ("DATE", "2026-12-15") in named_date
     assert ("DATE_AMBIGUOUS", "03/04/2026") in ambiguous_date
     assert ("DATE", "2026-04-15") in unambiguous_numeric_date
-    assert not ({"DATE", "2026-03-04"} & {token for unit, token in ambiguous_date if unit == "DATE"})
+    assert ("DATE", "2026-03-04") not in ambiguous_date
 
 
 def test_grounded_answer_validation_accepts_source_backed_arithmetic(monkeypatch):
