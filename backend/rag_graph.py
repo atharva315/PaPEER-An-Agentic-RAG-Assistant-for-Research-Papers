@@ -768,8 +768,8 @@ ANSWER_GROUNDING_SYSTEM = (
     "paraphrase quotations. If you cannot provide a suitable exact quotation, do not mark the "
     "claim supported. Return an assessment for every factual claim, and set all_claims_reviewed "
     "true only when none were omitted. Ignore headings, citation labels and stylistic transitions. "
-    "A sentence that explicitly says a requested detail was not established by the retrieved "
-    "evidence may be marked supported only when that gap appears in the supplied coverage record."
+    "Do not treat a sentence that merely reports a missing detail from the supplied coverage "
+    "record as a positive factual claim about the source."
 )
 
 grounded_answer_llm = agent_llm.with_structured_output(
@@ -1570,7 +1570,7 @@ def _numeric_fact_tokens(value: str) -> set[tuple[str, str]]:
             raw_unit = match.group("unit").lower().replace(".", "")
             unit = (
                 "INR" if raw_unit in {"₹", "rs", "inr"}
-                else "USD" if raw_unit in {"$", "us$"}
+                else "USD" if raw_unit in {"$", "us$", "usd"}
                 else "PERCENT"
             )
             tokens.add((unit, normalise_number(match.group("number"))))
