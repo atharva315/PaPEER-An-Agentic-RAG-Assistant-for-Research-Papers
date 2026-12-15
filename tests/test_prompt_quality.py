@@ -140,7 +140,7 @@ def test_direct_answer_prompt_is_limited_to_generation_and_user_supplied_facts()
     assert "Do not answer factual knowledge questions on this route" in prompt
     assert "use only facts supplied in the conversation" in prompt
     assert "put a clear placeholder" in prompt
-    assert "Do not claim to have searched the web" in prompt
+    assert "Never claim to have searched the web" in prompt
 
 
 def test_claim_assessment_prompt_defines_directness_and_independent_replication():
@@ -212,8 +212,8 @@ def test_grounded_answer_verifier_requires_atomic_claims_quotes_and_checked_calc
     prompt = rag_graph.ANSWER_GROUNDING_SYSTEM
 
     assert "every factual assertion" in prompt
-    assert "one atomic assertion" in prompt
-    assert "verbatim 5-60 word quotation" in prompt
+    assert "one atomic factual assertion" in prompt
+    assert "exact contiguous quotation of 5-60 words" in prompt
     assert "same source passage" in prompt
     assert "calculation_expression" in prompt
     assert "numeric inputs present in that same passage" in prompt
