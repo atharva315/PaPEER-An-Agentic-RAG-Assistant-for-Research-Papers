@@ -357,3 +357,59 @@ GitHub Actions run [#218](https://github.com/atharva315/PaPEER-Personalised-Mult
 This is still discovery with Tavily Basic, not a guarantee that every named paper will be returned. If a named work is not found or only a catalogue record is returned, the answer must state that explicitly and must not pretend to have assessed it. Live acceptance must repeat the same GPT-4 question against the current feature head and verify that Katz and Martínez each receive an honest status, that page text and exact quotations are present where claimed, that the same study appears once, and that source-map URLs open the content-bearing version.
 
 No changes were made to ordinary retrieval, document ingestion, main-chat streaming, Qdrant collections/vectors, SQLite sessions/checkpoints, or user credentials. This feature branch has not been merged into `main`; local and live acceptance remains the final gate.
+
+
+
+## 16. Final metric-alignment and named-study safeguards (2026-12-15)
+
+### Root cause reproduced
+
+The GPT-4 Uniform Bar Examination failure showed that exact quotation provenance alone was insufficient. The previous assessment could accept the model's `supports` label when the quoted passage said that GPT-4 scored approximately 297 scaled points, even though the subclaim being assessed was that GPT-4 achieved approximately the 90th percentile. The same source/quotation was also rendered as separate rows for separate subclaims, making one study appear to be multiple evidence records. The result could therefore overstate what the retrieved evidence established.
+
+### Implemented safeguards
+
+1. **Claim-metric alignment before verdict eligibility**
+   - The pipeline identifies a known metric family only when the claim/subclaim itself asserts that metric.
+   - For percentile/rank subclaims, the exact selected evidence quotation must explicitly state a percentile/rank or an equivalent top/bottom proportion. A scaled score, point total or passing-threshold comparison alone is not percentile evidence.
+   - A supporting/reproducing quotation must match the asserted numeric percentile. A different stated percentile cannot be accepted as support. A directly quoted different percentile may still be assessed as contradictory or qualifying evidence under the existing relationship rules.
+   - A separate factual subclaim such as whether GPT-4 was evaluated on the UBE is not incorrectly treated as a percentile subclaim.
+   - The same rule is included in the assessment prompt; the final deterministic eligibility check remains authoritative.
+
+2. **Requested-study coverage gates the final comparison**
+   - Named-study coverage is evaluated against the core metric-bearing subclaim, not against incidental facts elsewhere in the same source.
+   - If the user explicitly requests named studies for comparison and any such work is not assessed with quote-verified, verdict-eligible evidence for the asserted metric, the overall result is forced to **Inconclusive** with the affected study named in a verdict-limitation explanation.
+   - Search targeting, a title match, a retrieved page, or a catalogue record is not described as an assessed finding.
+
+3. **Population and scoring-method context is source-verified**
+   - The assessment schema now supports optional `population_excerpt` and `methodology_excerpt` fields.
+   - Each displayed context excerpt must be an exact contiguous 8–60 word passage from that same source's retrieved page text. Missing context remains blank; it is not inferred from a title, snippet or another paper.
+   - The answer displays these excerpts as population/test-taker and evaluation/grading context, so differences between studies are visible only when the underlying passage supports them.
+
+4. **Source-level evidence is no longer duplicated in the answer**
+   - The answer formatter groups assessments by the actual evidence/source ID and renders a study once, with separate subclaim relationships and eligibility decisions underneath.
+   - Repeated identical quotations are shown once per study. Source URLs are shown once per grouped source.
+   - Evidence records now preserve whether extracted source-page text was available, separately from whether a specific quotation passed verification.
+
+### Regression coverage
+
+The added tests cover:
+- a 297-point scaled-score quotation being ineligible for a 90th-percentile subclaim while remaining available for a distinct exam-participation subclaim;
+- an explicit 90th-percentile quotation and the equivalent top-10% formulation;
+- rejection of a different percentile as support for the asserted percentile;
+- named Katz evidence that is quote-verified but metric-ineligible, alongside a Martínez page that has text but no accepted quote assessment, producing an inconclusive overall result;
+- source-verified population/methodology context and one grouped source entry across multiple subclaims.
+
+### Automated validation and acceptance
+
+GitHub Actions run [#235](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49480726495) passed **134 tests, 2 warnings**. The tested code/test head was `98b39ba9079388044b101b889f218ab5dff178d5`.
+
+This CI validates deterministic code paths and mocked integrations; it does **not** validate the user's live Gemini/Tavily keys, live source availability, or active Qdrant session. Live acceptance remains necessary. Re-run the same GPT-4 question on the feature branch and verify that:
+- Katz's 297-point quote is not counted as evidence for the 90th-percentile subclaim;
+- Martínez is either assessed from an exact source-page quotation or explicitly shown as retrieved-but-not-assessed / not verdict-eligible;
+- the overall answer remains Inconclusive if the explicitly requested study comparison is incomplete;
+- population and grading-method details appear only as exact source quotations when returned;
+- Katz and Martínez each appear once in the evidence matrix, with their subclaim decisions and source URLs traceable.
+
+**Limitations:** The percentile guard intentionally prefers an inconclusive result over deriving a percentile from a scaled score without an explicit rank/proportion statement. It does not estimate a percentile from a score alone. Deriving a percentile from a full score distribution would require a separately validated calculation with a comparable test-taker cohort and compatible grading assumptions.
+
+No changes were made to `main`, the document-ingestion pipeline, ordinary retrieval, Qdrant collections/vectors, SQLite session/checkpoint data, caches, or user credentials. This work remains isolated on `feature/claim-verification-redesign` and has not been merged.
