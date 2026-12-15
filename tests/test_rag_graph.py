@@ -1234,3 +1234,197 @@ def test_claim_answer_groups_one_study_across_subclaims_and_shows_verified_compa
         "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4389233"
     ) == 1
     assert result["turn_audit"][0]["citation_ids_in_answer"].count("W1") == 1
+
+
+def test_relevance_coverage_overrides_a_positive_boolean_when_every_part_is_missing(monkeypatch):
+    class FakeRelevance:
+        def invoke(self, messages):
+            return RelevancyDecision(
+                is_relevant=True,
+                reason="The sources discuss the topic but not the requested facts.",
+                coverage=[
+                    EvidenceCoverageItem(
+                        requested_part="exact benchmark score",
+                        status="missing",
+                        reason="No score was found.",
+                    ),
+                    EvidenceCoverageItem(
+                        requested_part="test dataset",
+                        status="missing",
+                        reason="No dataset identification was found.",
+                    ),
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "relevancy_llm", FakeRelevance())
+    result = rag_graph.relevancy_check_node({
+        "original_query": "What score did the model achieve and on which dataset?",
+        "query": "model benchmark",
+        "retrieved_docs": [
+            _doc("The paper discusses neural-network evaluation in general.", page=2)
+        ],
+    })
+
+    assert result["is_relevant"] is False
+    assert [item["status"] for item in result["evidence_coverage"]] == [
+        "missing", "missing"
+    ]
+
+
+def test_grounded_answer_validation_accepts_exact_quote_and_matching_numeric_fact(monkeypatch):
+    document = _doc(
+        "The model achieved 92.5% accuracy on the held-out test set in the benchmark.",
+        title="Research Paper",
+    )
+    context, manifest = rag_graph._prepare_answer_context([document])
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            assert "Draft answer to verify" in messages[-1]["content"]
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="The model achieved 92.5% accuracy [S1].",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=(
+                            "The model achieved 92.5% accuracy on the held-out test set in the benchmark."
+                        ),
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    result = rag_graph._validate_grounded_answer(
+        "The model achieved 92.5% accuracy [S1].",
+        "What accuracy was reported?",
+        context,
+        manifest,
+        [document],
+    )
+
+    assert result == {
+        "passed": True,
+        "status": "passed",
+        "claim_count": 1,
+        "failure_reasons": [],
+    }
+
+
+def test_grounded_answer_validation_rejects_numeric_mismatch_even_when_model_says_supported(monkeypatch):
+    document = _doc(
+        "The model achieved 92.5% accuracy on the held-out test set in the benchmark.",
+        title="Research Paper",
+    )
+    context, manifest = rag_graph._prepare_answer_context([document])
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="The model achieved 95% accuracy [S1].",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=(
+                            "The model achieved 92.5% accuracy on the held-out test set in the benchmark."
+                        ),
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    result = rag_graph._validate_grounded_answer(
+        "The model achieved 95% accuracy [S1].",
+        "What accuracy was reported?",
+        context,
+        manifest,
+        [document],
+    )
+
+    assert result["passed"] is False
+    assert "numeric_value_not_in_supporting_quote" in result["failure_reasons"]
+
+
+def test_grounded_answer_validation_rejects_quote_from_wrong_or_unmapped_source(monkeypatch):
+    document = _doc(
+        "The model achieved 92.5% accuracy on the held-out test set in the benchmark.",
+        title="Research Paper",
+    )
+    context, manifest = rag_graph._prepare_answer_context([document])
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="The model achieved 92.5% accuracy [S1].",
+                        status="supported",
+                        evidence_id="S9",
+                        evidence_excerpt=(
+                            "The model achieved 92.5% accuracy on the held-out test set in the benchmark."
+                        ),
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    result = rag_graph._validate_grounded_answer(
+        "The model achieved 92.5% accuracy [S1].",
+        "What accuracy was reported?",
+        context,
+        manifest,
+        [document],
+    )
+
+    assert result["passed"] is False
+    assert "unmapped_evidence_id" in result["failure_reasons"]
+
+
+def test_generated_answer_is_withheld_when_grounding_or_numeric_check_fails(monkeypatch):
+    emitted = []
+    document = _doc(
+        "The model achieved 92.5% accuracy on the held-out test set in the benchmark.",
+        title="Research Paper",
+    )
+
+    class FakeLLM:
+        def stream(self, messages):
+            yield SimpleNamespace(content="The model achieved 95% accuracy [S1].")
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="The model achieved 95% accuracy [S1].",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=(
+                            "The model achieved 92.5% accuracy on the held-out test set in the benchmark."
+                        ),
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    monkeypatch.setattr(rag_graph, "_emit_static_answer", emitted.append)
+    result = rag_graph.generate_answer_node({
+        "route": "retrieve",
+        "query": "model accuracy",
+        "original_query": "What accuracy did the model achieve?",
+        "is_relevant": True,
+        "rewrite_count": 0,
+        "retrieved_docs": [document],
+        "messages": [HumanMessage(content="What accuracy did the model achieve?")],
+    })
+
+    assert result["answer"].startswith("PaPEER could not verify every factual statement")
+    assert "The model achieved 95% accuracy" not in result["answer"]
+    assert result["answer_grounding_check"]["status"] == "blocked"
+    assert emitted and emitted[0].startswith("PaPEER could not verify every factual statement")
