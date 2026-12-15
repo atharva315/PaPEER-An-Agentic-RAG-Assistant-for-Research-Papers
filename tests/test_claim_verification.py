@@ -1767,7 +1767,7 @@ def test_bar_exam_verdict_cannot_be_supported_by_scaled_score_or_incomplete_name
         search_results=search_results,
         assessments=[
             _model_evidence(
-                "W1",
+                "W2",
                 relationship="supports",
                 quote=score_quote,
                 subclaim_ids=["C1", "C2"],
@@ -1779,7 +1779,7 @@ def test_bar_exam_verdict_cannot_be_supported_by_scaled_score_or_incomplete_name
 
     katz_percentile = next(
         item for item in result["claim_evidence_matrix"]
-        if item["evidence_id"] == "W1" and item.get("subclaim_ids") == ["C2"]
+        if item["evidence_id"] == "W2" and item.get("subclaim_ids") == ["C2"]
     )
     assert katz_percentile["quote_verified"] is True, (
         f"row={katz_percentile!r}; "
