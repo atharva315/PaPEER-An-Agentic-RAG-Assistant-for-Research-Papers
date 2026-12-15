@@ -764,48 +764,70 @@ PR #9 was squash-merged into \`main\` as \`28d7c7006bd1c588cad143c1a75cad101abd9
 
 ## 17. Task 3 — evidence-led claim-verification redesign
 
-**Active branch:** \`feature/claim-verification-redesign\`  
-**Base:** Task 2 merge commit \`28d7c7006bd1c588cad143c1a75cad101abd98a9\`  
-**Status:** Current implementation and regression suite are complete for this iteration. GitHub Actions run [#153](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49342504201) passed **97 tests, 2 warnings**. The branch is not merged; owner local and live validation are still required.
+**Active branch:** `feature/claim-verification-redesign`  
+**Base at branch creation:** Task 2 merge commit `28d7c7006bd1c588cad143c1a75cad101abd98a9`  
+**Current feature HEAD:** `5ab540c7b1cbaca506ff689e014fead54385e830` (documentation-only commit)  
+**Latest code/test HEAD:** `33b8af5f40ecd96386c22ea03589188bc40cc83c`  
+**Automated validation:** GitHub Actions run [#238](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49481833357) completed successfully: **135 tests passed, 2 warnings**. The workflow compiles the application/tests and runs `pytest -q tests/`.  
+**Status:** The bounded implementation and deterministic regression suite for this iteration are complete. Owner local/live validation with the existing Gemini, Tavily and Qdrant configuration remains mandatory. This branch is not merged.
 
-### Diagnosis of the old verifier
+### Diagnosis and implementation
 
-The old \`verify_claim_node\` made only two broad searches (general web and arXiv) and used one structured Gemini synthesis. It did not first retrieve the exact original claim passage from the active session's Qdrant collection. It could rely on thin search snippets, lacked explicit evidence relationships for support/contradiction/qualification/reproduction/failure-to-reproduce, and did not break compound claims into independently testable subclaims. Source-ID mapping proved that a record was returned, not that it contained the evidence used for the verdict. An empty search could be misread as “not superseded” or “still valid”, which is not a valid inference.
+The old `verify_claim_node` made two broad searches and used one structured Gemini synthesis. It did not reliably retrieve the original claim passage from the active session's Qdrant collection, could assess thin snippets, lacked explicit evidence relationships and compound subclaims, and could over-interpret empty search results.
 
-### Current implementation
+The replacement `backend/claim_verification.py` orchestrates claim extraction, active-session source retrieval, external discovery, evidence validation, source/subclaim matrix construction, requested-study coverage and deterministic verdict calculation.
 
-- A separate \`backend/claim_verification.py\` orchestrates claim extraction, original-source retrieval, external discovery, evidence validation, evidence-matrix construction and deterministic verdict calculation.
-- \`backend/models.py\` defines structured contracts for claim scope, subclaims, source assessments and the overall assessment.
-- Qdrant retrieval is read-only and uses only the active session's existing collection. A collection-existence guard prevents creating a missing collection. An optional focused second retrieval runs only after a testable claim has been extracted.
-- Claim scope includes paper identity, dataset, model/method/version, metric, baseline, conditions and time scope where grounded. Generic validity instructions are not accepted as propositions. Paraphrases must preserve numerical anchors and at least 70% of textual content anchors from the original passage. Subclaim IDs are reassigned sequentially and duplicate subclaim text is removed.
-- Four focused Tavily Basic searches cover original paper/claim, independent reproduction, contradictory/qualifying evidence and subsequent work. Search results are interleaved across categories before the ten-source cap. The assessment context interleaves active-session documents and web results.
-- Source mirrors are grouped by DOI/arXiv identity or normalized URL. A passage copied into an uploaded secondary paper without a matching original title/DOI/arXiv identity is marked as an unconfirmed original-source candidate, not accepted as the original paper.
-- Evidence can affect the verdict only when the evidence ID is known, it maps to a valid subclaim, and a verbatim contiguous 8–35-word quotation exists in that exact source's extracted page text. Snippets are discovery-only.
-- The original paper can establish what it claimed, but cannot independently confirm itself. Per-subclaim summaries are deterministic, not free-form model prose. The final verdict is derived from validated direct evidence, not copied from the model's overall verdict.
-- Verdicts are \`supported\`, \`contradicted\`, \`partially_supported\` or \`inconclusive\`. Empty results, failed extraction, tool errors, missing raw content or lack of later papers never establish that the original claim remains true.
-- Source publication-type labels use exact host/subdomain boundaries. They remain cautious: a publisher-hosted record is not automatically proof of peer review or acceptance.
-- Existing session/thread IDs, SQLite checkpoint format, Qdrant vectors/point IDs/collections, ingestion, ordinary retrieval and streaming are not redesigned. Full fetched page text is not persisted in checkpoints; only bounded metadata and excerpts are retained.
+The current implementation includes:
 
-### Regression coverage
+- Active-session Qdrant retrieval only. It checks whether the existing session collection exists before searching and does not create a missing collection or write/modify Qdrant points.
+- Structured claim scope covering paper identity, dataset, model/method/version, metric, baseline/comparator, conditions and time scope where grounded. Generic instructions are not accepted as testable propositions; paraphrases must preserve numerical anchors and sufficient textual anchors from the original source passage.
+- Four focused Tavily Basic searches, interleaved source allocation, raw page-content requests, DOI/arXiv/source identity handling and duplicate-source consolidation.
+- Source-specific evidence assessments with known evidence IDs, valid subclaim IDs, directness/study-design checks and exact contiguous 8–35-word quotations from the corresponding source's extracted page text. Search snippets alone cannot determine a verdict.
+- Original-source passages are distinguished from independent later evidence. Secondary-source copies are not silently promoted to the original paper.
+- Per-source/per-subclaim rows, duplicate/conflict handling, deterministic subclaim outcomes and conservative `supported`, `contradicted`, `partially_supported` or `inconclusive` verdicts.
+- Named-study discovery/assessment coverage. An explicitly requested study that is not assessed with quote-verified, verdict-eligible evidence for the asserted metric forces an inconclusive comparison.
+- Claim-metric alignment. In particular, a scaled score or point total cannot support a percentile/rank subclaim unless the quoted evidence explicitly states a compatible percentile/rank or equivalent top/bottom proportion. A different numeric percentile cannot be accepted as supporting the asserted percentile.
+- Source-verified population and methodology excerpts, plus grouped answer formatting so one source is displayed once with its separate subclaim assessments.
+- Core-metric verdict aggregation. Ancillary facts cannot lift an inconclusive central metric claim, while explicit baseline/comparator components are retained in the core comparison.
 
-The new \`tests/test_claim_verification.py\` covers active-session Qdrant isolation, original claim passage retrieval, focused second search, four Tavily Basic searches, source-mirror identity, source-budget interleaving, balanced evidence context, original-source candidate handling, claim/scope validation, generic instruction rejection, numeric anchors, unique subclaim IDs, valid/invalid exact quotes, snippet-only discovery, deterministic subclaim summaries, source-host boundaries, failure/no-result behavior and calibrated verdicts. \`tests/test_rag_graph.py\` also covers route selection, graph integration, answer formatting, citations and audit behavior.
+See `CLAIM_VERIFICATION_DESIGN.md` for the detailed data flow, eligibility rules, known limitations and acceptance criteria.
 
-GitHub Actions run #153 passed 97 tests with 2 warnings. This is mocked/automated validation; it does not test the owner's live Gemini, Tavily or Qdrant accounts and does not prove the semantic correctness of model interpretations.
+### Latest regression coverage and automated validation
 
-### Required owner validation before merge
+The regression suite includes the GPT-4 Uniform Bar Examination case:
 
-1. Inspect the Windows working tree before switching branches; stop and inspect if there are local changes.
-2. Fetch and check out this feature branch without force-resetting or deleting anything.
-3. Run \`uv run --no-sync pytest -q tests/\`.
-4. Start the application with existing credentials, sessions and Qdrant collection data. Do not re-upload indexed documents.
-5. Exercise known claims with supporting, contradictory, qualifying and inconclusive later evidence.
-6. Inspect Graph State fields \`claim_scope\`, \`claim_evidence_matrix\`, \`claim_subclaim_outcomes\`, \`claim_coverage\`, \`verification_trace\`, \`citation_manifest\` and \`turn_audit\`.
-7. Open the actual source URLs and inspect exact quotations, paper identity, publication/version status, study type and experimental comparability. Confirm a missing result stays inconclusive.
-8. Check latency, session isolation and preservation of existing SQLite/Qdrant data.
+- A 297-point scaled-score quotation is quote-verified but is not verdict-eligible for the 90th-percentile subclaim.
+- A separate exam-participation fact does not make the percentile claim appear supported.
+- An explicit compatible percentile or top-decile quotation can pass the metric-alignment gate; a different percentile cannot be accepted as supporting evidence.
+- Katz evidence that is quote-verified but metric-ineligible, together with Martínez page text that has no accepted quote assessment, leaves the explicitly requested comparison inconclusive.
+- Requested-study coverage reports the difference between not found, catalogue/search-only, page text without an accepted quotation, quote-verified but ineligible, and assessed/eligible evidence.
+- Grouped source output retains distinct subclaim relationships without presenting one study as multiple independent sources.
+- Overall verdict aggregation filters to core metric-bearing subclaims while preserving explicit baseline/comparator components.
+
+Run #238 is mocked/automated validation. It does not test the owner's live Gemini/Tavily credentials, guarantee that live search will return every named paper, establish that the retrieved sources are comparable, or prove that a model-proposed semantic relationship is correct.
+
+### Required owner live acceptance before merge
+
+1. Inspect the Windows working tree with `git status --short --branch`; stop and inspect any local changes before switching or pulling.
+2. Fetch and check out `feature/claim-verification-redesign` without force-resetting, deleting files, or overwriting local work.
+3. Run `uv run --no-sync pytest -q tests/` locally.
+4. Start the app using the existing credentials, sessions and Qdrant data. Do not re-upload already indexed documents.
+5. Repeat the exact GPT-4 / Uniform Bar Examination question used in the regression case.
+6. Confirm Katz's scaled-score quotation is not counted for the 90th-percentile subclaim.
+7. Confirm Martínez is either assessed from an exact source-page quotation or explicitly shown as retrieved-but-not-assessed / not verdict-eligible.
+8. Confirm the overall comparison remains Inconclusive if either explicitly requested named study lacks eligible evidence for the asserted metric.
+9. Inspect `claim_scope`, `claim_evidence_matrix`, `claim_subclaim_outcomes`, `claim_coverage`, `verification_trace`, `citation_manifest` and `turn_audit`. Verify source IDs, URLs, quotations and each study's subclaim decisions.
+10. Open the actual source pages and manually compare the quoted population, test administration, scoring methodology, publication/version status and study design. Quote provenance alone does not prove semantic entailment or comparability.
+11. Check latency, session isolation and preservation of existing SQLite and Qdrant data.
+
+### Branch safety and merge gate
+
+At the time of this handoff update, GitHub reports the feature branch as **124 commits ahead and 17 commits behind** the current `main` comparison point. The feature branch has not been merged and there is no Task 3 pull request. Do not merge, rebase, force-push, or reset based only on those ahead/behind counts. First inspect the commit graph and reconcile the branch with the current main history without losing Task 3 changes. Keep `main` unchanged until the owner accepts local/live results and the branch history has been safely reconciled.
+
+No Task 3 work changes the ingestion pipeline, ordinary retrieval, Qdrant collections/vectors/point IDs, SQLite session/checkpoint data, existing user credentials or stored session documents.
 
 ### Known limitation
 
-Verbatim quote matching proves provenance only: it shows that the words occur in returned text. It does not prove that the source semantically entails Gemini's proposed support/contradiction/qualification relationship. High-impact claims still require human inspection of the original passages and study conditions. Search is not exhaustive; missing records or metadata must remain visible as uncertainty.
+Exact quotation validation proves provenance, not semantic entailment. Gemini still proposes whether a passage supports, contradicts or qualifies a subclaim. Study comparability, population, methods, publication status and interpretation require manual source inspection for high-impact claims. Tavily discovery is not exhaustive; missing records or metadata must remain visible as uncertainty.
 
-Do not create a PR or merge to \`main\` until the owner accepts local and live results.
-
+Do not create a PR or merge to `main` until the owner accepts local and live results.
