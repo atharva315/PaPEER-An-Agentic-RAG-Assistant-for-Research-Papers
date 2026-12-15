@@ -62,7 +62,7 @@ The owner has approved a prompt-quality improvement cycle on branch `feature/pro
 
 Scope and implementation details are in PROMPT_QUALITY.md. The branch refines retrieval, relevance, query rewrite, grounded-answer and claim-evidence assessment prompts; adds a dedicated direct-answer prompt; and hardens the /btw prompts by separating untrusted web result data from system instructions. Existing router, strict web-only tool boundary, claim-scope extraction, citation-only repair, visual analysis and session-naming prompts were reviewed and retained.
 
-The branch includes prompt-contract regression tests. It is not yet merged and has not yet passed branch CI or live Gemini/Tavily acceptance. Do not claim improved answer accuracy until the same-question live comparison against main is completed.
+The branch includes prompt-contract regression tests. GitHub Actions PR run #262 passed 150 tests (2 warnings), including compileall, Qdrant SDK/BM25 checks and parser-import smoke tests. The branch is not merged, and live Gemini/Tavily acceptance remains outstanding. Do not claim improved answer accuracy until the same-question live comparison against main is completed.
 
 The next task after this cycle should be selected by the owner. Do not infer or implement another improvement without explicit scope and acceptance criteria.
 
