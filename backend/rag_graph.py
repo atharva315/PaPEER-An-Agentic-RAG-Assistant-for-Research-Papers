@@ -1823,7 +1823,7 @@ def _numeric_fact_tokens(value: str) -> set[tuple[str, str]]:
         re.IGNORECASE,
     )
     day_first = re.compile(
-        rf"\b(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+"
+        rf"\b(?P<day>\d{{1,2}})(?:st|nd|rd|th)?\s+"
         rf"(?P<month>{month_regex})\.?[,]?\s+"
         r"(?P<year>\d{4})\b",
         re.IGNORECASE,
