@@ -232,7 +232,8 @@ def _is_non_factual_generation_request(query: str) -> bool:
     a paragraph beginning with 'What is softmax?'); that does not turn translation or
     proofreading into a request to research those facts.
     """
-    text = re.sub(r"\s+", " ", str(query or "")).strip().lower()
+    raw_text = str(query or "").strip().lower()
+    text = re.sub(r"\s+", " ", raw_text).strip()
     if not text:
         return False
 
@@ -244,7 +245,8 @@ def _is_non_factual_generation_request(query: str) -> bool:
     )
     # The first colon/newline separates a task instruction from its supplied
     # payload. Only inspect the instruction when checking for mixed factual work.
-    instruction = re.split(r"[:\n]", text, maxsplit=1)[0].strip()
+    instruction = re.split(r"[:\n]", raw_text, maxsplit=1)[0]
+    instruction = re.sub(r"\s+", " ", instruction).strip()
 
     transform_match = re.match(
         r"^(?:please\s+)?(?:rewrite|rephrase|paraphrase|translate|proofread|polish|"
