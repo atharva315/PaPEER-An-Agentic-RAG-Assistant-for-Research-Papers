@@ -757,6 +757,7 @@ def web_search(
     ]
 
 MAX_TAVILY_RAW_CONTENT_CHARS = 12_000
+MAX_RAW_WEB_CONTEXT_CHARS = 3_200
 
 RETRIEVAL_TOOLS = [retrieve_from_vectorstore, web_search]
 RETRIEVAL_TOOL_CHOICE = "auto"
@@ -1632,12 +1633,18 @@ def _prepare_answer_context(docs: list[Document]) -> tuple[str, list[dict]]:
             if (doc.metadata or {}).get("chunk_index") is not None
             else ""
         )
+        metadata = doc.metadata or {}
+        evidence_limit = (
+            MAX_RAW_WEB_CONTEXT_CHARS
+            if metadata.get("raw_content_available") is True
+            else 1800
+        )
         context_parts.append(
             f"[{source['citation_id']}] Title: {source['title']}\n"
             f"Source: {source.get('source') or source.get('url') or 'unknown source'}"
             f"{section_text}{page_text}{chunk_text}\n"
             f"Content type: {source['element_type']}\n"
-            f"Evidence:\n{doc.page_content[:1800].strip()}"
+            f"Evidence:\n{doc.page_content[:evidence_limit].strip()}"
         )
 
     if len(unique_docs) > len(selected_docs):
