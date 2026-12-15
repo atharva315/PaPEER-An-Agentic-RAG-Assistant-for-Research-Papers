@@ -870,11 +870,25 @@ def _preferred_url(urls: list[str], content_urls: list[str] | None = None) -> st
 
 
 def _publication_source_type(url: str) -> str:
-    host = urlsplit(str(url or "")).hostname or ""
-    host = host.casefold().rstrip(".")
+    parts = urlsplit(str(url or ""))
+    host = (parts.hostname or "").casefold().rstrip(".")
+    path_segments = {
+        segment.casefold().replace("_", "-")
+        for segment in parts.path.split("/")
+        if segment
+    }
 
     def is_domain_or_subdomain(domain: str) -> bool:
         return host == domain or host.endswith(f".{domain}")
+
+    # University and institutional newsrooms often report study findings but
+    # are not the underlying empirical paper. Classify these before the broad
+    # .edu/.ac.uk repository rule below.
+    if path_segments.intersection({
+        "news", "newsroom", "press", "press-release", "press-releases",
+        "media", "media-release", "news-and-events",
+    }):
+        return "institutional news/press release; secondary summary, not a primary research-paper record"
 
     if (
         is_domain_or_subdomain("arxiv.org")
@@ -1818,8 +1832,20 @@ def _assessment_prompt(scope: dict, evidence_records: list[dict]) -> str:
     )
 
 
-def _detect_secondary_source(title: str, content: str) -> str | None:
-    """Detect explicit review/survey identity independently of the model label."""
+def _detect_secondary_source(title: str, content: str, url: str = "") -> str | None:
+    """Detect reviews and institutional news summaries independently of model labels."""
+    parts = urlsplit(str(url or ""))
+    path_segments = {
+        segment.casefold().replace("_", "-")
+        for segment in parts.path.split("/")
+        if segment
+    }
+    if path_segments.intersection({
+        "news", "newsroom", "press", "press-release", "press-releases",
+        "media", "media-release", "news-and-events",
+    }):
+        return "secondary_summary"
+
     title_text = _normalise_text(title)
     title_patterns = (
         r"^(?:(?:a|an) )?(?:systematic|scoping|narrative|literature) review\b",
@@ -2434,6 +2460,7 @@ def run_claim_verification(
         secondary_source_signal = _detect_secondary_source(
             str(source.get("title") or ""),
             str(source.get("content") or ""),
+            str(source.get("url") or ""),
         )
         if secondary_source_signal:
             # Source title/abstract evidence overrides a model label that may
@@ -2475,8 +2502,8 @@ def run_claim_verification(
                 )
             elif secondary_source_signal:
                 eligibility_reason = (
-                    "The source title or opening text identifies a review/survey; it is retained for context "
-                    "but cannot determine the verdict."
+                    "The source is identified as secondary material (for example, a review or institutional "
+                    "news/press summary); it is retained for context but cannot determine the verdict."
                 )
             elif study_design not in _VERDICT_ELIGIBLE_STUDY_DESIGNS:
                 eligibility_reason = (
