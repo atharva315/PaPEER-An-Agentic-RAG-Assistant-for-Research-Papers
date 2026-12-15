@@ -323,7 +323,7 @@ def _normalise_paper_title(value: str) -> str:
     )
     if has_ssrn_byline:
         title = re.sub(
-            r"\s+by\s+[a-z][a-z0-9'’.-]*(?:\s+[a-z][a-z0-9'’.-]*){0,2}\s*$",
+            r"\s+by\s+[\w'’.-]+(?:\s+[\w'’.-]+){0,2}\s*$",
             "",
             title,
             flags=re.IGNORECASE,
