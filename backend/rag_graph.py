@@ -1871,6 +1871,7 @@ def _build_turn_audit_record(
     citation_body: str | None = None,
     citation_repair_attempted: bool = False,
     citation_repair_succeeded: bool | None = None,
+    grounding_check: dict | None = None,
 ) -> dict:
     # Do not mistake source IDs printed in PaPEER's appended source map for
     # inline citations emitted by the answer model.
@@ -1911,6 +1912,8 @@ def _build_turn_audit_record(
         "rewrite_count": int(state.get("rewrite_count") or 0),
         "is_relevant": state.get("is_relevant"),
         "relevance_reason": state.get("relevance_reason"),
+        "evidence_coverage": list(state.get("evidence_coverage") or [])[:10],
+        "answer_grounding_check": dict(grounding_check or state.get("answer_grounding_check") or {}),
         "document_retrieval_trace": _collect_document_retrieval_traces(
             state.get("retrieved_docs") or []
         ),
