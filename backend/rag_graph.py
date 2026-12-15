@@ -224,6 +224,25 @@ def _requires_web_only_search(query: str) -> bool:
     return any(re.search(pattern, text) for pattern in patterns)
 
 
+def _references_active_document(query: str, available_documents: list[str] | None) -> bool:
+    """Detect an explicit reference to a document loaded in the active chat."""
+    if not available_documents:
+        return False
+
+    normalized_query = re.sub(r"\s+", " ", str(query or "")).strip().casefold()
+    for title in available_documents:
+        normalized_title = re.sub(r"\s+", " ", str(title or "")).strip().casefold()
+        if len(normalized_title) >= 6 and normalized_title in normalized_query:
+            return True
+
+    return bool(re.search(
+        r"\b(?:uploaded|attached|local|this|that|the|my)\s+"
+        r"(?:pdf|document|file|paper|manual|policy|contract|report|book|"
+        r"spreadsheet|presentation)\b",
+        normalized_query,
+    ))
+
+
 def _is_non_factual_generation_request(query: str) -> bool:
     """Allow ungrounded generation only for user-supplied text transformations or fiction.
 
@@ -295,17 +314,22 @@ def router_node(state: RAGState) -> dict:
     })
     route = decision.route
     web_grounding_mode = False
-    is_bounded_generation_request = _is_non_factual_generation_request(query)
+    references_active_document = _references_active_document(query, available_documents)
+    is_bounded_generation_request = (
+        _is_non_factual_generation_request(query)
+        and not references_active_document
+    )
     if is_bounded_generation_request:
         # These transformations/creative tasks are allow-listed by explicit
         # task wording and do not require knowledge retrieval. Do not let a
         # probabilistic router turn them into unnecessary Qdrant/Tavily calls.
         route = "direct_answer"
     elif route == "direct_answer":
-        # General knowledge is still factual. Search it and validate the final
-        # answer against returned evidence instead of relying on model memory.
+        # If the user refers to a source loaded in this chat, retrieve from that
+        # session's Qdrant collection. Otherwise general factual knowledge is
+        # searched on the web without consulting unrelated uploaded files.
         route = "retrieve"
-        web_grounding_mode = True
+        web_grounding_mode = not references_active_document
 
     route_status = {
         "retrieve": (
