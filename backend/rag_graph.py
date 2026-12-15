@@ -1880,10 +1880,12 @@ def _answer_assertion_units(answer: str) -> list[str]:
         line = re.sub(r"[*_`]", "", line).strip()
         if not line:
             continue
-        # A markdown table row is checked by numeric/unit validation; prose rows
-        # are checked here as one combined assertion unit.
+        # Treat a markdown table row as one assertion unit after removing
+        # cell separators; table headers are naturally ignored as too short.
         if "|" in line:
-            continue
+            line = " ".join(
+                cell.strip() for cell in line.strip("|").split("|") if cell.strip()
+            )
         for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", line):
             sentence = sentence.strip()
             content_tokens = {
