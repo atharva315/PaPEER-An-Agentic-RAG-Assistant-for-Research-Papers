@@ -558,9 +558,10 @@ def test_vector_search_scopes_source_title_with_bounded_client_side_post_filter(
 
 def test_vector_search_source_scope_returns_empty_when_title_not_in_candidates(monkeypatch):
     captured = {}
+    unrelated = _doc("Research evidence.", title="Research Paper")
     _mock_hybrid_qdrant_search(
         monkeypatch,
-        [_doc("Research evidence.", title="Research Paper")],
+        [[unrelated for _ in range(24)]],
         captured,
     )
 
@@ -583,9 +584,11 @@ def test_vector_search_expands_source_scoped_candidates_when_initial_pool_misses
     captured = {}
     target = _doc("Exact policy reimbursement threshold evidence.", title="Policy Manual", page=14)
     unrelated = _doc("Unrelated research evidence.", title="Research Paper", page=9)
+    initial_pool = [unrelated for _ in range(24)]
+    expanded_pool = [unrelated for _ in range(23)] + [target]
     _mock_hybrid_qdrant_search(
         monkeypatch,
-        [[unrelated], [unrelated, target]],
+        [initial_pool, expanded_pool],
         captured,
     )
 
