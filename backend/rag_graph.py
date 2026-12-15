@@ -494,6 +494,7 @@ def retrieve_from_vectorstore(
             f"({index_status}); "
             f"candidate limit per retriever={retrieval_trace.get('candidate_limit_per_retriever')}; "
             f"final result limit={retrieval_trace.get('requested_result_count')}"
+            f"{'; initial title-scoped pool expanded once' if retrieval_trace.get('candidate_pool_expanded') else ''}"
             f"{source_filter_text}.\n\n"
         )
 
@@ -2459,6 +2460,8 @@ def _collect_document_retrieval_traces(docs: list[Document] | None) -> list[dict
                     "bm25_payload_field",
                     "bm25_index_created",
                     "candidate_limit_per_retriever",
+                    "initial_candidate_limit",
+                    "candidate_pool_expanded",
                     "requested_result_count",
                     "source_title_filter",
                     "source_filter_mode",
