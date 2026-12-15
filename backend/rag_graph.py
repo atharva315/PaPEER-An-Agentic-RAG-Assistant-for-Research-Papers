@@ -30,8 +30,14 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 from tavily import TavilyClient
 
-from backend.models import ClaimVerificationResult, RelevancyDecision, RouterDecision
-from backend.vector_store import search as vs_search
+from backend.models import (
+    ClaimScopeExtraction,
+    ClaimVerificationAssessment,
+    RelevancyDecision,
+    RouterDecision,
+)
+from backend.claim_verification import run_claim_verification
+from backend.vector_store import get_collection_name, qdrant_client, search as vs_search
 
 
 
@@ -77,8 +83,18 @@ class RAGState(MessagesState):
     retrieved_docs: list[Document]
     retrieval_attempts: int
     claim_verdict: str | None
+    claim_verdict_code: str | None
+    claim_verdict_summary: str | None
+    claim_assessment_summary: str | None
     claim_source: str | None
-    superseding_papers: list[dict] | None
+    claim_scope: dict
+    claim_subclaim_outcomes: list[dict]
+    claim_evidence_matrix: list[dict]
+    claim_coverage: dict
+    claim_document_manifest: list[dict]
+    claim_external_manifest: list[dict]
+    claim_model_limitations: list[str]
+    related_papers: list[dict]
     verification_results: list[dict]
     verification_queries: list[str]
     verification_trace: list[dict]
@@ -106,8 +122,14 @@ ROUTER_PROMPT = ChatPromptTemplate.from_messages([
         "or document-specific facts, prefer retrieve even when the question does not explicitly say "
         "'according to the document'. This route can use Qdrant for uploaded material and Tavily "
         "for current or supplementary web information.\n\n"
-        "verify_claim: Choose only when the user explicitly asks whether a paper claim or finding "
-        "is still valid, has been superseded, or has been challenged by later research.\n\n"
+        "verify_claim: Choose when the user asks to verify, test, check, assess or challenge a "
+        "specific empirical or factual claim, result, metric or conclusion from a research paper. "
+        "This includes asking whether the result is true, accurate, supported by later evidence, "
+        "independently reproduced, contradicted, qualified, has failed to reproduce, has been "
+        "superseded, or still holds. The user does not need to use the exact phrase 'still valid'. "
+        "Use this route when the task is to evaluate the research proposition itself, not merely "
+        "to explain, summarize or locate a passage. Preserve the uploaded paper context when "
+        "available; the verifier will inspect the active session's original passage and later work.\n\n"
         "direct_answer: Choose only for stable general-knowledge questions that are clearly "
         "independent of the uploaded documents and do not need current information. Examples: "
         "'What is softmax?' or 'Explain backpropagation'. Do not use direct_answer merely because "
@@ -194,7 +216,7 @@ def router_node(state: RAGState) -> dict:
     })
     route_status = {
         "retrieve": "Finding supporting evidence in your papers or the web…",
-        "verify_claim": "Checking recent research and arXiv results…",
+        "verify_claim": "Checking the original claim and later research evidence…",
         "direct_answer": "Generating a direct answer…",
     }
     _emit_chat_status(route_status.get(decision.route, "Preparing your answer…"))
@@ -974,128 +996,40 @@ def query_rewrite_node(state: RAGState) -> dict:
         "relevance_reason": None,
     }
 
-CLAIM_ANALYSIS_PROMPT = (
-    "You are a research fact-checker. Given a specific claim from a research paper and "
-    "a set of web and arXiv search results, assess only what those results support.\n"
-    "1. Determine whether a returned later study directly supports, challenges, updates, or "
-    "supersedes the exact claim.\n"
-    "2. Identify up to 3 papers from the provided results that directly address the claim.\n\n"
-    "Rules:\n"
-    "- Use ONLY titles and URLs that appear verbatim in the provided search results.\n"
-    "- Prefer arXiv paper links when multiple returned URLs represent the same paper.\n"
-    "- Topic overlap is not direct evidence. A paper about dynamic knowledge graphs generally "
-    "does not test a specific relation-path-length finding unless its returned evidence says so.\n"
-    "- Do not infer support, contradiction, or supersession from the absence of a search result.\n"
-    "- If no returned study directly examines the exact claim, describe the result as "
-    "'inconclusive from the returned search results'; do not claim the original finding is confirmed.\n"
-    "- For each paper that directly addresses the claim, write one sentence explaining the "
-    "specific relationship to the claim, based only on the supplied result.\n"
-    "- verdict_summary should be 1-2 evidence-calibrated sentences suitable for display."
-)
+def _session_collection_exists(session_id: str) -> bool:
+    """Check the existing per-session collection without creating or mutating it."""
+    return bool(qdrant_client.collection_exists(get_collection_name(session_id)))
 
-verification_llm = agent_llm.with_structured_output(
-    ClaimVerificationResult,
-    method="json_schema",
-)
+
+def _search_existing_session_collection(**kwargs):
+    """Reuse Task 2 hybrid search without allowing it to create a missing collection."""
+    return vs_search(**kwargs, create_collection_if_missing=False)
 
 
 def verify_claim_node(state: RAGState) -> dict:
-    claim = state.get("original_query") or content_to_text(state["messages"][-1].content)
-    tavily_client = TavilyClient(api_key=TAVILY_API_KEY)
-
-    general_query = f"recent research superseding: {claim[:200]}"
-    arxiv_query = f"site:arxiv.org {claim[:200]}"
-
-    _emit_chat_status("Searching recent research for studies addressing the claim…")
-    general_results = tavily_client.search(
-        general_query,
-        max_results=5,
-    ).get("results", [])
-    _emit_chat_status("Checking arXiv for relevant research papers…")
-    arxiv_results = tavily_client.search(
-        arxiv_query,
-        max_results=5,
-    ).get("results", [])
-
-    _emit_chat_status("Assessing the returned research records…")
-    verification_results = _normalise_verification_results(general_results, arxiv_results)
-    verification_manifest = _build_external_citation_manifest(verification_results)
-
-    def unique_result_count(results: list[dict]) -> int:
-        identities = {
-            _external_source_identity(
-                str(item.get("url") or ""),
-                str(item.get("title") or ""),
-                str(item.get("content") or item.get("snippet") or ""),
-            )
-            for item in results
-            if item.get("url")
-        }
-        return len(identities)
-
-    verification_trace = [
-        {
-            "provider": "Tavily",
-            "search_type": "general_web",
-            "query": general_query,
-            "raw_result_count": len(general_results),
-            "usable_unique_source_count": unique_result_count(general_results),
-            "combined_unique_source_count": len(verification_results),
-        },
-        {
-            "provider": "Tavily",
-            "search_type": "arxiv_targeted",
-            "query": arxiv_query,
-            "raw_result_count": len(arxiv_results),
-            "usable_unique_source_count": unique_result_count(arxiv_results),
-            "combined_unique_source_count": len(verification_results),
-        },
-    ]
-
-    lines = []
-    for entry in verification_manifest:
-        other_urls = [
-            url for url in (entry.get("source_urls") or [])
-            if url and url != entry.get("url")
-        ]
-        lines.append(
-            f"[{entry['citation_id']}] Search types: {', '.join(entry.get('search_types') or [])}\n"
-            f"Title: {entry['title']}\n"
-            f"URL: {entry['url']}\n"
-            f"Other returned URL variants: {', '.join(other_urls)}\n"
-            f"Published date: {entry.get('published_date') or 'Not provided by search result'}\n"
-            f"Snippet: {entry.get('snippet') or 'No snippet provided'}\n"
-        )
-
-    context = "\n".join(lines) if lines else "No usable web results with URLs were returned."
-    if verification_results:
-        result: ClaimVerificationResult = verification_llm.invoke([
-            {
-                "role": "user",
-                "content": (
-                    f"{CLAIM_ANALYSIS_PROMPT}\n\n"
-                    f"Claim to verify:\n{claim}\n\n"
-                    f"Search Results (source IDs map to the exact grouped result records):\n{context}"
-                ),
-            }
-        ])
-        papers_dicts = [paper.model_dump() for paper in result.superseding_papers[:3]]
-        verdict = result.verdict_summary
-    else:
-        papers_dicts = []
-        verdict = (
-            "Inconclusive: the verification searches returned no usable web results, "
-            "so the claim could not be assessed."
-        )
-
-    return {
-        "claim_verdict": verdict,
-        "claim_source": papers_dicts[0]["url"] if papers_dicts else None,
-        "superseding_papers": papers_dicts,
-        "verification_results": verification_results,
-        "verification_queries": [general_query, arxiv_query],
-        "verification_trace": verification_trace,
-    }
+    """Run source-grounded claim extraction, evidence discovery and calibrated assessment."""
+    _emit_chat_status("Starting claim verification against the original source and later research…")
+    claim_extraction_llm = llm.with_structured_output(
+        ClaimScopeExtraction,
+        method="json_schema",
+    )
+    assessment_llm = agent_llm.with_structured_output(
+        ClaimVerificationAssessment,
+        method="json_schema",
+    )
+    return run_claim_verification(
+        state,
+        claim_extraction_llm=claim_extraction_llm,
+        assessment_llm=assessment_llm,
+        tavily_client_factory=TavilyClient,
+        tavily_api_key=TAVILY_API_KEY,
+        qdrant_search=_search_existing_session_collection,
+        qdrant_collection_exists=_session_collection_exists,
+        dedupe_docs=_dedupe_docs,
+        document_manifest_builder=_build_document_citation_manifest,
+        group_docs_for_citations=_group_docs_for_citations,
+        external_manifest_builder=_build_external_citation_manifest,
+    )
 
 
 def _normalise_external_url(url: str) -> str:
@@ -1360,12 +1294,36 @@ def _format_source_map_entry(entry: dict) -> str:
     title = _clean_source_value(entry.get("title"), 300) or "Untitled source"
     details: list[str] = []
 
-    if entry.get("section"):
-        details.append(f"section {entry['section']}")
-    if entry.get("page") is not None:
-        details.append(f"page {entry['page']}")
-    if entry.get("element_type"):
-        details.append(str(entry["element_type"]))
+    source_locations = list(entry.get("source_locations") or [])
+    if source_locations:
+        pages = list(dict.fromkeys(
+            item.get("page")
+            for item in source_locations
+            if item.get("page") is not None
+        ))
+        sections = list(dict.fromkeys(
+            str(item.get("section")).strip()
+            for item in source_locations
+            if str(item.get("section") or "").strip()
+        ))
+        element_types = list(dict.fromkeys(
+            str(item.get("element_type")).strip()
+            for item in source_locations
+            if str(item.get("element_type") or "").strip()
+        ))
+        if pages:
+            details.append("pages " + ", ".join(str(value) for value in pages))
+        if sections:
+            details.append("sections " + " | ".join(sections[:6]))
+        if element_types:
+            details.append("elements " + ", ".join(element_types[:4]))
+    else:
+        if entry.get("section"):
+            details.append(f"section {entry['section']}")
+        if entry.get("page") is not None:
+            details.append(f"page {entry['page']}")
+        if entry.get("element_type"):
+            details.append(str(entry["element_type"]))
 
     if entry.get("source_kind") == "web" or entry.get("url"):
         if entry.get("published_date"):
@@ -1689,6 +1647,22 @@ def _build_turn_audit_record(
         "tool_trace": tool_trace,
         "verification_queries": list(state.get("verification_queries") or []),
         "verification_trace": list(state.get("verification_trace") or []),
+        "claim_verdict_code": state.get("claim_verdict_code"),
+        "claim_scope": dict(state.get("claim_scope") or {}),
+        "claim_subclaim_outcomes": list(state.get("claim_subclaim_outcomes") or [])[:6],
+        "claim_evidence_matrix": [
+            {
+                key: item.get(key)
+                for key in (
+                    "evidence_id", "title", "url", "source_kind", "relationship",
+                    "directness", "subclaim_ids", "evidence_excerpt", "quote_verified",
+                    "verdict_eligible", "verdict_eligibility_reason", "study_design",
+                    "published_date", "publication_source_type",
+                )
+            }
+            for item in (state.get("claim_evidence_matrix") or [])[:12]
+        ],
+        "claim_coverage": dict(state.get("claim_coverage") or {}),
         "retrieval_attempts": int(state.get("retrieval_attempts") or 0),
         "rewrite_count": int(state.get("rewrite_count") or 0),
         "is_relevant": state.get("is_relevant"),
@@ -1786,67 +1760,296 @@ def generate_answer_node(state: RAGState) -> dict:
                 answer = "I couldn't generate an answer from the retrieved evidence."
 
     elif route == "verify_claim":
-        verdict = state.get("claim_verdict") or (
-            "Inconclusive: no verification verdict was returned."
+        scope = state.get("claim_scope") or {}
+        verdict_code = state.get("claim_verdict_code") or "inconclusive"
+        verdict = str(state.get("claim_verdict") or verdict_code.replace("_", " ").title())
+        verdict_summary = str(state.get("claim_verdict_summary") or (
+            "The returned sources did not provide sufficient direct evidence to assess this claim. "
+            "Absence of a later paper is not confirmation that the original finding remains valid."
+        ))
+        document_manifest = list(state.get("claim_document_manifest") or [])
+        external_manifest = list(state.get("claim_external_manifest") or [])
+        if not external_manifest and state.get("verification_results"):
+            external_manifest = _build_external_citation_manifest(
+                state.get("verification_results") or []
+            )
+        manifest = document_manifest + external_manifest
+
+        claim_found = bool(scope.get("claim_found"))
+        claim_text = (
+            str(scope.get("claim_text") or "").strip()
+            if claim_found else
+            "No testable claim could be extracted from the request."
         )
-        papers = state.get("superseding_papers") or []
-        manifest = _build_external_citation_manifest(state.get("verification_results") or [])
-        sources_by_identity = {
-            entry.get("source_identity") or _external_source_identity(
-                entry.get("url", ""), entry.get("title", ""), entry.get("snippet", "")
-            ): entry
-            for entry in manifest
-        }
+        if not claim_found:
+            verdict_summary = (
+                "Claim extraction did not produce a testable proposition. No external claim search "
+                "was run, so this result does not establish whether any underlying paper finding is true or false."
+            )
+        answer_parts = [
+            "**Claim Verification Result**",
+            "",
+            f"> {claim_text}",
+            "",
+            f"**Verdict: {verdict}**",
+            "",
+            verdict_summary,
+        ]
 
-        papers_lines = []
-        for paper in papers:
-            paper_identity = _external_source_identity(
-                paper.get("url", ""), paper.get("title", ""), paper.get("summary", "")
-            )
-            source = sources_by_identity.get(paper_identity)
-            citation = f" [{source['label']}]" if source else " (search result mapping unavailable)"
-            papers_lines.append(
-                f"- **{paper.get('title') or 'Untitled paper'}**{citation}\n"
-                f"  {paper.get('summary') or ''}\n"
-                f"  URL: {paper.get('url') or 'Not provided'}"
-            )
+        scope_lines = []
+        for key, label in (
+            ("paper_title", "Original paper"),
+            ("paper_identifiers", "Paper identifier(s)"),
+            ("dataset", "Dataset"),
+            ("model_or_method", "Model / method"),
+            ("model_version", "Model version"),
+            ("metric", "Metric"),
+            ("baseline_or_comparator", "Baseline / comparator"),
+            ("conditions", "Conditions"),
+            ("time_scope", "Time scope"),
+        ):
+            value = scope.get(key)
+            if value:
+                if isinstance(value, list):
+                    value = ", ".join(str(item) for item in value)
+                scope_lines.append(f"- **{label}:** {value}")
+        if scope_lines:
+            answer_parts.extend(["", "**Claim scope retained**", ""] + scope_lines)
 
-        if papers_lines:
-            papers_text = "\n\n".join(papers_lines)
-            answer = (
-                f"**Claim Verification Result**\n\n"
-                f"> {query}\n\n"
-                f"**Verdict:** {verdict}\n\n"
-                f"**Papers identified by the verifier:**\n\n"
-                f"{papers_text}"
+        if scope.get("original_source_found"):
+            ids = ", ".join(
+                f"[{item}]"
+                for item in (scope.get("original_source_evidence_ids") or [])
             )
+            answer_parts.extend([
+                "",
+                f"**Original claim passage:** Located in the identity-matched original paper in this active session {ids}. "
+                "This passage establishes what the paper claimed; it does not independently validate the finding.",
+            ])
+        elif scope.get("original_source_candidate_ids"):
+            ids = ", ".join(
+                f"[{item}]"
+                for item in (scope.get("original_source_candidate_ids") or [])
+            )
+            answer_parts.extend([
+                "",
+                f"**Original claim passage:** A verbatim matching passage was found in uploaded document(s) {ids}, "
+                "but their identity as the original paper could not be confirmed from the paper title or DOI/arXiv identifier. "
+                "These records are shown as unconfirmed candidates and are not counted as independent evidence.",
+            ])
         else:
-            answer = (
-                f"**Claim Verification Result**\n\n"
-                f"> {query}\n\n"
-                f"**Verdict:** {verdict}\n\n"
-                "No returned paper was identified by the verifier as directly superseding the claim. "
-                "This is an inconclusive result limited to the returned search set; it is not proof "
-                "that the original finding remains correct."
+            answer_parts.extend([
+                "",
+                "**Original claim passage:** Not located as a verifiable passage in an identity-matched original paper in the active session's Qdrant results. "
+                "The original-source comparison is therefore incomplete.",
+            ])
+
+        subclaim_outcomes = state.get("claim_subclaim_outcomes") or []
+        if subclaim_outcomes:
+            answer_parts.extend(["", "**Subclaim assessment**", ""])
+            for item in subclaim_outcomes[:6]:
+                refs = " ".join(
+                    f"[{evidence_id}]"
+                    for evidence_id in (item.get("evidence_ids") or [])
+                )
+                suffix = f" {refs}" if refs else ""
+                answer_parts.append(
+                    f"- **{item.get('subclaim_id', 'C?')} — {item.get('verdict', 'inconclusive').replace('_', ' ').title()}:** "
+                    f"{item.get('text') or ''} {item.get('summary') or ''}{suffix}"
+                )
+
+        evidence_matrix = state.get("claim_evidence_matrix") or []
+        answer_parts.extend(["", "**Evidence matrix**", ""])
+        if evidence_matrix:
+            # One external work can be assessed against several subclaims. Render
+            # one source entry, with its separate subclaim decisions nested below,
+            # instead of making one study look like several independent sources.
+            grouped_evidence: dict[str, list[dict]] = {}
+            for index, item in enumerate(evidence_matrix[:12]):
+                evidence_id = str(item.get("evidence_id") or f"unmapped-{index}")
+                grouped_evidence.setdefault(evidence_id, []).append(item)
+
+            for evidence_id, source_rows in grouped_evidence.items():
+                first = source_rows[0]
+                citation = f" [{evidence_id}]" if evidence_id else ""
+                title = first.get("title") or "Untitled source"
+                relations = list(dict.fromkeys(
+                    str(item.get("relationship") or "not_assessed").replace("_", " ")
+                    for item in source_rows
+                ))
+                if len(relations) == 1:
+                    relation_text = relations[0]
+                else:
+                    relation_text = "; ".join(
+                        f"{', '.join(item.get('subclaim_ids') or ['unmapped'])}: "
+                        f"{str(item.get('relationship') or 'not_assessed').replace('_', ' ')}"
+                        for item in source_rows
+                    )
+                directness_values = list(dict.fromkeys(
+                    str(item.get("directness") or "unknown") for item in source_rows
+                ))
+                directness = directness_values[0] if len(directness_values) == 1 else "varies by subclaim"
+                study_design_values = list(dict.fromkeys(
+                    str(item.get("study_design") or "unknown").replace("_", " ")
+                    for item in source_rows
+                ))
+                study_design = study_design_values[0] if len(study_design_values) == 1 else "varies by subclaim"
+                source_type = first.get("publication_source_type") or first.get("source_kind") or "source type unknown"
+                date = first.get("published_date")
+                date_text = f"; Tavily-reported date: {date}" if date else ""
+                page_text_states = [
+                    item.get("quote_verification_available")
+                    for item in source_rows
+                    if item.get("quote_verification_available") is not None
+                ]
+                if page_text_states and all(page_text_states):
+                    page_text_text = "; extracted source-page text available"
+                elif any(page_text_states):
+                    page_text_text = "; extracted source-page text available for some assessments"
+                elif page_text_states:
+                    page_text_text = "; extracted source-page text unavailable"
+                else:
+                    page_text_text = ""
+                all_subclaims = list(dict.fromkeys(
+                    subclaim_id
+                    for item in source_rows
+                    for subclaim_id in (item.get("subclaim_ids") or [])
+                ))
+                scope_text = f"; subclaims: {', '.join(all_subclaims)}" if all_subclaims else ""
+
+                eligibility_details = []
+                for item in source_rows:
+                    ids = ", ".join(item.get("subclaim_ids") or []) or "unmapped"
+                    if item.get("verdict_eligible") is True:
+                        eligibility_details.append(f"{ids} counted in verdict")
+                    else:
+                        reason = str(item.get("verdict_eligibility_reason") or "not eligible")
+                        eligibility_details.append(f"{ids} excluded: {reason}")
+                if all(item.get("verdict_eligible") is True for item in source_rows):
+                    eligibility_text = "; counted in verdict"
+                elif any(item.get("verdict_eligible") is True for item in source_rows):
+                    eligibility_text = "; some subclaim assessments counted in verdict"
+                else:
+                    eligibility_text = "; not verdict-eligible"
+
+                answer_parts.append(
+                    f"- **{title}**{citation} — **model-assessed relationship: {relation_text}** "
+                    f"(model-assessed directness: {directness}; model-assessed study design: "
+                    f"{study_design}; {source_type}{date_text}{page_text_text}{scope_text}{eligibility_text})."
+                )
+
+                # Keep one copy of each exact quote per source, labelled with the
+                # subclaim mapping(s) to which the model applied it.
+                quote_groups: dict[str, list[str]] = {}
+                for item in source_rows:
+                    excerpt = str(item.get("evidence_excerpt") or "").strip()
+                    if item.get("quote_verified") and excerpt:
+                        quote_groups.setdefault(excerpt, [])
+                        quote_groups[excerpt].extend(item.get("subclaim_ids") or [])
+                    elif item.get("relationship") == "unverified":
+                        answer_parts.append(
+                            "  > No verifiable verbatim passage was returned for this assessment."
+                        )
+                for excerpt, subclaim_ids in quote_groups.items():
+                    subclaim_label = ", ".join(dict.fromkeys(subclaim_ids))
+                    prefix = f"  > Exact quotation ({subclaim_label}): " if subclaim_label else "  > Exact quotation: "
+                    answer_parts.append(f'{prefix}"{excerpt}"')
+
+                for detail in dict.fromkeys(eligibility_details):
+                    if "excluded:" in detail:
+                        answer_parts.append(f"  Evidence eligibility — {detail}")
+                for item in source_rows:
+                    if item.get("assessment"):
+                        ids = ", ".join(item.get("subclaim_ids") or [])
+                        label = f"Assessment ({ids}): " if ids else "Assessment: "
+                        answer_parts.append(f"  {label}{item['assessment']}")
+
+                population_excerpt = next(
+                    (str(item.get("population_excerpt") or "").strip()
+                     for item in source_rows if item.get("population_excerpt")),
+                    "",
+                )
+                methodology_excerpt = next(
+                    (str(item.get("methodology_excerpt") or "").strip()
+                     for item in source_rows if item.get("methodology_excerpt")),
+                    "",
+                )
+                if population_excerpt:
+                    answer_parts.append(
+                        f'  Population/test-taker group (source quote): "{population_excerpt}"'
+                    )
+                if methodology_excerpt:
+                    answer_parts.append(
+                        f'  Evaluation/grading method (source quote): "{methodology_excerpt}"'
+                    )
+                if first.get("url"):
+                    answer_parts.append(f"  URL: {first['url']}")
+        elif external_manifest:
+            answer_parts.append(
+                "No source record received a quote-verified assessment. The following are discovery records only:"
+            )
+            for entry in external_manifest[:12]:
+                citation_id = entry.get("citation_id")
+                title = entry.get("title") or "Untitled source"
+                url = entry.get("url")
+                snippet = _clean_source_value(entry.get("snippet"), 240)
+                reference = f" [{citation_id}]" if citation_id else ""
+                answer_parts.append(f"- **{title}**{reference}")
+                if snippet:
+                    answer_parts.append(f"  {snippet}")
+                if url:
+                    answer_parts.append(f"  URL: {url}")
+        else:
+            answer_parts.append(
+                "No source record was available for a quote-verified evidence assessment."
             )
 
-        # The result list is part of the audit trail. Cite these records as records
-        # examined by the search, without implying that every result proves the verdict.
-        if manifest:
-            reviewed_lines = []
-            for entry in manifest[:5]:
-                citation_id = entry["citation_id"]
-                title = entry.get("title") or "Untitled web result"
-                snippet = _clean_source_value(entry.get("snippet"), 240)
-                suffix = f" — {snippet}" if snippet else ""
-                reviewed_lines.append(f"- **{title}** [{citation_id}]{suffix}")
-            answer += (
-                "\n\n**Search-result records reviewed** "
-                "(these identify returned records; they are not all direct evidence for the claim):\n"
-                + "\n".join(reviewed_lines)
+        coverage = state.get("claim_coverage") or {}
+        attempts = int(coverage.get("tavily_queries_attempted") or 0)
+        succeeded = int(coverage.get("tavily_queries_succeeded") or 0)
+        answer_parts.extend([
+            "",
+            "**Search coverage and limitations**",
+            "",
+            f"- Claim extraction: {scope.get('extraction_status', 'not recorded')}; "
+            f"{'a testable proposition was extracted' if claim_found else 'no testable proposition was extracted'}.",
+            f"- Active-session Qdrant: {coverage.get('qdrant_status', 'not recorded')}; "
+            f"{coverage.get('unique_web_sources', 0)} unique web source(s) were retained.",
+            f"- Tavily Basic searches: {succeeded} of {attempts} query attempts succeeded; "
+            f"{coverage.get('sources_with_raw_content', 0)} source(s) supplied extracted page content.",
+            f"- Direct primary-study evidence eligible for the verdict: {coverage.get('verdict_eligible_evidence_count', 0)} source(s).",
+            "- Search results are not exhaustive. A missing result, unavailable source or failed query "
+            "does not prove that the original claim is true or false.",
+        ])
+        requested_study_targets = list(coverage.get("requested_study_targets") or [])
+        if requested_study_targets:
+            answer_parts.append(
+                "- Named studies explicitly included in the targeted search plan: "
+                + "; ".join(requested_study_targets)
+                + ". This confirms search targeting only, not retrieval or assessment of every named work."
             )
-        elif not state.get("verification_results"):
-            answer += "\n\nNo usable web search records were returned, so the claim could not be assessed."
+        requested_study_status_labels = {
+            "not_found": "not found in the returned search results",
+            "search_record_only_no_page_text": "catalogue/search record found, but no source-page text was retrieved",
+            "page_text_retrieved_but_no_quote_verified_assessment": "page text retrieved, but no exact quote-verified assessment was accepted",
+            "quote_verified_but_not_verdict_eligible": "quotation verified, but the source was not eligible to determine the verdict",
+            "assessed_and_verdict_eligible": "assessed with quote-verified, verdict-eligible evidence",
+        }
+        for item in (coverage.get("requested_study_coverage") or [])[:6]:
+            target = str(item.get("target") or "Unnamed study")
+            status = requested_study_status_labels.get(
+                str(item.get("status") or ""),
+                str(item.get("status") or "status not recorded").replace("_", " "),
+            )
+            source_titles = list(item.get("matched_source_titles") or [])
+            detail = f"; matched record(s): {', '.join(source_titles[:2])}" if source_titles else ""
+            answer_parts.append(f"- Named study coverage — **{target}**: {status}{detail}.")
+        for reason in (coverage.get("verdict_gating_reasons") or [])[:3]:
+            answer_parts.append(f"- **Verdict limitation:** {reason}")
+        for limitation in (state.get("claim_model_limitations") or [])[:4]:
+            answer_parts.append(f"- Assessment limitation: {limitation}")
+
+        answer = "\n".join(answer_parts)
 
     else:  # direct_answer
         prompt = (
@@ -1866,7 +2069,7 @@ def generate_answer_node(state: RAGState) -> dict:
             manifest,
         )
         citation_body = answer
-        heading = "Retrieved source map" if route == "retrieve" else "Web search source map"
+        heading = "Retrieved source map" if route == "retrieve" else "Verification source map"
         answer, _, _ = _append_final_citations(
             answer,
             manifest,
