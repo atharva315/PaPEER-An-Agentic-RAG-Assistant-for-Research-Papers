@@ -1419,3 +1419,22 @@ def test_uploaded_claim_evidence_groups_all_chunks_from_one_paper_into_one_sourc
     assert evidence[0]["citation_ids"] == ["S1", "S2", "S3"]
     assert evidence[0]["source_identity"] == "arxiv:2303.08774"
     assert all(f"Unique passage from page {page}." in evidence[0]["content"] for page in (6, 5, 30))
+
+
+
+def test_named_study_targets_are_preserved_in_scope_assessment_and_coverage():
+    query = (
+        'Compare the studies, particularly Katz et al., "GPT-4 passes the bar exam", '
+        'and Martínez, "Re-evaluating GPT-4\'s bar exam performance".'
+    )
+    expected = [
+        "Katz et al.: GPT-4 passes the bar exam",
+        "Martínez: Re-evaluating GPT-4's bar exam performance",
+    ]
+    result, captured = _run(user_query=query)
+
+    assert result["claim_scope"]["requested_study_targets"] == expected
+    assert result["claim_coverage"]["requested_study_targets"] == expected
+    assessment_prompt = captured["assessment_model"].messages[0][0]["content"]
+    assert "inspect each named study as a separate work" in assessment_prompt
+    assert all(target in assessment_prompt for target in expected)
