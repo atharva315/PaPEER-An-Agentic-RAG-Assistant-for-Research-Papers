@@ -8,6 +8,8 @@
 
 The live GPT-4 / Uniform Bar Examination acceptance result remained **Inconclusive**. The merged safeguards blocked a scaled-score/percentile mismatch and excluded institutional news/press pages from primary-study verdict evidence. Exact original-passage traceability and accepted quotation assessments for the requested Katz/Martínez studies were still incomplete. This document preserves the implementation and dated diagnostics; it does not claim the live research comparison was conclusive.
 
+> **Current main extension (PR #15):** The Task 3 implementation below remains the base claim-verification design. PR #15 subsequently added deterministic named-scope, numeric, unit, polarity and comparison-direction checks, plus a second structured semantic audit for every unique source/subclaim pair that could influence the verdict. A pair only remains verdict-eligible when the second pass confirms it; rejected, uncertain, incomplete or unavailable audits are excluded. Audit status and confirmed/excluded counts are included in the result. The second pass uses the existing Gemini model family at a different configured reasoning level; it is not an independent model or independent source. Current main is `465579160a862d892c38acb0cb54e9520cecd161`; post-merge CI #49568406577 passed 181 tests (2 warnings). See [HALLUCINATION_CONTROL.md](HALLUCINATION_CONTROL.md) for details and current live acceptance state.
+
 ---
 
 ## 1. Why the old verifier needed redesign
@@ -531,3 +533,32 @@ An exact quote check establishes provenance in the returned source text, not sem
 ### How to read the earlier sections
 
 Sections 1–18 retain the dated design, diagnosis, regression and live-test history. Any old instruction to pull the feature branch, complete pre-merge acceptance or keep main unchanged describes the historical development gate and is superseded by this merge record. Continue new work from the latest main on a newly agreed, focused branch; do not reapply the old Task 3 branch.
+
+
+---
+
+## PR #15 supplement — deterministic scope checks and second semantic audit
+
+This section records the later claim-verification hardening merged through [PR #15](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/15). It supplements, rather than replaces, the original Task 3 design above.
+
+### Deterministic source/subclaim anchors
+
+Before an assessment can enter the verdict-candidate set, PaPEER additionally checks that the exact quoted passage preserves the subclaim's named-scope anchors and measurement units. Supporting relationships must preserve the claimed numeric values, polarity and comparison direction. Contradiction relationships may be supported by an opposite direction/polarity or a different numeric magnitude, but the second semantic audit must still confirm that the source is testing a comparable proposition. These guards are conservative screens, not complete natural-language entailment proofs.
+
+### Second semantic audit
+
+After the first structured assessment and the existing deterministic provenance/quote/metric/scope/directness/primary-study checks, PaPEER builds one audit candidate for each unique `evidence_id::subclaim_id` pair that could influence a verdict.
+
+The second structured pass receives the original subclaim, source title, exact quote, proposed relationship and study-design metadata. It must return exactly one status per expected pair:
+
+- `confirmed`: the quoted passage entails the proposed relationship under the stated scope;
+- `rejected`: the quote does not substantiate that relationship;
+- `uncertain`: comparability or entailment remains unclear.
+
+The audit is complete only when `all_pairs_reviewed=true`, every expected pair ID is returned once, and no missing, duplicate or unexpected IDs exist. Only confirmed pairs remain eligible. Rejected/uncertain pairs are excluded; unavailable or incomplete audit output fails closed by excluding all affected candidate pairs. Coverage reports the audit status and candidate/confirmed/excluded counts. The final verdict remains deterministically calculated from the evidence rows that survive all gates, not from a model-proposed overall verdict.
+
+### Acceptance and limitations
+
+The automated tests cover numeric/scope mismatches, semantic-audit rejection, missing/incomplete audit output and fail-closed verdict handling. Current post-merge CI run #49568406577 passed 181 tests with 2 warnings.
+
+The second pass reduces reliance on a single semantic classification but uses the same Gemini model family and is not independent corroboration. It can still misclassify a source, and it cannot prove methodological comparability or exhaustive literature discovery. The earlier live UBE result remains Inconclusive and must not be retrospectively described as resolved. High-impact claim decisions still require inspection of the original source passages and study methods.
