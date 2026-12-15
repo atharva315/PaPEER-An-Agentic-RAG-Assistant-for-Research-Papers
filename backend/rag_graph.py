@@ -1645,6 +1645,8 @@ def _validate_grounded_answer(
         failures.append("no_claim_assessments")
 
     allowed_ids = set(evidence_lookup)
+    draft_without_citations = _normalise_answer_without_citations(answer)
+    verified_numeric_tokens: set[tuple[str, str]] = set()
     for item in assessments:
         if not isinstance(item, dict):
             failures.append("invalid_assessment_record")
@@ -1656,6 +1658,10 @@ def _validate_grounded_answer(
 
         if not claim:
             failures.append("empty_claim")
+            continue
+        claim_without_citations = _normalise_answer_without_citations(claim)
+        if not claim_without_citations or claim_without_citations not in draft_without_citations:
+            failures.append("assessment_claim_not_found_in_draft")
             continue
         if status != "supported":
             failures.append(f"claim_{status or 'unclassified'}")
@@ -1682,6 +1688,11 @@ def _validate_grounded_answer(
         quote_numbers = _numeric_fact_tokens(quote)
         if not claim_numbers.issubset(quote_numbers):
             failures.append("numeric_value_not_in_supporting_quote")
+        verified_numeric_tokens.update(quote_numbers)
+
+    draft_numeric_tokens = _numeric_fact_tokens(draft_without_citations)
+    if not draft_numeric_tokens.issubset(verified_numeric_tokens):
+        failures.append("draft_contains_unverified_numeric_value")
 
     failed = bool(failures)
     return {
