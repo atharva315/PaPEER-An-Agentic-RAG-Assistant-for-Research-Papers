@@ -1724,8 +1724,8 @@ GROUNDED_ANSWER_SYSTEM = (
     "8. Match the requested format and detail. Avoid redundancy: explain each distinct idea once "
     "and do not repeat definitions, mechanisms, examples or calculations under multiple headings.\n"
     "9. For comparisons, use a compact comparison table when it genuinely helps. Compare like with "
-    "like, state differences in metrics, populations, versions or conditions, and do not add a "
-    "later summary or comparison section that repeats the same comparison."
+    "like, state differences in metrics, populations, versions or conditions. Do not add a later "
+    "summary or comparison section that repeats the same comparison."
 )
 
 DIRECT_ANSWER_SYSTEM = (
