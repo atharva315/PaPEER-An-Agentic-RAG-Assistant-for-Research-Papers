@@ -1583,3 +1583,18 @@ def test_named_study_coverage_distinguishes_catalogue_only_from_assessed_full_te
     assert coverage[0]["verdict_eligible"] is False
     assert coverage[1]["status"] == "assessed_and_verdict_eligible"
     assert coverage[1]["quote_verified"] is True
+
+
+
+def test_original_paper_mirror_with_institutional_author_byline_is_not_later_evidence():
+    scope = {
+        "paper_title": "GPT-4 Technical Report",
+        "paper_identifiers": ["arXiv:2303.08774"],
+    }
+    source = {
+        "title": "GPT-4 Technical Report by OpenAI Research Team",
+        "url": "https://repository.example.edu/research/gpt-4-technical-report",
+        "source_identity": "url:https://repository.example.edu/research/gpt-4-technical-report",
+    }
+
+    assert _matches_original_paper(source, scope) is True
