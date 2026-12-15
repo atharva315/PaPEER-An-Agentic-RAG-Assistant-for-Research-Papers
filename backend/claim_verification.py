@@ -680,7 +680,7 @@ def _extract_requested_study_targets(user_query: str) -> list[str]:
         if value.strip()
     ][:4]
     author_prefixes = re.findall(
-        r"\b([A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÿ’'-]+(?:\s+et\s+al\.?)?)\s*,?\s*[“"]",
+        r'\b([A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÿ’\'-]+(?:\s+et\s+al\.?)?)\s*,?\s*[“"]',
         user_query or "",
     )
     targets: list[str] = []
