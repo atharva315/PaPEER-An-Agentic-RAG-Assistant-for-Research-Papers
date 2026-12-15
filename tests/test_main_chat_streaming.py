@@ -278,6 +278,9 @@ def test_retrieval_answer_without_model_citations_gets_verified_source_ids(monke
         ],
     })
 
+    assert result["answer_grounding_check"]["status"] == "passed", (
+        f"Grounding check diagnostics: {result['answer_grounding_check']}"
+    )
     assert result["answer"].startswith(
         "The L3 performance bonus target is 10% [S1]."
     )
