@@ -2019,8 +2019,10 @@ def _validate_grounded_answer(
         f"Retrieved source passages:\n{context}\n\n"
         "Assess every factual assertion in the draft. The claim field must be an exact "
         "contiguous text excerpt from the draft containing one atomic assertion. Return one "
-        "row per distinct assertion. For each supported row, select the exact citation ID "
-        "whose passage entails that assertion and copy a verbatim 5-60 word quotation from "
+        "row per distinct assertion. Do not require the draft to contain an inline source "
+        "label: evidence_id is your source selection, and PaPEER will attach it only after the "
+        "exact quotation and deterministic checks pass. For each supported row, select the exact "
+        "citation ID whose passage entails that assertion and copy a verbatim 5-60 word quotation from "
         "that same passage. Mark unsupported, conflicting or uncertain when full entailment "
         "is absent. Do not use another source's passage for an evidence_id. If a value is "
         "calculated rather than explicitly printed, include a simple calculation_expression "
@@ -2052,6 +2054,7 @@ def _validate_grounded_answer(
     reviewed_claims: list[str] = []
     required_citations_by_claim: dict[str, set[str]] = {}
     verified_sources_by_claim: dict[str, set[str]] = {}
+    citation_claim_texts: dict[str, str] = {}
     for item in assessments:
         if not isinstance(item, dict):
             failures.append("invalid_assessment_record")
@@ -2070,6 +2073,7 @@ def _validate_grounded_answer(
             failures.append("assessment_claim_not_found_in_draft")
             continue
         reviewed_claims.append(claim_without_citations)
+        citation_claim_texts[claim_without_citations] = claim
         if status != "supported":
             failures.append(f"claim_{status or 'unclassified'}")
             continue
@@ -2087,15 +2091,16 @@ def _validate_grounded_answer(
             continue
 
         claim_citations = set(_extract_citation_ids(claim))
-        if not claim_citations:
-            failures.append("claim_missing_inline_citation")
-            continue
-        if evidence_id not in claim_citations:
+        if claim_citations and evidence_id not in claim_citations:
             failures.append("claim_cites_different_source")
             continue
+
+        # The verifier's selected evidence_id is the authoritative citation
+        # assignment when the answer model omitted an inline label. The exact
+        # quote and deterministic checks below still have to pass first.
         required_citations_by_claim.setdefault(
             claim_without_citations, set()
-        ).update(claim_citations)
+        ).update(claim_citations or {evidence_id})
         item_failure_count = len(failures)
 
         claim_numbers = _numeric_fact_tokens(claim)
@@ -2162,11 +2167,28 @@ def _validate_grounded_answer(
         if coverage_ratio < 0.78:
             failures.append("answer_statement_not_fully_covered_by_claim_review")
 
-    draft_citation_ids = _extract_citation_ids(answer)
-    if not draft_citation_ids:
-        failures.append("answer_missing_inline_citations")
-    elif any(citation_id not in allowed_ids for citation_id in draft_citation_ids):
+    verified_answer, citations_assigned = _insert_verified_inline_citations(
+        answer,
+        citation_claim_texts,
+        verified_sources_by_claim,
+    )
+    if verified_answer is None:
+        failures.append("verified_claim_could_not_be_cited_in_draft")
+        verified_answer = answer
+
+    final_citation_ids = _extract_citation_ids(verified_answer)
+    if not final_citation_ids:
+        failures.append("answer_missing_verified_inline_citations")
+    elif any(citation_id not in allowed_ids for citation_id in final_citation_ids):
         failures.append("answer_contains_unmapped_citation")
+
+    all_verified_source_ids = {
+        source_id
+        for source_ids in verified_sources_by_claim.values()
+        for source_id in source_ids
+    }
+    if not set(final_citation_ids).issubset(all_verified_source_ids):
+        failures.append("answer_contains_citation_without_verified_claim")
 
     draft_numeric_tokens = _numeric_fact_tokens(draft_without_citations)
     if not draft_numeric_tokens.issubset(verified_numeric_tokens):
@@ -2178,6 +2200,9 @@ def _validate_grounded_answer(
         "status": "blocked" if failed else "passed",
         "claim_count": len(assessments),
         "failure_reasons": list(dict.fromkeys(failures)),
+        "verified_answer": verified_answer if not failed else None,
+        "citation_assignment_attempted": citations_assigned,
+        "citation_assignment_succeeded": not failed,
     }
 
 
@@ -2237,6 +2262,93 @@ def _normalise_answer_without_citations(text: str) -> str:
     )
     without_ids = re.sub(r"\s+([.,;:!?])", r"\1", without_ids)
     return re.sub(r"\s+", " ", without_ids).strip()
+
+
+def _insert_verified_inline_citations(
+    answer: str,
+    claim_texts: dict[str, str],
+    verified_sources_by_claim: dict[str, set[str]],
+) -> tuple[str | None, bool]:
+    """Attach only citation IDs whose exact source quote passed the grounding gate.
+
+    Claims must be uniquely locatable in the original draft. Existing adjacent
+    citation groups are merged with the verifier-confirmed source IDs; no
+    wording is generated, paraphrased or inferred by this helper.
+    """
+    spans: dict[int, set[str]] = {}
+    original_ids = set(_extract_citation_ids(answer))
+    assigned_new_ids: set[str] = set()
+
+    for claim_key, source_ids in verified_sources_by_claim.items():
+        claim_text = re.sub(
+            r"\[\s*(?:[SW]\d+)(?:\s*,\s*[SW]\d+)*\s*\]",
+            "",
+            str(claim_texts.get(claim_key) or ""),
+        ).strip()
+        if not claim_text or not source_ids:
+            return None, False
+
+        positions = []
+        search_from = 0
+        while True:
+            position = answer.find(claim_text, search_from)
+            if position < 0:
+                break
+            positions.append(position)
+            search_from = position + 1
+        if len(positions) != 1:
+            return None, False
+
+        end = positions[0] + len(claim_text)
+        # Include sentence punctuation omitted by the verifier's exact claim
+        # span, but do not consume a decimal point within a number.
+        while end < len(answer) and answer[end] in ".,;:!?":
+            if answer[end] == "." and end + 1 < len(answer) and answer[end + 1].isdigit():
+                break
+            end += 1
+
+        existing_ids: set[str] = set()
+        cursor = end
+        while cursor < len(answer):
+            whitespace_end = cursor
+            while whitespace_end < len(answer) and answer[whitespace_end].isspace():
+                whitespace_end += 1
+            marker = re.match(
+                r"\[\s*((?:[SW]\d+)(?:\s*,\s*[SW]\d+)*)\s*\]",
+                answer[whitespace_end:],
+            )
+            if not marker:
+                break
+            existing_ids.update(re.findall(r"[SW]\d+", marker.group(1)))
+            cursor = whitespace_end + marker.end()
+
+        all_ids = set(source_ids) | existing_ids
+        if not all_ids:
+            return None, False
+        spans.setdefault(end, set()).update(all_ids)
+        assigned_new_ids.update(set(source_ids) - original_ids)
+
+    result = answer
+    for end, source_ids in sorted(spans.items(), reverse=True):
+        cursor = end
+        while cursor < len(result):
+            whitespace_end = cursor
+            while whitespace_end < len(result) and result[whitespace_end].isspace():
+                whitespace_end += 1
+            marker = re.match(
+                r"\[\s*((?:[SW]\d+)(?:\s*,\s*[SW]\d+)*)\s*\]",
+                result[whitespace_end:],
+            )
+            if not marker:
+                break
+            cursor = whitespace_end + marker.end()
+        ordered_ids = sorted(
+            source_ids,
+            key=lambda value: (value[0], int(value[1:])),
+        )
+        result = result[:end] + " [" + ", ".join(ordered_ids) + "]" + result[cursor:]
+
+    return result, bool(assigned_new_ids)
 
 
 def _repair_missing_inline_citations(
@@ -2534,14 +2646,9 @@ def generate_answer_node(state: RAGState) -> dict:
             )
             if answer:
                 try:
-                    # Citation repair is citation-only and must precede the gate so
-                    # every reviewed factual claim can be checked against its final ID.
-                    if manifest:
-                        (
-                            answer,
-                            citation_repair_attempted,
-                            citation_repair_succeeded,
-                        ) = _repair_missing_inline_citations(answer, manifest)
+                    # The verifier selects a citation ID only after matching an
+                    # exact quotation to the same retrieved source. Missing labels
+                    # are attached deterministically after all checks pass.
                     check = _validate_grounded_answer(
                         answer,
                         query,
@@ -2563,7 +2670,13 @@ def generate_answer_node(state: RAGState) -> dict:
                     "status": check["status"],
                     "claim_count": check["claim_count"],
                     "failure_reasons": check["failure_reasons"],
+                    "citation_assignment_attempted": check.get("citation_assignment_attempted", False),
+                    "citation_assignment_succeeded": check.get("citation_assignment_succeeded"),
                 }
+                if check["passed"]:
+                    answer = check["verified_answer"]
+                    citation_repair_attempted = check.get("citation_assignment_attempted", False)
+                    citation_repair_succeeded = check.get("citation_assignment_succeeded")
                 if not check["passed"]:
                     grounding_rejected = True
                     answer = (
