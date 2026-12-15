@@ -60,7 +60,7 @@ Run locally from the project root:
 
     uv run --no-sync pytest -q tests/
 
-The last confirmed main baseline had 138 passing tests. This branch adds 12 prompt-contract tests, so the expected count is at least 150 if all existing tests remain green. This is an expected count, not a test result; use the actual local/CI result as the source of truth.
+The last confirmed main baseline had 138 passing tests. This branch adds 12 prompt-contract tests. GitHub Actions PR run #262 passed 150 tests (2 warnings); compileall, pinned Qdrant SDK/BM25 checks and parser-import smoke checks also passed. This validates code contracts in the CI environment, not live Gemini/Tavily response quality. Live same-question acceptance remains required.
 
 ## 5. Live acceptance checks still required
 
