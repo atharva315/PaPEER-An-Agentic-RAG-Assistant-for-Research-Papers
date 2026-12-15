@@ -983,3 +983,29 @@ def test_grouped_citations_are_validated_in_source_map_repair_and_turn_audit():
     assert audit["citation_ids_in_answer"] == ["S1", "S2", "W1"]
     assert audit["unmapped_citation_ids"] == []
     assert audit["missing_inline_citations"] is False
+
+
+
+def test_grouped_claim_source_map_shows_all_original_document_pages_once():
+    entry = {
+        "citation_id": "S1",
+        "title": "GPT-4 Technical Report",
+        "source_kind": "document",
+        "source": "gpt-4-report.pdf",
+        "source_locations": [
+            {"citation_id": "S1", "page": 6, "section": "Benchmarks", "element_type": "Text"},
+            {"citation_id": "S2", "page": 5, "section": "Uniform Bar Examination", "element_type": "Text"},
+            {"citation_id": "S3", "page": 30, "section": "Technical appendix", "element_type": "Text"},
+        ],
+        "source_pages": [6, 5, 30],
+        "source_sections": ["Benchmarks", "Uniform Bar Examination", "Technical appendix"],
+        "source_citation_ids": ["S1", "S2", "S3"],
+        "evidence_count": 3,
+    }
+
+    formatted = rag_graph._format_source_map_entry(entry)
+
+    assert formatted.count("GPT-4 Technical Report") == 1
+    assert "pages 6, 5, 30" in formatted
+    assert "sections Benchmarks | Uniform Bar Examination | Technical appendix" in formatted
+    assert "3 retrieved chunks" in formatted
