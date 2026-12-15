@@ -1035,7 +1035,12 @@ def test_grouped_claim_source_map_shows_all_original_document_pages_once():
 
 
 
-def test_claim_answer_groups_one_study_across_subclaims_and_shows_verified_comparison_context():
+def test_claim_answer_groups_one_study_across_subclaims_and_shows_verified_comparison_context(monkeypatch):
+    monkeypatch.setattr(
+        rag_graph,
+        "_repair_missing_inline_citations",
+        lambda answer, manifest: (answer, False, None),
+    )
     result = rag_graph.generate_answer_node({
         "route": "verify_claim",
         "query": "Compare the GPT-4 bar exam percentile evidence.",
