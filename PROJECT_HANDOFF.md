@@ -8,8 +8,9 @@
 **Usage model:** Personal-use, single-user workflow; not a public multi-user service  
 **Runtime:** Python 3.12+, Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
 **Documentation checkpoint:** 15 December 2026  
-**Current remote main checkpoint:** 3296d2bbef5be6133baa2d0e5edf471c664f4866 (prompt-quality PR #13 merged)  
-**Owner-reported local validation:** synchronized main; full suite 150 passed.
+**Current remote main checkpoint:** 465579160a862d892c38acb0cb54e9520cecd161 (hallucination-control PR #15 merged)  
+**Post-merge CI:** run #49568406577 — 181 passed, 2 warnings.  
+**Owner-confirmed local Git state:** C:\\PaPEER\\rag-papeer-project-main on `main`, clean and synchronized with `origin/main` at the same SHA. A local full-suite run at this exact SHA has not been reported.
 
 ## 1. Current project status
 
@@ -24,12 +25,13 @@ All implementation milestones through the prompt-quality improvement are merged 
 | Task 2 — Qdrant Dense + BM25 + RRF and ordinary Tavily quality | Merged | [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9) |
 | Task 3 — evidence-led claim-verification redesign | Merged | [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10) |
 | Prompt quality — retrieval, relevance, rewriting, grounded/direct answers, claim assessment and `/btw` prompts | Merged | [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13) |
+| Hallucination controls — factual routing, coverage, buffered answer validation, claim semantic audit, BTW grounding and verified citation assignment | Merged | [PR #15](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/15) |
 
-Task 3 was squash-merged as 0f47ceab97cdf75952b336cba38e5bb7f3fe97b1. Its reconciled PR and post-merge checks (#250 and #251) each passed 138 tests with 2 warnings. Prompt-quality improvements were subsequently merged through [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13) as part of main commit `3296d2bbef5be6133baa2d0e5edf471c664f4866`. Post-merge main CI [run #49534703162](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49534703162) passed 150 tests with 2 warnings, and the owner confirmed 150 tests passed locally after syncing main.
+Task 3 was squash-merged as 0f47ceab97cdf75952b336cba38e5bb7f3fe97b1. Its reconciled PR and post-merge checks (#250 and #251) each passed 138 tests with 2 warnings. Prompt-quality improvements were merged through PR #13. Hallucination-control PR #15 was subsequently squash-merged as `465579160a862d892c38acb0cb54e9520cecd161`. Post-merge main CI [run #49568406577](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49568406577) passed 181 tests with 2 warnings. The owner confirmed that local `main` is clean and synchronized at the same SHA.
 
 The live GPT-4 Uniform Bar Examination (UBE) acceptance result remained **Inconclusive**. The merged safeguards prevented a scaled-score quotation from proving a percentile claim and excluded institutional news/press pages from primary-study verdict evidence. However, the requested Katz/Martínez quotation assessments and exact original-passage verification were incomplete in that live result. Treat this as an evidence-eligibility and conservative-verdict improvement, not a conclusive research comparison.
 
-No next feature scope is selected in this handoff. The next change must be agreed with the owner and started from the then-current main on a new, focused branch.
+**Immediate remaining acceptance task:** rerun the same four live hallucination checks (GPT-4 report, DKGE paper, Meridian Circular 2026-01 travel amendment, and withdrawn-password-rule trap) in the existing Streamlit session on this merged main. All four were blocked in the pre-fix live run because answer drafts omitted inline source IDs despite relevant retrieved source maps. PR #15 now assigns IDs deterministically from the verifier-selected source only after exact quote/value checks pass. The four live questions have not yet been rerun after this fix. See HALLUCINATION_CONTROL.md. After that acceptance review, the owner will select the next feature scope; do not infer or start another feature.
 
 ## 2. Repository map
 
@@ -65,6 +67,7 @@ No next feature scope is selected in this handoff. The next change must be agree
 ├── CITATION_GRAPH_STATE_TRACEABILITY.md
 ├── CLAIM_VERIFICATION_DESIGN.md
 ├── PROMPT_QUALITY.md
+├── HALLUCINATION_CONTROL.md
 ├── NEXT_PHASE_ROADMAP.md
 ├── DOCKER_GUIDE.md
 ├── requirements-ingestion.txt
@@ -135,12 +138,13 @@ For ordinary retrieval, the agent selects Qdrant or Tavily; the router does not 
 
 ### 3.3 Direct-answer and /btw paths
 
-- direct_answer uses Gemini without the Qdrant/Tavily retrieval path for stable general questions.
-- /btw is a separate side-channel implemented in backend/btw_handler.py; it is not added to the normal chat history/audit flow.
+- `direct_answer` is now restricted to bounded transformations of user-provided text and explicitly fictional/creative output. It must not answer factual knowledge questions.
+- A general factual question independent of active-chat documents is promoted to the web-grounded retrieval mode. That mode uses the Tavily-only retrieval agent and the common grounded-answer validator, avoiding unrelated active-session Qdrant documents.
+- `/btw` is a separate side-channel implemented in `backend/btw_handler.py`; factual BTW questions use extracted live source-page text plus the shared grounded-answer validator. Missing page text or failed verification causes abstention. BTW remains outside normal chat history/audit.
 
-### 3.4 Prompt-quality baseline
+### 3.4 Prompt-quality and hallucination-control baselines
 
-Prompt-quality work is merged into main through PR #13. It refined retrieval evidence-selection instructions, partial-coverage relevance assessment, meaning-preserving query rewrites, grounded and direct answer prompts, claim evidence directness/independence criteria, and the `/btw` prompts. Existing strong router, strict web-only tool boundary, claim-scope extraction, citation-only repair, visual-analysis and session-name prompts were retained. No structured schemas, retrieval providers, models, agents, rerankers, embedding settings or Qdrant data structures were added or changed. See PROMPT_QUALITY.md for the detailed prompt inventory and live acceptance results.
+Prompt-quality work was merged through PR #13; see PROMPT_QUALITY.md for its historical prompt inventory. PR #15 subsequently extended factual route enforcement, structured evidence coverage, buffered grounded-answer validation, deterministic citation/value checks, claim-verification semantic auditing and BTW factual grounding. The full current implementation and live acceptance status are in HALLUCINATION_CONTROL.md.
 
 ## 4. Session state and protected data
 
@@ -244,7 +248,9 @@ The implementation is in backend/claim_verification.py, with schemas in backend/
 5. Consolidates source identities by DOI, arXiv ID and normalized URL; records query provenance and requested-study coverage.
 6. Builds a source-by-subclaim evidence matrix. A verdict-influencing assessment must use a known evidence ID, a valid subclaim ID and an exact contiguous 8–35-word quotation present in that same source's extracted page text. Search snippets alone are not enough.
 7. Distinguishes original-source material, independent studies, secondary summaries, discovery-only records and verdict-eligible evidence.
-8. Produces deterministic subclaim and overall verdicts: supported, contradicted, partially_supported or inconclusive.
+8. Adds deterministic named-scope, numeric, measurement-unit, polarity and comparison-direction checks to the source/subclaim evidence validation.
+9. Runs a second structured semantic audit over each unique source/subclaim pair eligible to influence the verdict. An incomplete, unavailable, rejected or uncertain audit excludes that pair from verdict calculation; audit status and confirmed/excluded counts are surfaced.
+10. Produces deterministic subclaim and overall verdicts: supported, contradicted, partially_supported or inconclusive.
 
 Additional safeguards include:
 - Metric alignment: a scaled score alone cannot establish a percentile/rank claim such as top X%.
@@ -252,7 +258,7 @@ Additional safeguards include:
 - Missing results, failed searches, missing raw text, missing named-study assessments or failed extraction cannot be treated as proof that the claim remains true.
 - Requested named-study coverage is shown separately from general source discovery. Missing assessment of a requested study can keep the result Inconclusive.
 
-**Important limitation:** exact quotation checks prove that text appears in the source content returned to PaPEER. They do not prove semantic entailment, methodological equivalence, independent replication quality or completeness of the research search. The live UBE acceptance run remained Inconclusive because exact original-passage traceability and requested-study quotations were incomplete. See CLAIM_VERIFICATION_DESIGN.md for detailed eligibility rules and dated diagnostics.
+**Important limitation:** exact quotation checks prove that text appears in the source content returned to PaPEER. They do not prove semantic entailment, methodological equivalence, independent replication quality or completeness of the research search. The second semantic pass reuses the existing Gemini family at a different reasoning setting; it is not an independent model or independent source. The live UBE acceptance run remained Inconclusive because exact original-passage traceability and requested-study quotations were incomplete. See CLAIM_VERIFICATION_DESIGN.md for detailed eligibility rules and dated diagnostics.
 
 ## 8. Citations, turn audit and streaming
 
@@ -261,7 +267,8 @@ Additional safeguards include:
 - [S#] labels map to retrieved document/source-location groups.
 - [W#] labels map to returned web/claim-verification source records.
 - The deterministic source manifest is built from evidence passed to generation.
-- If inline IDs are absent/unknown, one guarded citation-only repair may be attempted. The repair is accepted only if every label maps and the original wording is unchanged apart from citation markers/whitespace.
+- In the current `retrieve` grounded-answer path, inline IDs may be omitted by the draft model. The structured grounding verifier must select a mapped evidence ID and provide an exact quotation from that same source; after all claim, quote, citation and value checks pass, PaPEER attaches the verifier-selected ID deterministically to the uniquely located claim. It does not infer IDs from the source map alone and does not make a second citation-repair LLM call on this path.
+- A guarded citation-only repair remains for the claim-verification/report formatting path where it is still used; it is not the current missing-ID repair mechanism for ordinary grounded retrieval.
 - Grouped labels such as [S1, S2] are parsed into individual IDs.
 - A per-turn turn_audit records route, tool traces, query/rewrite information, relevance, citation manifest and citation validation flags; it is bounded to the latest 25 completed turns.
 
@@ -305,15 +312,16 @@ uv run --no-sync pytest -q tests/
 uv run streamlit run app.py
 ~~~
 
-The full test command most recently reported by the owner is 150 passed on synchronized main. Post-merge main CI run #49534703162 also passed 150 tests with 2 warnings. Re-run tests after code changes; documentation-only updates should also retain green CI.
+Post-merge main CI run #49568406577 passed 181 tests with 2 warnings on commit `465579160a862d892c38acb0cb54e9520cecd161`. The owner confirmed Git synchronization to that SHA; a local full-suite run on the same SHA has not yet been reported. Re-run tests after code changes; documentation-only updates should also retain green CI.
 
 ## 10. Validation and known limitations
 
 ### Automated validation
 
-- Owner-confirmed local test run on synchronized main after PR #13: 150 passed (15 December 2026).
-- Prompt-quality PR CI #262: 150 passed, 2 warnings.
-- Post-merge main CI #49534703162: 150 passed, 2 warnings.
+- Prompt-quality PR #13 and its then-current main CI passed 150 tests (historical milestone).
+- Hallucination-control PR #15 CI #49567872879: 181 passed, 2 warnings.
+- Post-merge main CI #49568406577 on `465579160a862d892c38acb0cb54e9520cecd161`: 181 passed, 2 warnings.
+- The owner supplied terminal output confirming local `main` is clean and synchronized at the merge SHA; a local pytest run at that exact SHA is still unreported.
 - Earlier Task 3 CI runs #250 and #251 each passed 138 tests with 2 warnings; those counts are historical for that milestone.
 - Test coverage is distributed across claim verification, ingestion parsing, main-chat streaming, graph routing/retrieval, Task 2 retrieval and vector-store indexing.
 
@@ -322,6 +330,7 @@ Automated tests validate code contracts with mocks/fakes where appropriate. They
 ### Known limitations
 
 - UBE live claim-verification output remained Inconclusive; exact original source passage and requested Katz/Martínez quote assessments were not established in that result.
+- Four live hallucination-check questions were run before the PR #15 citation-assignment fix; all four were withheld because the draft omitted inline IDs while retrieved source maps existed. The fix has merged, but those same questions still require live retesting on current main.
 - Quote provenance is not semantic entailment. Study design/population/metric comparability and publication status need manual source inspection for consequential claims.
 - Search is not exhaustive; missing results must remain uncertainty.
 - PDF/table/plot extraction has edge cases; scanned PDFs are rejected and OCR is not implemented.
@@ -346,11 +355,12 @@ Do not assume a next feature scope from this handoff. Ask the owner to define th
 1. README.md — product status and user-facing overview.
 2. PROJECT_HANDOFF.md — this architecture/persistence/guardrail handoff.
 3. NEXT_PHASE_ROADMAP.md — merged baseline and next-task process.
-4. PROMPT_QUALITY.md — merged prompt ownership, changed prompt contracts, regression coverage and live acceptance record.
-5. DOCUMENT_INGESTION.md — extraction, indexing and resume details.
-6. RETRIEVAL_ANSWER_QUALITY.md — Qdrant/Tavily retrieval.
-7. CITATION_GRAPH_STATE_TRACEABILITY.md — sources, citations and audit.
-8. CLAIM_VERIFICATION_DESIGN.md — claim evidence/eligibility rules.
-9. DOCKER_GUIDE.md — deployment notes (not yet validated end-to-end).
+4. HALLUCINATION_CONTROL.md — current factual routing, grounding/citation validation, claim-verification audit and the immediate four-question live retest.
+5. PROMPT_QUALITY.md — historical PR #13 prompt ownership, changed prompt contracts, regression coverage and earlier live acceptance record.
+6. DOCUMENT_INGESTION.md — extraction, indexing and resume details.
+7. RETRIEVAL_ANSWER_QUALITY.md — Qdrant/Tavily retrieval.
+8. CITATION_GRAPH_STATE_TRACEABILITY.md — sources, citations and audit.
+9. CLAIM_VERIFICATION_DESIGN.md — claim evidence/eligibility rules.
+10. DOCKER_GUIDE.md — deployment notes (not yet validated end-to-end).
 
 Then inspect the current code and tests on the actual branch before making changes.
