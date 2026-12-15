@@ -17,6 +17,10 @@ from backend.claim_verification import (
     _build_search_queries,
     _build_document_evidence,
     _extract_requested_study_targets,
+    _requested_study_match_score,
+    _build_requested_study_coverage,
+    _study_target_query_phrase,
+    _normalise_search_result_title,
     _requested_source_title,
     _infer_target_document_title,
     _fallback_claim_scope_from_documents,
@@ -1326,39 +1330,59 @@ def test_explicitly_named_independent_studies_are_preserved_in_targeted_search_q
     }
     queries = dict(_build_search_queries(scope, query))
 
-    assert targets[0] in queries["independent_reproduction"]
-    assert targets[1] in queries["contradictory_or_qualifying_evidence"]
-    assert all(target in queries["subsequent_work"] for target in targets)
+    assert _study_target_query_phrase(targets[0]) == '"GPT-4 passes the bar exam" "Katz et al."'
+    assert _study_target_query_phrase(targets[1]) == '"Re-evaluating GPT-4\'s bar exam performance" "Martínez"'
+    assert '"GPT-4 passes the bar exam"' in queries["independent_reproduction"]
+    assert '"Katz et al."' in queries["independent_reproduction"]
+    assert '"Re-evaluating GPT-4\'s bar exam performance"' in queries["contradictory_or_qualifying_evidence"]
+    assert '"Martínez"' in queries["contradictory_or_qualifying_evidence"]
+    assert "author manuscript" in queries["independent_reproduction"]
+    assert "full text" in queries["contradictory_or_qualifying_evidence"]
+    assert all(_study_target_query_phrase(target) in queries["subsequent_work"] for target in targets)
 
 
 def test_cross_repository_copies_of_the_same_named_study_are_one_external_source():
+    title = "Re-evaluating GPT-4's bar exam performance"
+    passage = "The study recalculates the reported percentile using a different test-taker population."
     batches = [("independent_reproduction", [
         {
-            "title": "Re-evaluating GPT-4's bar exam performance",
+            "title": title,
             "url": "https://dspace.mit.edu/entities/publication/example",
             "content": "The independent study reassesses the percentile estimate.",
-            "raw_content": "The study recalculates the reported percentile using a different test-taker population.",
+            "raw_content": passage,
             "published_date": "2024-03-30",
         },
         {
-            "title": "Re-Evaluating GPT-4's Bar Exam Performance - Institute for Law & AI",
+            "title": title + " - Institute for Law & AI",
             "url": "https://law-ai.org/re-evaluating-gpt-4s-bar-exam-performance",
             "content": "The same study discusses test-taker populations and grading.",
-            "raw_content": "The study recalculates the reported percentile using a different test-taker population.",
+            "raw_content": passage,
         },
         {
             "title": "Re-Evaluating GPT-4's Bar Exam Performance by Eric Martínez :: SSRN",
             "url": "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4441311",
             "content": "SSRN record for the same study.",
-            "raw_content": "The study recalculates the reported percentile using a different test-taker population.",
+            "raw_content": passage,
+        },
+        {
+            "title": "Re-evaluating GPT-4's bar exam performance by Eric H. Martínez",
+            "url": "https://scholarship.law.tamu.edu/facscholar/2405",
+            "content": "University repository record for the same study.",
+            "raw_content": passage,
+        },
+        {
+            "title": title,
+            "url": "https://doi.org/10.2139/ssrn.4441311",
+            "content": "DOI record for the same study.",
+            "raw_content": passage,
         },
     ])]
 
     results = _normalise_search_batches(batches)
 
     assert len(results) == 1
-    assert results[0]["evidence_count"] == 3
-    assert len(results[0]["source_urls"]) == 3
+    assert results[0]["evidence_count"] == 5
+    assert len(results[0]["source_urls"]) == 5
     assert results[0]["source_identity"].startswith("title:")
 
 
@@ -1438,3 +1462,112 @@ def test_named_study_targets_are_preserved_in_scope_assessment_and_coverage():
     assessment_prompt = captured["assessment_model"].messages[0][0]["content"]
     assert "inspect each named study as a separate work" in assessment_prompt.casefold()
     assert all(target in assessment_prompt for target in expected)
+
+
+
+def test_conflicting_explicit_paper_identifiers_prevent_title_only_deduplication():
+    title = "A Long and Distinctive Study Title About Model Evaluation"
+    batches = [("subsequent_work", [
+        {
+            "title": title,
+            "url": "https://doi.org/10.1000/study-one",
+            "raw_content": "Full text for paper one.",
+            "content": "First primary study.",
+        },
+        {
+            "title": title,
+            "url": "https://doi.org/10.1000/study-two",
+            "raw_content": "Full text for paper two.",
+            "content": "Second primary study.",
+        },
+    ])]
+
+    results = _normalise_search_batches(batches)
+
+    assert len(results) == 2
+    assert {item["source_identity"] for item in results} == {
+        "doi:10.1000/study-one",
+        "doi:10.1000/study-two",
+    }
+
+
+def test_exact_named_study_hits_are_prioritized_before_the_external_source_cap():
+    scope = {
+        "requested_study_targets": [
+            "Katz et al.: GPT-4 passes the bar exam",
+            "Martínez: Re-evaluating GPT-4's bar exam performance",
+        ],
+    }
+    batches = []
+    for batch_index in range(4):
+        results = [
+            {
+                "title": f"Unrelated general result {batch_index}-{rank} about research",
+                "url": f"https://example{batch_index}.org/result-{rank}",
+                "content": "General related commentary.",
+                "raw_content": "Some unrelated text.",
+                "score": 0.99,
+            }
+            for rank in range(4)
+        ]
+        batches.append((f"search_{batch_index}", results))
+
+    batches[3][1][3] = {
+        "title": "GPT-4 Passes the Bar Exam - Daniel Martin Katz et al. - Google Books",
+        "url": "https://books.google.com/books?id=example",
+        "content": "Bibliographic listing for the named study.",
+        "raw_content": "",
+        "score": 0.1,
+    }
+
+    results = _normalise_search_batches(batches, scope=scope)
+
+    assert len(results) == 10
+    assert any("GPT-4 Passes the Bar Exam" in item["title"] for item in results)
+    assert results[0]["title"].startswith("GPT-4 Passes the Bar Exam")
+
+
+def test_named_study_coverage_distinguishes_catalogue_only_from_assessed_full_text():
+    targets = [
+        "Katz et al.: GPT-4 passes the bar exam",
+        "Martínez: Re-evaluating GPT-4's bar exam performance",
+    ]
+    results = [
+        {
+            "title": "GPT-4 Passes the Bar Exam - Daniel Martin Katz et al. - Google Books",
+            "url": "https://books.google.com/books?id=example",
+            "source_urls": ["https://books.google.com/books?id=example"],
+            "source_identity": "title:gpt 4 passes the bar exam daniel martin katz et al",
+            "raw_content": "",
+        },
+        {
+            "title": "Re-evaluating GPT-4's bar exam performance",
+            "url": "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4441311",
+            "source_urls": ["https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4441311"],
+            "source_identity": "title:re evaluating gpt 4 s bar exam performance",
+            "raw_content": "Full text of the named study.",
+        },
+    ]
+    manifest = [
+        {"citation_id": "W1", "source_identity": results[0]["source_identity"]},
+        {"citation_id": "W2", "source_identity": results[1]["source_identity"]},
+    ]
+    matrix = [
+        {
+            "evidence_id": "W1",
+            "quote_verified": False,
+            "verdict_eligible": False,
+        },
+        {
+            "evidence_id": "W2",
+            "quote_verified": True,
+            "verdict_eligible": True,
+        },
+    ]
+
+    coverage = _build_requested_study_coverage(targets, results, manifest, matrix)
+
+    assert coverage[0]["status"] == "search_record_only_no_page_text"
+    assert coverage[0]["verdict_eligible"] is False
+    assert coverage[1]["status"] == "assessed_and_verdict_eligible"
+    assert coverage[1]["quote_verified"] is True
