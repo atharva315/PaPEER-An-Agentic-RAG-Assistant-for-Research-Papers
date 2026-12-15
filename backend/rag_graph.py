@@ -2681,15 +2681,95 @@ def generate_answer_node(state: RAGState) -> dict:
                         "failure_reasons": [type(exc).__name__],
                     }
 
+                # A first draft can contain an unnecessary unsupported sentence,
+                # fail to quote a short passage cleanly, or miss a citation even
+                # though the retrieved evidence is adequate. Make one buffered,
+                # evidence-only repair attempt, then run the same verifier again.
+                # This is not a bypass: no repaired draft is shown unless every
+                # original deterministic and semantic check passes.
+                if not check.get("passed") and check.get("status") != "verifier_unavailable":
+                    initial_failure_reasons = list(check.get("failure_reasons") or [])
+                    repair_attempted = True
+                    repair_prompt = (
+                        f"Original user question:\n{query}\n\n"
+                        f"Pre-answer evidence coverage:\n{json.dumps(coverage, ensure_ascii=False)}\n\n"
+                        f"Retrieved evidence passages (the only factual source):\n{context}\n\n"
+                        f"Previous draft that failed verification:\n{answer}\n\n"
+                        f"Checks that failed: {', '.join(initial_failure_reasons) or 'unspecified'}\n\n"
+                        "Produce one corrected, concise answer to the original question. "
+                        "Keep only claims that are directly established by an exact passage above. "
+                        "Remove unrelated background and every unsupported or uncertain detail. "
+                        "Preserve names, values, dates, units and conditions exactly as supported. "
+                        "Cite each factual statement with the matching supplied source ID. If only "
+                        "part of a multi-part request is supported, answer that part and state the "
+                        "remaining gap briefly. For a simple single-fact question, use one sentence. "
+                        "Do not use model memory, add facts, explain this repair, or include a source map. "
+                        "Return only the corrected answer body."
+                    )
+                    try:
+                        repaired_answer, _ = _stream_model_answer(
+                            repair_prompt,
+                            system_prompt=GROUNDED_ANSWER_SYSTEM,
+                            emit_chunks=False,
+                        )
+                        if repaired_answer:
+                            try:
+                                repaired_check = _validate_grounded_answer(
+                                    repaired_answer,
+                                    query,
+                                    context,
+                                    manifest,
+                                    docs,
+                                    coverage=coverage,
+                                )
+                            except Exception as exc:
+                                logger.exception("Grounded-answer repair verification failed")
+                                repaired_check = {
+                                    "passed": False,
+                                    "status": "verifier_unavailable",
+                                    "claim_count": 0,
+                                    "failure_reasons": [type(exc).__name__],
+                                }
+                            repaired_check["repair_attempted"] = True
+                            repaired_check["repair_succeeded"] = bool(repaired_check.get("passed"))
+                            repaired_check["initial_failure_reasons"] = initial_failure_reasons
+                            repaired_check["repair_failure_reasons"] = list(
+                                repaired_check.get("failure_reasons") or []
+                            )
+                            if repaired_check.get("passed"):
+                                repaired_check["status"] = "recovered_after_repair"
+                            check = repaired_check
+                            if check["passed"]:
+                                answer = check["verified_answer"]
+                        else:
+                            check["repair_attempted"] = True
+                            check["repair_succeeded"] = False
+                            check["initial_failure_reasons"] = initial_failure_reasons
+                            check["repair_failure_reasons"] = ["empty_repair_draft"]
+                    except Exception as exc:
+                        logger.exception("Grounded-answer repair generation failed")
+                        check["repair_attempted"] = True
+                        check["repair_succeeded"] = False
+                        check["initial_failure_reasons"] = initial_failure_reasons
+                        check["repair_failure_reasons"] = [type(exc).__name__]
+                else:
+                    check["repair_attempted"] = False
+                    check["repair_succeeded"] = None
+                    check["initial_failure_reasons"] = []
+                    check["repair_failure_reasons"] = []
+
                 grounding_check = {
                     "status": check["status"],
                     "claim_count": check["claim_count"],
                     "failure_reasons": check["failure_reasons"],
                     "citation_assignment_attempted": check.get("citation_assignment_attempted", False),
                     "citation_assignment_succeeded": check.get("citation_assignment_succeeded"),
+                    "repair_attempted": check.get("repair_attempted", False),
+                    "repair_succeeded": check.get("repair_succeeded"),
+                    "initial_failure_reasons": check.get("initial_failure_reasons", []),
+                    "repair_failure_reasons": check.get("repair_failure_reasons", []),
                 }
                 if check["passed"]:
-                    answer = check["verified_answer"]
                     citation_repair_attempted = check.get("citation_assignment_attempted", False)
                     citation_repair_succeeded = check.get("citation_assignment_succeeded")
                 if not check["passed"]:
