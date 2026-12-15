@@ -182,21 +182,22 @@ def test_btw_web_page_content_is_prompted_as_untrusted_user_data_not_system_text
     assert "{context}" not in system_template
 
 
-def test_btw_router_searches_for_current_technical_and_policy_information():
+def test_btw_router_requires_live_evidence_for_all_factual_knowledge():
     prompt = btw_handler.BTW_ROUTE_PROMPT.messages[0].prompt.template
 
-    assert "current office holders" in prompt
-    assert "active policies or regulations" in prompt
-    assert "release and API versions" in prompt
-    assert "stable concepts" in prompt
+    assert "All factual knowledge questions" in prompt
+    assert "including stable concepts and technical definitions" in prompt
+    assert "Only bounded transformations" in prompt
+    assert "Never decide that a factual answer is safe" in prompt
 
 
-def test_btw_general_answer_does_not_present_unverified_current_facts():
+def test_btw_general_answer_is_limited_to_user_supplied_text_and_creative_output():
     prompt = btw_handler.BTW_GENERAL_ANSWER_PROMPT.messages[0].prompt.template
 
-    assert "stable general knowledge" in prompt
-    assert "Do not claim to have searched the web" in prompt
-    assert "needs a live source" in prompt
+    assert "not a factual knowledge source" in prompt
+    assert "Use only information explicitly provided by the user" in prompt
+    assert "placeholders such as [name], [date] or [details]" in prompt
+    assert "Do not answer factual questions on this route" in prompt
 
 
 def test_relevance_prompt_requires_structured_coverage_for_each_requested_part():
