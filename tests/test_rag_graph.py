@@ -852,6 +852,10 @@ def test_inconclusive_claim_answer_distinguishes_discovery_records_from_assessed
             "tavily_queries_attempted": 4,
             "tavily_queries_succeeded": 4,
             "sources_with_raw_content": 0,
+            "requested_study_targets": [
+                "Katz et al.: GPT-4 passes the bar exam",
+                "Martínez: Re-evaluating GPT-4's bar exam performance",
+            ],
         },
         "verification_results": [
             {
@@ -879,6 +883,10 @@ def test_inconclusive_claim_answer_distinguishes_discovery_records_from_assessed
     assert "**Original research paper** [W1]" in result["answer"]
     assert "**Later dynamic graph work** [W2]" in result["answer"]
     assert "not confirmation" in result["answer"]
+    assert "Named studies explicitly included in the targeted search plan" in result["answer"]
+    assert "Katz et al.: GPT-4 passes the bar exam" in result["answer"]
+    assert "Martínez: Re-evaluating GPT-4's bar exam performance" in result["answer"]
+    assert "not retrieval or assessment of every named work" in result["answer"]
     assert "### Verification source map" in result["answer"]
     assert [item["citation_id"] for item in result["citation_manifest"]] == ["W1", "W2"]
     assert audit["route"] == "verify_claim"
