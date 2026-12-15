@@ -11,9 +11,36 @@ class RouterDecision(BaseModel):
     route: Literal["retrieve", "verify_claim", "direct_answer"]
 
 
+class EvidenceCoverageItem(BaseModel):
+    """Coverage status for one fact or sub-question in the user's request."""
+
+    requested_part: str
+    status: Literal["supported", "partially_supported", "missing", "conflicting"]
+    reason: str = ""
+
+
 class RelevancyDecision(BaseModel):
     is_relevant: bool
     reason: str
+    coverage: list[EvidenceCoverageItem] = Field(default_factory=list)
+
+
+class AnswerClaimAssessment(BaseModel):
+    """One factual statement checked against one exact retrieved source passage."""
+
+    claim: str
+    status: Literal["supported", "unsupported", "conflicting", "uncertain"]
+    evidence_id: str = ""
+    evidence_excerpt: str = ""
+    reason: str = ""
+
+
+class GroundedAnswerAssessment(BaseModel):
+    """Structured check of every factual claim in a grounded draft answer."""
+
+    all_claims_reviewed: bool = False
+    assessments: list[AnswerClaimAssessment] = Field(default_factory=list)
+    summary: str = ""
 
 
 class ClaimSubclaim(BaseModel):
