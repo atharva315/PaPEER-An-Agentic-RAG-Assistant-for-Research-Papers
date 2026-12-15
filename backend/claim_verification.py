@@ -118,7 +118,7 @@ def _percentile_values(value: str) -> set[int]:
             percentile = int(match.group(1))
             if percentile <= 100:
                 values.add(percentile)
-    for match in re.finditer(r"\btop\s+(\d{1,2})\s*(?:%|percent)\b", text):
+    for match in re.finditer(r"\btop\s+(\d{1,2})\s*(?:%|\bpercent\b)", text):
         top_share = int(match.group(1))
         if 0 < top_share < 100:
             values.add(100 - top_share)
@@ -143,7 +143,7 @@ def _metric_evidence_alignment_reason(
     evidence_patterns = {
         "percentile": (
             r"\bpercentile\b",
-            r"\btop\s+\d{1,2}\s*(?:%|percent)\b",
+            r"\btop\s+\d{1,2}\s*(?:%|\bpercent\b)",
             r"\btop\s+(?:decile|tenth|quintile)\b",
         ),
         "f1": (r"\bf1(?:[- ]?score)?\b",),
@@ -2433,8 +2433,8 @@ def run_claim_verification(
                 accepted_assessment = (
                     f"The assessment model classified this exact passage as '{relationship}' "
                     f"for {subclaim_id}. The quotation passed source-provenance and known-metric "
-                    "alignment checks; study comparability and publication status remain subject "
-                    "to the recorded source limitations."
+                    "alignment checks; semantic entailment, study comparability and publication "
+                    "status still require manual inspection."
                 )
 
             population_excerpt = _validated_context_excerpt(
