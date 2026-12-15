@@ -21,6 +21,13 @@ def test_bounded_btw_text_transformations_can_use_non_factual_path():
         "Rewrite this sentence: The model performed well."
     ) is True
 
+    assert btw_handler._is_non_factual_btw_request(
+        "Translate this paragraph: What is softmax? Softmax maps logits to probabilities."
+    ) is True
+    assert btw_handler._is_non_factual_btw_request(
+        "Rewrite this paragraph and fact-check its claims: The result is 100% accurate."
+    ) is False
+
 
 def test_btw_factual_answer_uses_extracted_web_page_and_runs_grounding_check(monkeypatch):
     captured = {}
