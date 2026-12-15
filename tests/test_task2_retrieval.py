@@ -332,10 +332,46 @@ def test_tavily_basic_search_deduplicates_tracking_variants_and_exposes_source_m
     assert docs[0].metadata["search_score"] == pytest.approx(0.94)
     assert docs[0].metadata["raw_content_available"] is True
     assert docs[0].metadata["raw_content_truncated"] is False
+    assert docs[1].metadata["raw_content_available"] is False
+    assert docs[1].metadata["raw_content_truncated"] is False
     assert "The effective date is confirmed in the published circular." in docs[0].page_content
     assert "published=2026-12-12" in result[0].content
     assert "tavily_score=0.940" in result[0].content
 
+
+
+def test_tavily_raw_page_content_is_bounded_and_truncation_is_traced(monkeypatch):
+    raw_content = ("Extracted source text. " * 700) + "TRUNCATED_TAIL_MARKER"
+
+    class FakeTavily:
+        def __init__(self, api_key):
+            pass
+
+        def search(self, query, *, max_results, search_depth, include_raw_content=None):
+            assert include_raw_content == "markdown"
+            return {
+                "results": [{
+                    "title": "Long source page",
+                    "url": "https://example.org/long-source",
+                    "content": "Short search result summary.",
+                    "raw_content": raw_content,
+                }]
+            }
+
+    monkeypatch.setattr(rag_graph, "TavilyClient", FakeTavily)
+    result = rag_graph.web_search.func(
+        optimized_query="long source",
+        max_results=1,
+        current_docs=[],
+        tool_call_id="call-long-source",
+    )
+
+    document = result[1].update["retrieved_docs"][0]
+    assert document.metadata["raw_content_available"] is True
+    assert document.metadata["raw_content_truncated"] is True
+    assert document.metadata["raw_content_chars"] == rag_graph.MAX_TAVILY_RAW_CONTENT_CHARS
+    assert len(document.page_content) < rag_graph.MAX_TAVILY_RAW_CONTENT_CHARS + 100
+    assert "TRUNCATED_TAIL_MARKER" not in document.page_content
 
 
 def test_tavily_rejects_previous_meridian_entity_mismatch_results(monkeypatch):
