@@ -1531,6 +1531,66 @@ def test_grounded_answer_validation_rejects_calculation_with_unstated_input(monk
     assert "numeric_value_not_in_supporting_quote_or_calculation" in result["failure_reasons"]
 
 
+def test_grounded_answer_validation_requires_each_inline_source_to_be_verified(monkeypatch):
+    quote_a = (
+        "Model X version 2 achieved 92% accuracy on Dataset Y under protocol P "
+        "in the independent benchmark."
+    )
+    quote_b = (
+        "A separate evaluation examined Model X version 2 on Dataset Y using protocol P."
+    )
+    documents = [
+        Document(
+            page_content=quote_a,
+            metadata={
+                "title": "Independent Benchmark A",
+                "source": "https://example.org/benchmark-a",
+                "url": "https://example.org/benchmark-a",
+                "page_number": 1,
+                "element_type": "Text",
+            },
+        ),
+        Document(
+            page_content=quote_b,
+            metadata={
+                "title": "Independent Evaluation B",
+                "source": "https://example.org/evaluation-b",
+                "url": "https://example.org/evaluation-b",
+                "page_number": 2,
+                "element_type": "Text",
+            },
+        ),
+    ]
+    context, manifest = rag_graph._prepare_answer_context(documents)
+    assert {item["citation_id"] for item in manifest} == {"S1", "S2"}
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="Model X version 2 achieved 92% accuracy on Dataset Y [S1, S2].",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=quote_a,
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    result = rag_graph._validate_grounded_answer(
+        "Model X version 2 achieved 92% accuracy on Dataset Y [S1, S2].",
+        "What accuracy was reported?",
+        context,
+        manifest,
+        documents,
+    )
+
+    assert result["passed"] is False
+    assert "claim_citation_source_not_individually_verified" in result["failure_reasons"]
+
+
 def test_grounded_answer_validation_rejects_unreviewed_second_fact_in_same_sentence(monkeypatch):
     quote = (
         "The model achieved the target score and used a dedicated validation protocol "
