@@ -1890,6 +1890,41 @@ def test_generated_answer_repairs_an_overbroad_draft_then_reverifies_before_disp
     assert emitted and emitted[0] == result["answer"]
 
 
+def test_grounding_verifier_unavailable_does_not_trigger_unverified_repair(monkeypatch):
+    generation_calls = {"count": 0}
+    source = _doc(
+        "Tokyo is the capital of Japan.",
+        title="Reference Source",
+    )
+
+    class FakeLLM:
+        def stream(self, messages):
+            generation_calls["count"] += 1
+            yield SimpleNamespace(content="Tokyo is the capital of Japan.")
+
+    class UnavailableGroundingLLM:
+        def invoke(self, messages):
+            raise RuntimeError("verification provider unavailable")
+
+    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", UnavailableGroundingLLM())
+    result = rag_graph.generate_answer_node({
+        "route": "retrieve",
+        "query": "What is the capital of Japan?",
+        "original_query": "What is the capital of Japan?",
+        "is_relevant": True,
+        "rewrite_count": 0,
+        "retrieved_docs": [source],
+        "messages": [HumanMessage(content="What is the capital of Japan?")],
+    })
+
+    assert generation_calls["count"] == 1
+    assert result["answer"].startswith("PaPEER could not verify every factual statement")
+    assert result["answer_grounding_check"]["status"] == "verifier_unavailable"
+    assert result["answer_grounding_check"]["repair_attempted"] is False
+    assert result["answer_grounding_check"]["repair_succeeded"] is None
+
+
 def test_generated_answer_is_withheld_when_grounding_or_numeric_check_fails(monkeypatch):
     emitted = []
     document = _doc(
