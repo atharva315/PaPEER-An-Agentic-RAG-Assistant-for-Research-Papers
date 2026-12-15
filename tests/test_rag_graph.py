@@ -184,7 +184,7 @@ def test_relevance_check_reviews_more_than_first_three_chunks_and_original_query
             "reason": "No exception passage was retrieved.",
         },
     ]
-    assert "one structured coverage item for each part" in rag_graph.RELEVANCY_CHECK_SYSTEM
+    assert "Return one coverage item for each" in rag_graph.RELEVANCY_CHECK_SYSTEM
     assert "What approval applies at exactly ₹50,00,000?" in captured["prompt"]
     assert "The exact requested approval threshold is ₹50,00,000." in captured["prompt"]
 
