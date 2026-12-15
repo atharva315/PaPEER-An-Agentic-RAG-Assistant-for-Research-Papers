@@ -5,6 +5,8 @@
 **Development branch:** `feature/prompt-quality` (merged).  
 **Baseline before this work:** `61b7764137e282a101dfb8cb9f9eef14f8d6eee2`.
 
+> **Current-runtime note (15 December 2026):** This document preserves the historical prompt-quality milestone PR #13. Subsequent hallucination-control PR #15 changed the factual routing and validation contracts: general factual questions no longer use an ungrounded direct-answer path; `direct_answer` is limited to bounded user-text transformations and explicitly creative/fictional output; factual `/btw` requests require extracted source-page evidence and grounding validation. The current implementation and acceptance status are authoritative in [HALLUCINATION_CONTROL.md](HALLUCINATION_CONTROL.md), merged at `465579160a862d892c38acb0cb54e9520cecd161`.
+
 ## 1. Objective
 
 Improve PaPEER's prompt quality around its actual product tasks: retrieving evidence from the active chat, answering research/document questions accurately, preserving source traceability, and assessing research claims conservatively.
@@ -21,11 +23,11 @@ Prompt changes should improve coverage, evidence selection, precision and clarit
 | backend/rag_graph.py | RELEVANCY_CHECK_SYSTEM: check evidence against the original question | Refined: judge factual support, track partial coverage and identify unanswered parts. |
 | backend/rag_graph.py | QUERY_REWRITE_SYSTEM: improve a failed search | Refined: preserve names, identifiers, versions, datasets, metrics, units, values, dates and source restrictions; target the missing evidence only. The dynamic prompt now uses real newlines rather than literal backslash-n text. |
 | backend/rag_graph.py | GROUNDED_ANSWER_SYSTEM: final evidence-grounded response | Refined and moved to a separate system message. Adds explicit table/chart handling, citation proximity, source conflicts, event/publication date distinction and bounded interpretation while retaining the prior non-redundant-answer contract. |
-| backend/rag_graph.py | DIRECT_ANSWER_SYSTEM: stable general knowledge | Added as a separate system message. It prevents claims of document/web lookup and invented citations; changing facts are flagged as needing a current source. |
+| backend/rag_graph.py | DIRECT_ANSWER_SYSTEM: stable general knowledge (PR #13 historical scope) | Added as a separate system message in PR #13. Its use for general factual answers was superseded by PR #15: the current direct route is for bounded transformations and explicitly fictional/creative generation only. |
 | backend/rag_graph.py | Citation-only repair prompt | Retained. Its no-rewrite and deterministic validation guard are already important safeguards. |
 | backend/claim_verification.py | _scope_prompt(): extract the exact original claim and scope | Retained. Its source-grounding, interrogative claim-discovery and scope-preservation instructions are already strong. |
 | backend/claim_verification.py | _assessment_prompt(): classify source/subclaim evidence | Refined: direct/indirect/background are distinguished; matching metrics/conditions are required; reproduction labels require genuinely independent studies. Deterministic eligibility and quote validation remain unchanged. |
-| backend/btw_handler.py | Side-channel routing, web answer and general answer | Refined. Web result records now enter as untrusted user-side reference data, not interpolated system instructions; current-information routing is more explicit. |
+| backend/btw_handler.py | Side-channel routing, web answer and general answer | PR #13 refined the prompts and untrusted-data treatment. PR #15 subsequently changed the runtime so factual BTW questions require extracted page text and the shared grounded-answer validator; see HALLUCINATION_CONTROL.md. |
 | backend/vision_processor.py | Figure/chart/table visual evidence extraction | Retained. It already asks for exact legible values, units, axes, series and explicit unreadable/ambiguous markings. |
 | app.py | Session title generation | Retained. The concise session-name prompt already matches its narrow task. |
 | backend/models.py | Structured output schemas | No schema changes. Existing typed outputs remain the contract for routes, scope and evidence assessment. |
@@ -76,10 +78,25 @@ Prompt-unit tests verify wording and message separation; they do not prove Gemin
 
 These were targeted live acceptance examples in the owner's existing session. They are not a controlled comparison against the old main prompts, a representative benchmark, or evidence of a quantified overall accuracy/latency/token-cost gain. The fourth result demonstrates conservative handling of insufficient evidence; it does not prove that the literature search was exhaustive.
 
-## 6. Scope and remaining limitations
+## 6. Current runtime superseding this historical prompt milestone
+
+PR #15 is the current hallucination-control baseline. It preserves the PR #13 prompt work but adds code-level enforcement beyond prompt wording:
+
+- General factual requests are routed to a Tavily-only web-grounded retrieval mode when they would otherwise be sent to `direct_answer`; this avoids unrelated active-session document contamination.
+- `direct_answer` is limited to bounded text transformations of user-provided content and explicitly fictional/creative generation. Mixed requests containing research, verification, explanation, citations or calculations are treated as factual.
+- Factual `/btw` requests fetch extracted source-page text and pass the answer through the same grounded claim/citation/value validation.
+- Grounded retrieval drafts are buffered until claim coverage, exact quote, source mapping, numeric/date/unit and arithmetic checks complete.
+- When inline source IDs are missing from a draft, the structured verifier's evidence ID is attached deterministically only after its exact quote and claim/value checks pass. No source ID is assigned merely because a record appears in the source map.
+- Claim-verification source/subclaim relationships that could influence the verdict receive a second structured semantic audit and are excluded if the audit is rejected, uncertain, incomplete or unavailable.
+
+PR #15 post-merge main CI [run #49568406577](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49568406577) passed 181 tests with 2 warnings. This is automated validation, not proof of overall factual accuracy. Four live questions initially returned false refusals due to missing inline IDs before the citation-assignment fix; those questions must be rerun on the current merged build. See HALLUCINATION_CONTROL.md for exact prompts, observed source maps, Graph State fields and acceptance procedure.
+
+## 7. Scope and remaining limitations
 
 - The prompt-quality milestone is complete and merged. No separate source-only claim-assessment output mode was added; the existing `verify_claim` route continues to produce its full claim-verification report.
 - The live examples are behavioural checks on selected questions, not a controlled old-prompt/new-prompt benchmark. Do not claim a quantified general accuracy, latency or token-cost improvement.
 - Claim verification remains conservative. Exact quotations establish passage provenance, not semantic entailment, independent replication quality, methodological comparability or search completeness.
 - The DKGE live result remained Inconclusive because no independent later source supplied accepted direct, quote-verified evidence. This does not establish that no such research exists.
-- Existing architectural limitations remain: provider search is not exhaustive, and extraction/retrieval can still miss or misread relevant source content. The prompt changes do not remove those limitations.
+- Existing architectural limitations remain: provider search is not exhaustive, and extraction/retrieval can still miss or misread relevant source content. Neither prompt changes nor PR #15 remove those limitations.
+- The second claim-verification semantic audit uses the same Gemini model family, not an independent model or source. It reduces single-pass risk but cannot guarantee semantic correctness.
+- Fail-closed citation and evidence checks can still reject correct answers. The four live false-refusal examples need retesting after PR #15's verified citation-assignment fix.
