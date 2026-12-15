@@ -33,6 +33,9 @@ class AnswerClaimAssessment(BaseModel):
     evidence_id: str = ""
     evidence_excerpt: str = ""
     reason: str = ""
+    # A basic arithmetic expression is required when a result is derived rather
+    # than copied directly from the supporting passage.
+    calculation_expression: str = ""
 
 
 class GroundedAnswerAssessment(BaseModel):
@@ -131,3 +134,18 @@ class ClaimVerificationAssessment(BaseModel):
     evidence_assessments: list[ClaimEvidenceAssessment] = Field(default_factory=list)
     subclaim_assessments: list[ClaimSubclaimAssessment] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
+
+class ClaimEvidenceSemanticAuditItem(BaseModel):
+    """Second-pass semantic check for one source/subclaim relationship."""
+
+    pair_id: str
+    status: Literal["confirmed", "rejected", "uncertain"]
+    reason: str = ""
+
+
+class ClaimEvidenceSemanticAudit(BaseModel):
+    """Review completeness and disposition for every verdict candidate pair."""
+
+    all_pairs_reviewed: bool = False
+    assessments: list[ClaimEvidenceSemanticAuditItem] = Field(default_factory=list)
+    summary: str = ""
