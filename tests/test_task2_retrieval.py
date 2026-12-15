@@ -269,16 +269,18 @@ def test_tavily_basic_search_deduplicates_tracking_variants_and_exposes_source_m
         def __init__(self, api_key):
             captured["api_key"] = api_key
 
-        def search(self, query, *, max_results, search_depth):
+        def search(self, query, *, max_results, search_depth, include_raw_content=None):
             captured["query"] = query
             captured["max_results"] = max_results
             captured["search_depth"] = search_depth
+            captured["include_raw_content"] = include_raw_content
             return {
                 "results": [
                     {
                         "title": "Official policy update",
                         "url": "https://www.example.org/policy/update?utm_source=newsletter",
                         "content": "The official policy was updated on 12 December.",
+                        "raw_content": "Official source page: The policy takes effect on 12 December 2026. The effective date is confirmed in the published circular.",
                         "published_date": "2026-12-12",
                         "score": 0.94,
                     },
@@ -317,6 +319,7 @@ def test_tavily_basic_search_deduplicates_tracking_variants_and_exposes_source_m
     assert captured["query"] == "official policy update"
     assert captured["max_results"] == 3
     assert captured["search_depth"] == "basic"
+    assert captured["include_raw_content"] == "markdown"
     assert isinstance(result[0], ToolMessage)
     docs = result[1].update["retrieved_docs"]
     assert len(docs) == 2
@@ -327,6 +330,9 @@ def test_tavily_basic_search_deduplicates_tracking_variants_and_exposes_source_m
     assert docs[0].metadata["domain"] == "example.org"
     assert docs[0].metadata["published_date"] == "2026-12-12"
     assert docs[0].metadata["search_score"] == pytest.approx(0.94)
+    assert docs[0].metadata["raw_content_available"] is True
+    assert docs[0].metadata["raw_content_truncated"] is False
+    assert "The effective date is confirmed in the published circular." in docs[0].page_content
     assert "published=2026-12-12" in result[0].content
     assert "tavily_score=0.940" in result[0].content
 
@@ -340,7 +346,7 @@ def test_tavily_rejects_previous_meridian_entity_mismatch_results(monkeypatch):
         def __init__(self, api_key):
             pass
 
-        def search(self, query, *, max_results, search_depth):
+        def search(self, query, *, max_results, search_depth, include_raw_content=None):
             assert query == fixture["optimized_query"]
             assert max_results == 3
             assert search_depth == "basic"
@@ -379,7 +385,7 @@ def test_tavily_keeps_exact_entity_match_and_marks_match_provenance(monkeypatch)
         def __init__(self, api_key):
             pass
 
-        def search(self, query, *, max_results, search_depth):
+        def search(self, query, *, max_results, search_depth, include_raw_content=None):
             return {
                 "results": [
                     {
@@ -435,7 +441,7 @@ def test_tavily_mismatch_urls_are_deduplicated_on_follow_up_search(monkeypatch):
         def __init__(self, api_key):
             pass
 
-        def search(self, query, *, max_results, search_depth):
+        def search(self, query, *, max_results, search_depth, include_raw_content=None):
             return {"results": fixture["results"]}
 
     monkeypatch.setattr(rag_graph, "TavilyClient", FirstSearch)
@@ -453,7 +459,7 @@ def test_tavily_mismatch_urls_are_deduplicated_on_follow_up_search(monkeypatch):
         def __init__(self, api_key):
             pass
 
-        def search(self, query, *, max_results, search_depth):
+        def search(self, query, *, max_results, search_depth, include_raw_content=None):
             return {
                 "results": [
                     {
@@ -522,7 +528,7 @@ def test_tavily_search_skips_pages_already_retrieved_in_the_same_turn(monkeypatc
         def __init__(self, api_key):
             pass
 
-        def search(self, query, *, max_results, search_depth):
+        def search(self, query, *, max_results, search_depth, include_raw_content=None):
             return {
                 "results": [
                     {
@@ -571,7 +577,7 @@ def test_tavily_search_reports_when_every_result_was_already_retrieved(monkeypat
         def __init__(self, api_key):
             pass
 
-        def search(self, query, *, max_results, search_depth):
+        def search(self, query, *, max_results, search_depth, include_raw_content=None):
             return {
                 "results": [{
                     "title": "Same result",
