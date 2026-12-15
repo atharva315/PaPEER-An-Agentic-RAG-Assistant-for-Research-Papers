@@ -547,6 +547,8 @@ if prompt := st.chat_input("Ask about your papers, verify a claim, or search the
             "answer": None,
             "is_relevant": None,
             "relevance_reason": None,
+            "evidence_coverage": [],
+            "answer_grounding_check": {},
             "rewrite_count": 0,
         }
         config = {"configurable": {"thread_id": active_sid}}
