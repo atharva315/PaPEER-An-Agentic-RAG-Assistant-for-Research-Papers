@@ -2785,6 +2785,9 @@ def generate_answer_node(state: RAGState) -> dict:
                     "repair_failure_reasons": check.get("repair_failure_reasons", []),
                 }
                 if check["passed"]:
+                    # Use the verified draft for both first-pass success and
+                    # successful repair. Never display the unverified draft.
+                    answer = check["verified_answer"]
                     citation_repair_attempted = check.get("citation_assignment_attempted", False)
                     citation_repair_succeeded = check.get("citation_assignment_succeeded")
                 if not check["passed"]:
