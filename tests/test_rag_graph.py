@@ -97,6 +97,44 @@ def test_bounded_text_transformation_can_still_use_direct_answer(monkeypatch):
 
     assert result == {"route": "direct_answer", "web_only_mode": False}
 
+def test_transformation_payload_with_factual_language_stays_on_direct_answer_route(monkeypatch):
+    query = (
+        "Translate this text into Marathi: What is softmax? "
+        "Softmax maps real-valued logits to a probability distribution."
+    )
+
+    class FakeRouter:
+        def invoke(self, values):
+            from backend.models import RouterDecision
+            return RouterDecision(route="direct_answer")
+
+    monkeypatch.setattr(rag_graph, "router_chain", FakeRouter())
+    assert rag_graph._is_non_factual_generation_request(query) is True
+    result = rag_graph.router_node({
+        "messages": [HumanMessage(content=query)],
+        "original_query": query,
+        "query": query,
+        "available_documents": [],
+    })
+
+    assert result == {"route": "direct_answer", "web_only_mode": False}
+
+
+def test_mixed_transform_and_fact_check_instruction_still_uses_retrieval():
+    query = (
+        "Rewrite this paragraph and fact-check its claims: "
+        "The Earth is flat and gravity is fictional."
+    )
+    assert rag_graph._is_non_factual_generation_request(query) is False
+
+
+def test_transformation_payload_on_new_line_does_not_change_route():
+    query = (
+        "Proofread the following paragraph\n"
+        "What is softmax? The logits are mapped to probabilities."
+    )
+    assert rag_graph._is_non_factual_generation_request(query) is True
+
 
 def test_mixed_writing_and_factual_requests_are_not_routed_to_direct_generation(monkeypatch):
     class FakeRouter:
