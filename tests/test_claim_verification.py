@@ -537,6 +537,53 @@ def test_primary_experimental_title_is_not_mistaken_for_a_review():
     ) is None
 
 
+def test_university_news_release_is_secondary_even_when_model_labels_it_experimental():
+    iit_url = "https://www.iit.edu/news/gpt-4-passes-bar-exam"
+    iit_quote = (
+        "GPT-4 scored a 75 percent on the bar exam, higher than the 68 percent "
+        "average and good enough to place in the 90th percentile."
+    )
+    assert "secondary summary" in _publication_source_type(iit_url)
+    assert _detect_secondary_source(
+        "GPT-4 Passes the Bar Exam",
+        "According to a new paper co-authored by Daniel Martin Katz. " + iit_quote,
+        iit_url,
+    ) == "secondary_summary"
+
+    result, _ = _run(
+        user_query=(
+            "Verify this claim from arXiv:2303.08774: GPT-4 achieved approximately "
+            "the 90th percentile on the Uniform Bar Examination."
+        ),
+        search_results=[{
+            "title": "GPT-4 Passes the Bar Exam",
+            "url": iit_url,
+            "content": "Illinois Tech news article reporting the Katz paper's findings.",
+            "raw_content": iit_quote,
+            "published_date": "2023-03-15",
+        }],
+        assessments=[_model_evidence(
+            "W1",
+            relationship="supports",
+            quote=iit_quote,
+            subclaim_ids=["C1"],
+            study_design="experimental",
+        )],
+    )
+
+    row = next(
+        item for item in result["claim_evidence_matrix"]
+        if item["evidence_id"] == "W1"
+    )
+    assert row["quote_verified"] is True
+    assert row["study_design"] == "secondary_summary"
+    assert row["secondary_source_signal"] == "secondary_summary"
+    assert row["verdict_eligible"] is False
+    assert "secondary material" in row["verdict_eligibility_reason"]
+    assert result["claim_verdict_code"] == "inconclusive"
+    assert result["claim_coverage"]["verdict_eligible_evidence_count"] == 0
+
+
 def test_secondary_or_unknown_study_design_cannot_determine_the_verdict():
     for study_design in ("survey_or_review", "secondary_summary", "documentation", "other", "unknown"):
         result, _ = _run(
