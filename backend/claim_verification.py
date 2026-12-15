@@ -312,7 +312,7 @@ def _normalise_paper_title(value: str) -> str:
     has_ssrn_byline = bool(re.search(r"::\s*ssrn\s*$", title, flags=re.IGNORECASE))
     title = re.sub(
         r"\s*(?:\||[-–—]|::)\s*(?:arxiv|semantic scholar|google scholar|researchgate|"
-        r"acm digital library|ieee xplore|springer link|crossref|pubmed|"
+        r"acm digital library|ieee xplore|springer link|crossref|pubmed|google books|"
         r"sciencedirect|elsevier|nature|wiley|ssrn|mit dspace|dspace|"
         r"aalborg university'?s? research portal|university research portal|"
         r"institute for law\s*&\s*ai|research portal|institutional repository|"
