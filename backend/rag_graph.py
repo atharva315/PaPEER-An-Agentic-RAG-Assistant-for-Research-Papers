@@ -2302,13 +2302,14 @@ def _insert_verified_inline_citations(
         if len(positions) != 1:
             return None, False
 
-        end = positions[0] + len(claim_text)
-        # Include sentence punctuation omitted by the verifier's exact claim
-        # span, but do not consume a decimal point within a number.
-        while end < len(answer) and answer[end] in ".,;:!?":
-            if answer[end] == "." and end + 1 < len(answer) and answer[end + 1].isdigit():
-                break
-            end += 1
+        start = positions[0]
+        end = start + len(claim_text)
+        # Keep citation markers before terminal punctuation, matching PaPEER's
+        # existing [S1]. style. Do not move across decimal points.
+        if end < len(answer) and answer[end] in ".,;:!?":
+            pass
+        elif end > start and answer[end - 1] in ".,;:!?":
+            end -= 1
 
         existing_ids: set[str] = set()
         cursor = end
