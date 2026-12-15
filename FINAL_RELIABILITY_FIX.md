@@ -34,7 +34,7 @@ When Tavily does not return raw page text, ordinary retrieval can still retain t
 
 Qdrant continues to use dense vector and native BM25 prefetches fused with RRF. Exact document-title scoping remains client-side after fusion to avoid a new persistent title payload index.
 
-If the initial title-scoped candidate pool is saturated but contains fewer than the requested number of chunks for the exact document title, PaPEER performs one wider bounded query (up to 120–180 candidates). It does not retry when the original pool is not saturated or already contains enough target-document chunks.
+If the initial title-scoped candidate pool is saturated but contains fewer than the requested number of chunks for the exact document title, PaPEER performs one wider bounded query (to 120 candidates). It does not retry when the original pool is not saturated or already contains enough target-document chunks.
 
 The retrieval trace records the initial/effective candidate limits and whether expansion occurred. This changes only read queries; it does not recreate collections, add a payload index, or alter stored points/vectors/payloads.
 
