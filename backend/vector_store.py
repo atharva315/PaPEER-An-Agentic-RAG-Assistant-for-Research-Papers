@@ -913,24 +913,45 @@ def search(
         else min(max(requested_k * 4, 12), 40)
     )
     dense_query = embeddings.embed_query(query)
-    response = qdrant_client.query_points(
-        collection_name=collection_name,
-        prefetch=[
-            models.Prefetch(
-                query=dense_query,
-                limit=candidate_k,
-            ),
-            models.Prefetch(
-                query=models.TextQuery(text=query),
-                using=BM25_PAYLOAD_FIELD,
-                limit=candidate_k,
-            ),
-        ],
-        query=models.FusionQuery(fusion=models.Fusion.RRF),
-        limit=candidate_k,
-        with_payload=True,
-        with_vectors=False,
-    )
+
+    def run_hybrid_query(candidate_limit: int):
+        return qdrant_client.query_points(
+            collection_name=collection_name,
+            prefetch=[
+                models.Prefetch(
+                    query=dense_query,
+                    limit=candidate_limit,
+                ),
+                models.Prefetch(
+                    query=models.TextQuery(text=query),
+                    using=BM25_PAYLOAD_FIELD,
+                    limit=candidate_limit,
+                ),
+            ],
+            query=models.FusionQuery(fusion=models.Fusion.RRF),
+            limit=candidate_limit,
+            with_payload=True,
+            with_vectors=False,
+        )
+
+    initial_candidate_k = candidate_k
+    response = run_hybrid_query(candidate_k)
+    candidate_pool_expanded = False
+
+    # Exact title filtering is intentionally local to avoid a new persistent
+    # Qdrant payload index. If the first bounded pool contains no chunk from the
+    # requested document, widen it once before reporting a false no-match.
+    if source_title:
+        has_source_candidate = any(
+            isinstance((point.payload or {}).get(BM25_PAYLOAD_FIELD), str)
+            and (point.payload or {}).get("metadata", {}).get("title") == source_title
+            for point in response.points
+        )
+        expanded_candidate_k = min(max(candidate_k * 2, 120), 180)
+        if not has_source_candidate and expanded_candidate_k > candidate_k:
+            response = run_hybrid_query(expanded_candidate_k)
+            candidate_k = expanded_candidate_k
+            candidate_pool_expanded = True
 
     candidates: list[Document] = []
     for point in response.points:
@@ -956,6 +977,8 @@ def search(
             "bm25_payload_field": BM25_PAYLOAD_FIELD,
             "bm25_index_created": index_created,
             "candidate_limit_per_retriever": candidate_k,
+            "initial_candidate_limit": initial_candidate_k,
+            "candidate_pool_expanded": candidate_pool_expanded,
             "requested_result_count": requested_k,
             "source_title_filter": source_title,
             "source_filter_mode": "client_side_exact_post_filter" if source_title else "none",
