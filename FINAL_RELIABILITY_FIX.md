@@ -42,6 +42,8 @@ The retrieval trace records the initial/effective candidate limits and whether e
 
 The non-factual generation classifier now separates the transformation instruction from the text supplied for transformation. A payload containing factual-looking language (for example, "What is softmax?") no longer turns a clear translation/proofreading request into a factual research request merely because those words appear in the payload. An explicit mixed instruction such as "rewrite this and fact-check its claims" remains evidence-grounded.
 
+After the model router returns, an allow-listed transformation/creative request is deterministically set to direct_answer, even when the model router mistakenly proposed retrieve. Explicit web-only user restrictions are handled earlier and still take precedence. Conversely, a factual request proposed as direct_answer is promoted to evidence-grounded Tavily retrieval. This gives the route a deterministic intent boundary rather than depending on router classification alone.
+
 The /btw path shares this classifier. Its factual route continues to require extracted Tavily page text, now capped at 12,000 characters with raw-content metadata so it receives the larger bounded source context as well.
 
 ### 2.5 Concise simple-fact answers
@@ -67,7 +69,7 @@ Tests added/updated cover:
 - Continued withholding when the repaired draft still fails numeric or grounding validation.
 - Ordinary Tavily raw Markdown request, bounded retention and truncation metadata.
 - Larger bounded context for extracted Tavily page text, while preserving the Qdrant chunk context limit.
-- Direct text transformations whose payload contains factual-looking language, and mixed transformation + fact-check instructions.
+- Direct text transformations whose payload contains factual-looking language, router misclassification of an allow-listed transformation, and mixed transformation + fact-check instructions.
 - Qdrant title-scoped candidate expansion for an absent or insufficient target source, including no unnecessary retry when the first pool is unsaturated or already sufficient.
 - /btw raw source text capping and transformation classification.
 
@@ -84,7 +86,7 @@ Use the existing Streamlit sessions, uploaded documents and Qdrant collections. 
 | Qdrant source scoping | Ask about a named document in a session containing several uploaded documents | Exact title retained; trace reports whether candidate pool expansion was needed; no unrelated-document answer. |
 | Mixed retrieval | Ask a paper-specific question that also requires current external context | Qdrant supplies the uploaded-paper part and Tavily supplies the external part; citations distinguish their source records. |
 | Claim verification | Verify a specific claim from an already uploaded research paper | Existing original passage located from the active session when available; four focused Tavily search purposes traced; exact source-page quotation checks and semantic audit state visible; verdict remains conservative. |
-| Direct-answer transformation | "Translate this text into Marathi: What is softmax? Softmax maps logits to probabilities." | Route is direct_answer; no Qdrant or Tavily call; transformation preserves the supplied content and adds no facts. |
+| Direct-answer transformation | "Translate this text into Marathi: What is softmax? Softmax maps logits to probabilities." | Route is direct_answer even if the router initially proposes retrieval; no Qdrant or Tavily call; transformation preserves the supplied content and adds no facts. |
 | Direct-answer creative task | Ask for an explicitly fictional short story or greeting | Route is direct_answer; creative content is clearly fictional. |
 
 A general factual question is **not** a direct-answer test: under this design it must use Tavily evidence retrieval. The direct-answer route test is for transformations of user-provided content and explicit creative/fictional tasks.
