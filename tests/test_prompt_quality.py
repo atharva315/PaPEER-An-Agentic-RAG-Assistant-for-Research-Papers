@@ -208,6 +208,13 @@ def test_relevance_prompt_requires_structured_coverage_for_each_requested_part()
     assert "Do not mark the entire question fully answered" in prompt
 
 
+def test_grounded_answer_prompt_prefers_minimal_responses_for_simple_facts():
+    prompt = rag_graph.GROUNDED_ANSWER_SYSTEM
+
+    assert "shortest complete answer in one concise sentence" in prompt
+    assert "Do not add general background, related facts or extra claims" in prompt
+
+
 def test_grounded_answer_verifier_requires_atomic_claims_quotes_and_checked_calculations():
     prompt = rag_graph.ANSWER_GROUNDING_SYSTEM
 
