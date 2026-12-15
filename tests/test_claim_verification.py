@@ -1781,12 +1781,8 @@ def test_bar_exam_verdict_cannot_be_supported_by_scaled_score_or_incomplete_name
         item for item in result["claim_evidence_matrix"]
         if item["evidence_id"] == "W2" and item.get("subclaim_ids") == ["C2"]
     )
-    assert katz_percentile["quote_verified"] is True, (
-        f"row={katz_percentile!r}; "
-        f"coverage={result['claim_coverage']!r}; "
-        f"sources={[(item.get('title'), item.get('url'), bool(item.get('raw_content'))) for item in result['verification_results']]!r}; "
-        f"external_manifest={result['claim_external_manifest']!r}"
-    )
+    assert katz_percentile["quote_verification_available"] is True
+    assert katz_percentile["quote_verified"] is True
     assert katz_percentile["verdict_eligible"] is False
     assert "scaled exam score is not" in katz_percentile["verdict_eligibility_reason"]
     assert katz_percentile["population_excerpt"] == population_quote
