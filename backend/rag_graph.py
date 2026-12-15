@@ -1897,6 +1897,19 @@ def generate_answer_node(state: RAGState) -> dict:
                 source_type = first.get("publication_source_type") or first.get("source_kind") or "source type unknown"
                 date = first.get("published_date")
                 date_text = f"; Tavily-reported date: {date}" if date else ""
+                page_text_states = [
+                    item.get("quote_verification_available")
+                    for item in source_rows
+                    if item.get("quote_verification_available") is not None
+                ]
+                if page_text_states and all(page_text_states):
+                    page_text_text = "; extracted source-page text available"
+                elif any(page_text_states):
+                    page_text_text = "; extracted source-page text available for some assessments"
+                elif page_text_states:
+                    page_text_text = "; extracted source-page text unavailable"
+                else:
+                    page_text_text = ""
                 all_subclaims = list(dict.fromkeys(
                     subclaim_id
                     for item in source_rows
@@ -1922,7 +1935,7 @@ def generate_answer_node(state: RAGState) -> dict:
                 answer_parts.append(
                     f"- **{title}**{citation} — **model-assessed relationship: {relation_text}** "
                     f"(model-assessed directness: {directness}; model-assessed study design: "
-                    f"{study_design}; {source_type}{date_text}{scope_text}{eligibility_text})."
+                    f"{study_design}; {source_type}{date_text}{page_text_text}{scope_text}{eligibility_text})."
                 )
 
                 # Keep one copy of each exact quote per source, labelled with the
