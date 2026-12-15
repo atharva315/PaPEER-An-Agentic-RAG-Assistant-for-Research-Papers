@@ -19,7 +19,7 @@ def test_retrieval_prompt_selects_qdrant_for_uploaded_paper_work_before_web():
     prompt = rag_graph.RETRIEVE_SYSTEM
 
     assert "use retrieve_from_vectorstore first" in prompt
-    assert "Use web_search when the user asks for current/live information" in prompt
+    assert "Use web_search for current facts, later work, independent comparisons" in prompt
     assert "gather local evidence first" in prompt
     assert "Preserve the user's source restriction" in prompt
     assert "at most three calls" in prompt
