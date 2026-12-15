@@ -1930,6 +1930,13 @@ def generate_answer_node(state: RAGState) -> dict:
             "- Search results are not exhaustive. A missing result, unavailable source or failed query "
             "does not prove that the original claim is true or false.",
         ])
+        requested_study_targets = list(coverage.get("requested_study_targets") or [])
+        if requested_study_targets:
+            answer_parts.append(
+                "- Named studies explicitly included in the targeted search plan: "
+                + "; ".join(requested_study_targets)
+                + ". This confirms search targeting only, not retrieval or assessment of every named work."
+            )
         for limitation in (state.get("claim_model_limitations") or [])[:4]:
             answer_parts.append(f"- Assessment limitation: {limitation}")
 
