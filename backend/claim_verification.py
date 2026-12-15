@@ -300,7 +300,7 @@ def _subclaim_is_grounded_in_claim(subclaim_text: str, claim_text: str) -> bool:
 
 
 def _normalise_paper_title(value: str) -> str:
-    """Normalize common search-engine wrappers without fuzzy title matching."""
+    """Normalize exact-title portal/byline wrappers without fuzzy matching."""
     title = _normalise_text(value)
     title = re.sub(
         r"^(?:\s*\[(?:pdf|arxiv[^]]*|\d{4}\.\d{4,5}(?:v\d+)?)\]\s*)+",
@@ -309,16 +309,25 @@ def _normalise_paper_title(value: str) -> str:
         flags=re.IGNORECASE,
     )
     title = re.sub(r"^\s*(?:pdf|preprint)\s*[:\-]\s*", "", title)
+    has_ssrn_byline = bool(re.search(r"::\s*ssrn\s*$", title, flags=re.IGNORECASE))
     title = re.sub(
-        r"\s*(?:\||[-–—])\s*(?:arxiv|semantic scholar|google scholar|researchgate|"
+        r"\s*(?:\||[-–—]|::)\s*(?:arxiv|semantic scholar|google scholar|researchgate|"
         r"acm digital library|ieee xplore|springer link|crossref|pubmed|"
-        r"sciencedirect|elsevier|nature|wiley|aalborg university'?s? research portal|"
-        r"university research portal|research portal|institutional repository|"
+        r"sciencedirect|elsevier|nature|wiley|ssrn|mit dspace|dspace|"
+        r"aalborg university'?s? research portal|university research portal|"
+        r"institute for law\s*&\s*ai|research portal|institutional repository|"
         r"university repository)\s*$",
         "",
         title,
         flags=re.IGNORECASE,
     )
+    if has_ssrn_byline:
+        title = re.sub(
+            r"\s+by\s+[a-z][a-z0-9'’.-]*(?:\s+[a-z][a-z0-9'’.-]*){0,2}\s*$",
+            "",
+            title,
+            flags=re.IGNORECASE,
+        )
     title = re.sub(r"\s*\[pdf\]\s*$", "", title, flags=re.IGNORECASE)
     title = re.sub(r"\.pdf\s*$", "", title, flags=re.IGNORECASE)
     return " ".join(re.findall(r"[a-z0-9]+", title))
@@ -523,6 +532,17 @@ def _source_identity(url: str, title: str = "", content: str = "") -> str:
     return f"url:{canonical}"
 
 
+def _search_result_identity(url: str, title: str, content: str = "") -> str:
+    """Collapse exact-title copies across repositories when DOI/arXiv URL IDs are absent."""
+    identity = _source_identity(url, title, content)
+    if identity.startswith(("doi:", "arxiv:")):
+        return identity
+    normalized_title = _normalise_paper_title(title)
+    if len(normalized_title.split()) >= 5:
+        return f"title:{normalized_title}"
+    return identity
+
+
 def _preferred_url(urls: list[str]) -> str:
     if not urls:
         return ""
@@ -591,7 +611,7 @@ def _normalise_search_batches(
             title = str(result.get("title") or "Untitled web result").strip()[:300]
             snippet = str(result.get("content") or result.get("snippet") or "").strip()
             raw_content = str(result.get("raw_content") or "").strip()
-            identity = _source_identity(url, title, raw_content or snippet)
+            identity = _search_result_identity(url, title, raw_content or snippet)
             existing = by_identity.get(identity)
 
             if existing is None:
@@ -650,6 +670,26 @@ def _normalise_search_batches(
             if not _matches_original_paper(item, scope)
         ]
     return combined[:MAX_CLAIM_SOURCES]
+
+
+def _extract_requested_study_targets(user_query: str) -> list[str]:
+    """Extract explicitly named studies and authors so requested evidence is searched directly."""
+    quoted_titles = [
+        " ".join(value.split()).strip()
+        for value in re.findall(r'["“]([^"”]{8,180})["”]', user_query or "")
+        if value.strip()
+    ][:4]
+    author_prefixes = re.findall(
+        r"\b([A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÿ’'-]+(?:\s+et\s+al\.?)?)\s*,?\s*[“"]",
+        user_query or "",
+    )
+    targets: list[str] = []
+    for index, title in enumerate(quoted_titles):
+        author = author_prefixes[index].strip() if index < len(author_prefixes) else ""
+        target = f"{author}: {title}" if author else title
+        if target not in targets:
+            targets.append(target[:210])
+    return targets
 
 
 def _build_search_queries(scope: dict, user_query: str) -> list[tuple[str, str]]:
@@ -713,26 +753,52 @@ def _build_search_queries(scope: dict, user_query: str) -> list[tuple[str, str]]
     ]
     user_focus = " ".join(focus_words[:12])[:85]
     quoted_claim = f'"{claim[:165]}"' if claim else ""
+    requested_studies = _extract_requested_study_targets(user_query)
+    requested_study_anchor = " ; ".join(requested_studies)[:300]
 
     def build(*parts: str) -> str:
         return " ".join(" ".join(str(part).split()) for part in parts if str(part).strip())[:390].strip()
+
+    if requested_study_anchor:
+        independent_query = build(
+            requested_study_anchor,
+            method_anchor[:65],
+            metric_anchor[:65],
+            "independent primary study findings full text",
+        )
+        critical_query = build(
+            requested_study_anchor,
+            method_anchor[:55],
+            metric_anchor[:55],
+            "re-evaluation comparison sample population methodology grading rubric limitations",
+        )
+    else:
+        independent_query = build(
+            method_anchor, metric_anchor, user_focus, claim_anchor,
+            "independent replication reproduction evaluation benchmark",
+        )
+        critical_query = build(
+            method_anchor, metric_anchor, user_focus, claim_anchor,
+            "contradictory findings limitations counterexample failed replication",
+        )
 
     queries = [
         (
             "original_paper_and_exact_claim",
             build(title_anchor, identifier_anchor, quoted_claim, scope_anchor, "original publication result"),
         ),
-        (
-            "independent_reproduction",
-            build(method_anchor, metric_anchor, user_focus, claim_anchor, "independent replication reproduction evaluation benchmark"),
-        ),
-        (
-            "contradictory_or_qualifying_evidence",
-            build(method_anchor, metric_anchor, user_focus, claim_anchor, "contradictory findings limitations counterexample failed replication"),
-        ),
+        ("independent_reproduction", independent_query),
+        ("contradictory_or_qualifying_evidence", critical_query),
         (
             "subsequent_work",
-            build(title_anchor, method_anchor, metric_anchor, claim_anchor, identifier_anchor, "subsequent studies later work independent evaluation follow-up comparison"),
+            build(
+                requested_study_anchor,
+                title_anchor,
+                method_anchor,
+                metric_anchor,
+                identifier_anchor,
+                "subsequent studies later work independent evaluation follow-up comparison",
+            ),
         ),
     ]
     return [(kind, query) for kind, query in queries if query]
@@ -948,52 +1014,172 @@ def _validate_scope(
     }
 
 
+def _document_source_identity(entry: dict, grouped_docs: list[Document]) -> str:
+    """Return one stable identity for all retrieved locations belonging to an uploaded source."""
+    metadata_items = [doc.metadata or {} for doc in grouped_docs]
+    for metadata in metadata_items:
+        for key in ("doi", "arxiv_id"):
+            value = metadata.get(key)
+            if value:
+                canonical = _canonical_identifier(str(value))
+                if canonical.startswith(("doi:", "arxiv:")):
+                    return canonical
+
+    url = str(entry.get("url") or "").strip()
+    if not url:
+        for metadata in metadata_items:
+            candidate = str(metadata.get("url") or "").strip()
+            if candidate.startswith(("http://", "https://")):
+                url = candidate
+                break
+    title = str(entry.get("title") or "Untitled uploaded source")
+    if url:
+        return _source_identity(url, title)
+
+    source = str(entry.get("source") or "").strip()
+    if not source:
+        source = next(
+            (
+                str(metadata.get("source") or "").strip()
+                for metadata in metadata_items
+                if str(metadata.get("source") or "").strip()
+            ),
+            "",
+        )
+    if source:
+        return f"file:{_normalise_text(source)}"
+    normalized_title = _normalise_paper_title(title)
+    return f"title:{normalized_title}" if normalized_title else "document:unknown"
+
+
 def _build_document_evidence(
     docs: list[Document],
     document_manifest_builder: Callable,
     group_docs_for_citations: Callable,
 ) -> tuple[list[dict], list[dict]]:
-    manifest = document_manifest_builder(docs)
-    groups = group_docs_for_citations(docs)
-    evidence = []
-    for entry, group in zip(manifest, groups):
+    """Build one claim-verification evidence record per uploaded source, not per chunk/page."""
+    location_manifest = document_manifest_builder(docs)
+    location_groups = group_docs_for_citations(docs)
+    source_buckets: dict[str, dict] = {}
+
+    for entry, group in zip(location_manifest, location_groups):
         grouped_docs = [
             docs[index] for index in group.get("doc_indices", [])
             if 0 <= index < len(docs)
         ]
-        text_parts = [doc.page_content.strip() for doc in grouped_docs if doc.page_content.strip()]
-        metadata = grouped_docs[0].metadata or {} if grouped_docs else {}
-        full_text = "\n\n".join(text_parts)[:MAX_SOURCE_TEXT_CHARS]
-        identifiers = [
-            str(metadata.get(key)).strip()
-            for key in ("doi", "arxiv_id")
-            if metadata.get(key)
-        ]
-        stable_identifier = next(
-            (
-                canonical
-                for canonical in (_canonical_identifier(value) for value in identifiers)
-                if canonical.startswith(("doi:", "arxiv:"))
-            ),
-            None,
-        )
+        if not grouped_docs:
+            continue
+        identity = _document_source_identity(entry, grouped_docs)
+        bucket = source_buckets.get(identity)
+        if bucket is None:
+            bucket = {
+                "identity": identity,
+                "manifest_entries": [],
+                "docs": [],
+            }
+            source_buckets[identity] = bucket
+        bucket["manifest_entries"].append(entry)
+        bucket["docs"].extend(grouped_docs)
+
+    manifest: list[dict] = []
+    evidence: list[dict] = []
+    for identity, bucket in source_buckets.items():
+        entries = bucket["manifest_entries"]
+        source_docs = bucket["docs"]
+        if not entries or not source_docs:
+            continue
+
+        primary_entry = dict(entries[0])
+        seen_text: set[str] = set()
+        text_parts: list[str] = []
+        unique_docs: list[Document] = []
+        remaining = MAX_SOURCE_TEXT_CHARS
+        identifiers: list[str] = []
+        chunk_indices: list[int | str] = []
+        for doc in source_docs:
+            raw_text = str(doc.page_content or "").strip()
+            if not raw_text:
+                continue
+            text_key = " ".join(raw_text.split())
+            if text_key in seen_text:
+                continue
+            seen_text.add(text_key)
+            unique_docs.append(doc)
+            if remaining > 0:
+                addition = raw_text[:remaining]
+                text_parts.append(addition)
+                remaining -= len(addition)
+            metadata = doc.metadata or {}
+            for key in ("doi", "arxiv_id"):
+                value = str(metadata.get(key) or "").strip()
+                if value and value not in identifiers:
+                    identifiers.append(value)
+            chunk_index = metadata.get("chunk_index")
+            if isinstance(chunk_index, (str, int)) and chunk_index not in chunk_indices:
+                chunk_indices.append(chunk_index)
+
+        full_text = "\n\n".join(text_parts)
+        if not full_text:
+            continue
+
+        locations: list[dict] = []
+        pages: list[str | int] = []
+        sections: list[str] = []
+        original_citation_ids: list[str] = []
+        for entry in entries:
+            location = {
+                key: entry.get(key)
+                for key in ("citation_id", "page", "section", "element_type")
+                if entry.get(key) is not None
+            }
+            if entry.get("chunk_indices"):
+                location["chunk_indices"] = list(entry["chunk_indices"])
+            if location and location not in locations:
+                locations.append(location)
+            page = entry.get("page")
+            if page is not None and page not in pages:
+                pages.append(page)
+            section = str(entry.get("section") or "").strip()
+            if section and section not in sections:
+                sections.append(section)
+            citation_id = str(entry.get("citation_id") or "").strip()
+            if citation_id and citation_id not in original_citation_ids:
+                original_citation_ids.append(citation_id)
+
+        primary_entry["source_identity"] = identity
+        primary_entry["source_locations"] = locations
+        primary_entry["source_pages"] = pages
+        primary_entry["source_sections"] = sections
+        primary_entry["source_citation_ids"] = original_citation_ids
+        primary_entry["evidence_count"] = len(unique_docs)
+        if chunk_indices:
+            primary_entry["chunk_indices"] = sorted(chunk_indices, key=lambda value: str(value))
+        if len(pages) != 1:
+            primary_entry.pop("page", None)
+        if len(sections) != 1:
+            primary_entry.pop("section", None)
+        manifest.append(primary_entry)
+
+        metadata = source_docs[0].metadata or {}
         evidence.append({
-            "evidence_id": entry["citation_id"],
+            "evidence_id": primary_entry["citation_id"],
+            "citation_ids": original_citation_ids,
+            "source_locations": locations,
             "source_kind": "active_session_document",
-            "title": entry.get("title") or "Untitled uploaded source",
-            "url": entry.get("url"),
-            "source": entry.get("source"),
-            "page": entry.get("page"),
-            "section": entry.get("section"),
-            "published_date": entry.get("published_date") or metadata.get("published_date"),
+            "title": primary_entry.get("title") or "Untitled uploaded source",
+            "url": primary_entry.get("url"),
+            "source": primary_entry.get("source"),
+            "page": primary_entry.get("page"),
+            "section": primary_entry.get("section"),
+            "pages": pages,
+            "sections": sections,
+            "published_date": primary_entry.get("published_date") or metadata.get("published_date"),
             "publication_source_type": "uploaded document; original publication status not independently verified",
             "content": full_text,
             "identifiers": identifiers,
-            "source_identity": stable_identifier or _source_identity(
-                entry.get("url") or entry.get("source") or "", entry.get("title") or ""
-            ),
+            "source_identity": identity,
             "quote_verification_available": True,
-            "manifest_entry": entry,
+            "manifest_entry": primary_entry,
         })
     return manifest, evidence
 
