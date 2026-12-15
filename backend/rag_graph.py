@@ -2004,7 +2004,10 @@ def _validate_grounded_answer(
             continue
 
         claim_citations = set(_extract_citation_ids(claim))
-        if claim_citations and evidence_id not in claim_citations:
+        if not claim_citations:
+            failures.append("claim_missing_inline_citation")
+            continue
+        if evidence_id not in claim_citations:
             failures.append("claim_cites_different_source")
             continue
 
@@ -2060,6 +2063,12 @@ def _validate_grounded_answer(
         coverage_ratio = len(unit_tokens & reviewed_tokens) / max(len(unit_tokens), 1)
         if coverage_ratio < 0.78:
             failures.append("answer_statement_not_fully_covered_by_claim_review")
+
+    draft_citation_ids = _extract_citation_ids(answer)
+    if not draft_citation_ids:
+        failures.append("answer_missing_inline_citations")
+    elif any(citation_id not in allowed_ids for citation_id in draft_citation_ids):
+        failures.append("answer_contains_unmapped_citation")
 
     draft_numeric_tokens = _numeric_fact_tokens(draft_without_citations)
     if not draft_numeric_tokens.issubset(verified_numeric_tokens):
@@ -2415,7 +2424,8 @@ def generate_answer_node(state: RAGState) -> dict:
                 f"Pre-answer evidence coverage (identify gaps honestly):\n{coverage_text}\n\n"
                 f"Retrieved evidence:\n{context}\n\n"
                 "Answer the original question using only supported evidence. Address supported parts, "
-                "state missing or conflicting parts explicitly, and cite factual claims with the exact source IDs shown."
+                "state missing or conflicting parts explicitly, and cite every factual sentence or table row "
+                "with the exact source IDs shown. Do not leave any factual statement uncited."
             )
             # Grounded drafts are buffered: no token is sent to the UI until the
             # structured claim-support check and deterministic quote/value checks pass.
@@ -2426,6 +2436,14 @@ def generate_answer_node(state: RAGState) -> dict:
             )
             if answer:
                 try:
+                    # Citation repair is citation-only and must precede the gate so
+                    # every reviewed factual claim can be checked against its final ID.
+                    if manifest:
+                        (
+                            answer,
+                            citation_repair_attempted,
+                            citation_repair_succeeded,
+                        ) = _repair_missing_inline_citations(answer, manifest)
                     check = _validate_grounded_answer(
                         answer,
                         query,
@@ -2763,7 +2781,7 @@ def generate_answer_node(state: RAGState) -> dict:
     if route in {"retrieve", "verify_claim"} and manifest:
         # A rejected draft is already an abstention; do not spend another model
         # call attempting citation repair on that fallback message.
-        if not grounding_rejected:
+        if not grounding_rejected and not citation_repair_attempted:
             answer, citation_repair_attempted, citation_repair_succeeded = _repair_missing_inline_citations(
                 answer,
                 manifest,
