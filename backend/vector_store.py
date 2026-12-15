@@ -942,7 +942,7 @@ def search(
     # Qdrant payload index. If the first bounded pool contains no chunk from the
     # requested document, widen it once before reporting a false no-match.
     if source_title:
-        has_source_candidate = False
+        matching_source_count = 0
         for point in response.points:
             payload = point.payload or {}
             metadata = payload.get("metadata")
@@ -952,10 +952,16 @@ def search(
                 and isinstance(metadata, dict)
                 and metadata.get("title") == source_title
             ):
-                has_source_candidate = True
-                break
+                matching_source_count += 1
+
         expanded_candidate_k = min(max(candidate_k * 2, 120), 180)
-        if not has_source_candidate and expanded_candidate_k > candidate_k:
+        candidate_pool_is_saturated = len(response.points) >= candidate_k
+        source_results_are_insufficient = matching_source_count < requested_k
+        if (
+            candidate_pool_is_saturated
+            and source_results_are_insufficient
+            and expanded_candidate_k > candidate_k
+        ):
             response = run_hybrid_query(expanded_candidate_k)
             candidate_k = expanded_candidate_k
             candidate_pool_expanded = True
