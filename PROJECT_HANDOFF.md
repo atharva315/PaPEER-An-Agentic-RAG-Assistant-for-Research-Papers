@@ -857,3 +857,20 @@ The feature implementation has now been corrected:
 7. Inspect the same Graph State/audit fields listed in Task 3, and manually review actual source URLs, cohort definitions, grading methods and comparability.
 
 This remains a feature-only correction. `main`, existing Qdrant collections/vectors/point IDs, SQLite sessions/checkpoints, credentials, ingestion and ordinary retrieval have not been modified. The feature branch has not been merged; keep it separate until local and live acceptance is complete and its divergence from `main` is reconciled safely. See `CLAIM_VERIFICATION_DESIGN.md` section 17 for the root-cause details and regression criteria.
+
+
+## 19. Institutional news-source safeguard and latest live UBE findings (15 December 2026)
+
+The latest live GPT-4 / UBE retest showed that the 297-point scaled-score mismatch was no longer counted as percentile evidence. However, PaPEER marked C1 Supported using the Illinois Institute of Technology page `https://www.iit.edu/news/gpt-4-passes-bar-exam`. The page is a university news announcement reporting a finding attributed to Katz's paper, not the underlying empirical research paper. Its quotation explicitly stated a 90th-percentile result, so metric alignment and quotation provenance alone did not catch the source-type problem.
+
+The source was incorrectly classified as an institutional repository record because its host is `.edu`; the secondary-source detector only identified reviews/surveys and did not recognize newsroom pages. This has been corrected:
+- `_publication_source_type` identifies news/press URL path segments before the generic university/repository host rule.
+- `_detect_secondary_source` now accepts the URL and marks university news/press releases as `secondary_summary`, overriding a model-proposed `experimental` study design.
+- Such records remain visible for traceability and context, and exact quotations may remain quote-verified, but they cannot determine the verdict as primary-study evidence.
+- A regression uses the actual W6 IIT URL, title, top-90th-percentile quotation and a deliberately incorrect model `experimental` label.
+
+**Latest automated validation:** GitHub Actions [run #247](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49487191487) passed **138 tests, 2 warnings** at code/test head `586d7c098b4d3e37d17de1e0106601c2e6fbf888`.
+
+The owner's latest live result still had unresolved acceptance gaps: Martínez page text was retrieved but no exact quotation was accepted, so the named-study gate correctly kept the overall verdict Inconclusive; additionally, the exact original claim passage in the uploaded GPT-4 report was not verified in that turn. The W6 fix must be pulled and validated in a new live run. Keep the project on the feature branch; do not merge into `main` until local tests and repeat live acceptance confirm all source classifications and evidence mappings.
+
+See `CLAIM_VERIFICATION_DESIGN.md` section 18. No changes were made to `main`, ingestion, ordinary retrieval, Qdrant points/collections/vectors, SQLite session/checkpoint data or credentials.
