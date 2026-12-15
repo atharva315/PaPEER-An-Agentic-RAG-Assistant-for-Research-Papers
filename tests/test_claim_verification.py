@@ -1677,6 +1677,98 @@ def test_metric_alignment_rejects_scaled_score_as_percentile_evidence():
     ) is None
 
 
+def test_top_ten_percent_rank_wording_is_detected_without_a_structured_metric():
+    subclaim = (
+        "Notably, it passes a simulated version of the Uniform Bar Examination "
+        "with a score in the top 10% of test takers (Table 1, Figure 4)."
+    )
+    scaled_score_quote = (
+        "GPT-4 scores approximately 297 points, significantly in excess of the passing "
+        "threshold for all UBE jurisdictions."
+    )
+    equivalent_percentile_quote = (
+        "GPT-4 ranked among the 90th percentile of test takers on the Uniform Bar Examination."
+    )
+
+    assert _metric_family(None, subclaim) == "percentile"
+    assert _metric_family("score", subclaim) == "percentile"
+    assert _metric_evidence_alignment_reason(
+        None, subclaim, scaled_score_quote, "supports"
+    ) is not None
+    assert _metric_evidence_alignment_reason(
+        "score", subclaim, scaled_score_quote, "supports"
+    ) is not None
+    assert _metric_evidence_alignment_reason(
+        None, subclaim, equivalent_percentile_quote, "supports"
+    ) is None
+
+
+def test_fallback_extraction_cannot_accept_katz_scaled_score_for_top_ten_percent_claim():
+    claim = (
+        "Notably, it passes a simulated version of the Uniform Bar Examination "
+        "with a score in the top 10% of test takers (Table 1, Figure 4)."
+    )
+    original_document = Document(
+        page_content="GPT-4 Technical Report. arXiv:2303.08774. Abstract. " + claim,
+        metadata={
+            "title": "GPT-4 Technical Report",
+            "source": "gpt-4-technical-report.pdf",
+            "url": "https://arxiv.org/abs/2303.08774",
+            "arxiv_id": "2303.08774",
+            "page_number": 1,
+            "section_title": "Abstract",
+            "element_type": "Text",
+            "chunk_index": 0,
+        },
+    )
+    scaled_score_quote = (
+        "GPT-4 scores approximately 297 points, significantly in excess of the passing "
+        "threshold for all UBE jurisdictions."
+    )
+    result, _ = _run(
+        # Simulate the live GoogleAPIError path: structured extraction fails,
+        # so the verifier copies the exact original-paper result sentence.
+        scope=RuntimeError("simulated structured extraction failure"),
+        qdrant_docs=[original_document],
+        available_documents=["GPT-4 Technical Report"],
+        user_query=f"Verify the claim from arXiv:2303.08774: {claim}",
+        search_results=[{
+            "title": (
+                "GPT-4 Passes the Bar Exam by Daniel Martin Katz, Michael James "
+                "Bommarito, Shang Gao, Pablo Arredondo :: SSRN"
+            ),
+            "url": "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4389233",
+            "content": "Experimental evaluation of GPT-4 across the UBE components.",
+            "raw_content": scaled_score_quote,
+            "published_date": "2023-03-29",
+        }],
+        assessments=[
+            _model_evidence(
+                "W1",
+                relationship="supports",
+                quote=scaled_score_quote,
+                subclaim_ids=["C1"],
+            )
+        ],
+    )
+
+    assert result["claim_scope"]["extraction_status"].startswith(
+        "fallback_source_sentence_after_failed:"
+    )
+    assert result["claim_scope"]["metric"] is None
+    assert result["claim_scope"]["subclaims"] == [{"id": "C1", "text": claim}]
+    katz_row = next(
+        item for item in result["claim_evidence_matrix"]
+        if item["evidence_id"] == "W1" and "C1" in item["subclaim_ids"]
+    )
+    assert katz_row["quote_verified"] is True
+    assert katz_row["verdict_eligible"] is False
+    assert "scaled exam score is not" in katz_row["metric_alignment_reason"]
+    assert result["claim_subclaim_outcomes"][0]["verdict"] == "inconclusive"
+    assert result["claim_verdict_code"] == "inconclusive"
+    assert result["claim_coverage"]["verdict_eligible_evidence_count"] == 0
+
+
 def test_bar_exam_verdict_cannot_be_supported_by_scaled_score_or_incomplete_named_study_comparison():
     from langchain_core.documents import Document
 
