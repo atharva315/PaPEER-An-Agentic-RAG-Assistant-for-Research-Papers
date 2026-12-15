@@ -295,7 +295,13 @@ def router_node(state: RAGState) -> dict:
     })
     route = decision.route
     web_grounding_mode = False
-    if route == "direct_answer" and not _is_non_factual_generation_request(query):
+    is_bounded_generation_request = _is_non_factual_generation_request(query)
+    if is_bounded_generation_request:
+        # These transformations/creative tasks are allow-listed by explicit
+        # task wording and do not require knowledge retrieval. Do not let a
+        # probabilistic router turn them into unnecessary Qdrant/Tavily calls.
+        route = "direct_answer"
+    elif route == "direct_answer":
         # General knowledge is still factual. Search it and validate the final
         # answer against returned evidence instead of relying on model memory.
         route = "retrieve"
