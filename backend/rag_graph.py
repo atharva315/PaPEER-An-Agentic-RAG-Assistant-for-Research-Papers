@@ -677,7 +677,7 @@ RETRIEVE_SYSTEM = (
     "independent comparisons or external corroboration. When both are needed, gather local evidence "
     "first and search only for the specific missing external part; do not duplicate sufficient evidence.\n\n"
     "Qdrant: Search only this chat's collection. Use the exact listed source_title when the user "
-    "names a document. Preserve the user's source restriction; never drop an explicit user-requested "
+    "names a document. Preserve the user's source restriction. Never drop an explicit user-requested "
     "source restriction to obtain results from another file. A source-scoped no-match may be retried "
     "with a more specific query, keeping the same source_title.\n"
     "Tavily: Use a targeted query. For a named organization, company, product, person, project or "
