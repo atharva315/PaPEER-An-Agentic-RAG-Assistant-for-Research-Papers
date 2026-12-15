@@ -954,7 +954,7 @@ def search(
             ):
                 matching_source_count += 1
 
-        expanded_candidate_k = min(max(candidate_k * 2, 120), 180)
+        expanded_candidate_k = 120
         candidate_pool_is_saturated = len(response.points) >= candidate_k
         source_results_are_insufficient = matching_source_count < requested_k
         if (
