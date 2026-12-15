@@ -328,7 +328,7 @@ def _claim_evidence_anchor_reason(
             return "The quotation does not preserve the claim's positive/negative polarity."
         if claim_directions and not claim_directions.issubset(evidence_directions):
             return "The quotation does not preserve the comparison direction asserted by the subclaim."
-    elif relationship in _CONTRADICTING_RELATIONS and claim_directions and evidence_directions:
+    elif relationship in _CONTRADICTING_RELATIONS:
         opposites = {
             "comparison_positive": "comparison_negative",
             "comparison_negative": "comparison_positive",
@@ -338,10 +338,24 @@ def _claim_evidence_anchor_reason(
         expected_opposites = {
             opposites[item] for item in claim_directions if item in opposites
         }
-        if expected_opposites and not (expected_opposites & evidence_directions):
+        opposite_direction = bool(expected_opposites & evidence_directions)
+        # A later result can contradict a numeric magnitude while preserving the
+        # same direction (for example, a claimed +4pp versus a reported +1pp).
+        # Accept this only when the source reports a different numeric result
+        # for the same named scope and measurement unit; the semantic audit must
+        # still confirm that both passages describe comparable outcomes.
+        claim_numbers = _numeric_anchors(subclaim_text)
+        evidence_numbers = _numeric_anchors(evidence_excerpt)
+        numeric_difference = bool(
+            claim_numbers
+            and evidence_numbers
+            and not claim_numbers.issubset(evidence_numbers)
+        )
+        polarity_difference = bool(_polarity_markers(claim)) != bool(_polarity_markers(quote))
+        if not (opposite_direction or numeric_difference or polarity_difference):
             return (
-                "The quotation does not show the opposite comparison direction needed to support "
-                "a contradiction classification."
+                "The quotation does not show a changed numeric result, reversed direction or "
+                "polarity difference needed to support a contradiction classification."
             )
     return None
 
