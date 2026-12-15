@@ -13,7 +13,7 @@
 
 ## 1. Current project status
 
-All implementation milestones through Task 3 are merged into main:
+All implementation milestones through the prompt-quality improvement are merged into main:
 
 | Workstream | Status | Reference |
 |---|---|---|
