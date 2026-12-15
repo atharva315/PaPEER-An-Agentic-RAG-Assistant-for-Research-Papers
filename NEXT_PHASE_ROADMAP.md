@@ -2,8 +2,9 @@
 
 **Checkpoint date:** 15 December 2026  
 **Repository:** https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers  
-**Current remote main checkpoint:** 3296d2bbef5be6133baa2d0e5edf471c664f4866  
-**Owner-reported local validation:** main synchronized; full test suite 150 passed.
+**Current remote main checkpoint:** 465579160a862d892c38acb0cb54e9520cecd161 (PR #15 hallucination controls merged)  
+**Post-merge CI:** 181 passed, 2 warnings (run #49568406577).  
+**Owner-confirmed local Git state:** clean local `main` synchronized with `origin/main` at the same SHA; a local full-suite run at that exact SHA has not been reported.
 
 ## 1. Purpose
 
@@ -11,7 +12,7 @@ This file is the handoff for the next PaPEER improvement cycle. It records what 
 
 ## 2. Current merged baseline
 
-All work through the prompt-quality improvement is merged into main:
+All work through the hallucination-control improvement is merged into main:
 
 | Workstream | Status | Reference |
 |---|---|---|
@@ -22,20 +23,23 @@ All work through the prompt-quality improvement is merged into main:
 | Task 2 — Qdrant hybrid and Tavily improvements | Complete/merged | [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9) |
 | Task 3 — evidence-led claim verification | Complete/merged | [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10) |
 | Prompt quality — retrieval, relevance, rewriting, grounded/direct answers, claim assessment and `/btw` | Complete/merged | [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13) |
+| Hallucination controls — factual routing, evidence coverage, claim/quote/value validation, claim semantic audit, BTW grounding and verified citation assignment | Complete/merged | [PR #15](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/15) |
 
-Task 3 merge commit: 0f47ceab97cdf75952b336cba38e5bb7f3fe97b1. Its original PR and post-merge CI runs (#250 and #251) each passed 138 tests (2 warnings). Prompt-quality PR #13 is now merged; post-merge main CI [#49534703162](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49534703162) passed 150 tests (2 warnings), and the owner confirmed 150 tests passed locally after syncing main.
+Task 3 merge commit: 0f47ceab97cdf75952b336cba38e5bb7f3fe97b1; its PR/post-merge checks each passed 138 tests (2 warnings). Prompt-quality PR #13 was followed by hallucination-control PR #15, squash-merged at `465579160a862d892c38acb0cb54e9520cecd161`. Post-merge main CI [#49568406577](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49568406577) passed 181 tests (2 warnings).
 
 ## 3. Current architecture at a glance
 
-The router chooses retrieve, verify_claim or direct_answer.
+The router chooses `retrieve`, `verify_claim` or `direct_answer`, with a factual-general promotion before generation.
 
-- **Ordinary retrieval:** an agent selects Qdrant or Tavily, one tool call is executed per agent response, with a maximum of three sequential calls per retrieval cycle. The graph deduplicates evidence, runs a relevance check and permits one query rewrite.
-- **Strict web-only:** an explicit web-only request gets a separate model/ToolNode exposing Tavily only; Qdrant is not available on that path.
-- **Claim verification:** checks the active session's existing Qdrant collection read-only, extracts the claim/scope, runs four focused Tavily Basic searches, validates source IDs/subclaim IDs/exact same-source 8–35-word quotations, records requested-study coverage and derives conservative verdicts.
-- **Direct answer:** Gemini answers stable general questions without Qdrant/Tavily retrieval.
-- **Streaming:** the UI forwards only authored custom status/answer events and then replaces transient output with the final answer read from the same session checkpoint.
+- **Ordinary document retrieval:** an agent selects the active session's Qdrant collection and/or Tavily, one tool call per response, maximum three sequential calls per retrieval cycle. Evidence is deduplicated, coverage/relevance is assessed and one query rewrite is allowed.
+- **General factual questions:** a request that the router initially classifies as `direct_answer` is promoted to a Tavily-only web-grounded retrieval mode unless it is a bounded transformation or explicitly creative task. Unrelated active-session Qdrant documents are not consulted for this general factual path.
+- **Strict web-only:** explicit web-only requests use the separate model/ToolNode exposing Tavily only; Qdrant is not available on that path.
+- **Claim verification:** checks the active session's existing Qdrant collection read-only, extracts claim/scope, runs four focused Tavily Basic searches, validates source/subclaim IDs and same-source quotations, applies deterministic scope/value/unit checks, then performs a second structured semantic audit before candidate evidence can influence the verdict.
+- **Bounded direct generation:** `direct_answer` is reserved for user-supplied text transformations and explicitly fictional/creative writing. Factual knowledge questions must use evidence.
+- **BTW:** factual side questions use extracted live source-page text and the same grounded-answer validator; they abstain if source text or verification is missing.
+- **Streaming:** grounded retrieval drafts are buffered until their evidence/claim/citation/value checks pass. The UI forwards only authored custom status/answer events and reads the final answer from the same session checkpoint.
 
-Qdrant ordinary retrieval uses dense vector and native BM25 prefetches over the existing page_content payload, fused by RRF. Citation manifests and a bounded 25-turn audit retain evidence/source traceability.
+Qdrant ordinary retrieval uses dense vector and native BM25 prefetches over the existing page_content payload, fused by RRF. Citation manifests and a bounded 25-turn audit retain evidence/source traceability. The grounded-answer validator checks atomic claims, exact quotations, numeric/date/unit facts and source-backed arithmetic. If the answer draft omits inline IDs, the final citation is assigned deterministically from the verifier-selected evidence only after the checks pass; a source map alone is not used to invent citations.
 
 ## 4. Important accepted boundaries
 
@@ -69,18 +73,27 @@ Four targeted live checks were run in the owner's existing session: (1) policy g
 
 PROMPT_QUALITY.md records prompt ownership, changed/retained prompt decisions, tests and acceptance boundaries. No further improvement scope is selected in this roadmap. The owner will define the next component and acceptance criteria when ready; do not infer or begin another feature.
 
-## 6. Safe development sequence
+## 6. Current hallucination-control acceptance status
+
+Hallucination-control PR #15 is merged. Full design, implementation responsibilities and constraints are documented in [HALLUCINATION_CONTROL.md](HALLUCINATION_CONTROL.md).
+
+The first four live tests run on the pre-citation-fix build all abstained because answer drafts omitted inline source IDs even though source maps contained relevant retrieved records. PR #15 now selects an evidence ID and exact source quote in the structured verifier, then attaches that ID deterministically only after quote, value and claim-coverage checks pass. No claim is cited solely because its source appears in the map.
+
+The fix has automated coverage and post-merge CI is green (**181 passed, 2 warnings**). However, the four original live questions have not yet been rerun after this fix. The immediate continuation step is to retest those same four questions in the existing Streamlit session, inspect inline citations/source map/Latest Graph State/latency, and record false refusals as well as unsupported answers. Do not re-upload documents or recreate the Qdrant session. Do not describe hallucination reduction as live-accepted until that retest is reviewed.
+
+## 7. Safe development sequence
 
 1. Confirm the local main working tree and branch using git status --short --branch.
 2. Fetch origin; inspect local and remote refs before switching branches.
 3. If the working tree is clean and local main is behind, use git pull --ff-only origin main. Never use a hard reset to synchronize.
 4. Record git rev-parse HEAD and git rev-parse origin/main; stop and inspect if a fast-forward is not possible.
-5. Create a new branch from the verified main commit only after the task is agreed.
-6. Inspect implementation, related tests, logs and Graph State before changing code.
-7. Add regression tests for the observed failure. Keep changes scoped and avoid unnecessary models, rerankers, providers or latency/cost increases unless explicitly accepted.
-8. Run the full suite: uv run --no-sync pytest -q tests/.
-9. Use existing sessions and Qdrant data for live tests. Do not re-upload already-indexed documents just to test retrieval.
-10. Update relevant documentation, review the diff, open a PR, wait for CI and merge only after owner acceptance.
+5. Complete the pending four-question live retest on the current merged main; do not create another feature branch for the existing citation fix.
+6. After that acceptance review, create a new branch from the verified main commit only when the owner has selected the next improvement.
+7. Inspect implementation, related tests, logs and Graph State before changing code.
+8. Add regression tests for the observed failure. Keep changes scoped and avoid unnecessary models, rerankers, providers or latency/cost increases unless explicitly accepted.
+9. Run the full suite: uv run --no-sync pytest -q tests/.
+10. Use existing sessions and Qdrant data for live tests. Do not re-upload already-indexed papers just to test retrieval.
+11. Update relevant documentation, review the diff, open a PR, wait for CI and merge only after owner acceptance.
 
 ## 7. Protected local and remote state
 
@@ -96,17 +109,17 @@ Never overwrite/delete these as part of branch synchronization or routine featur
 
 Local runtime artifacts are not Git source files. A clean Git working tree does not mean the local runtime data can be deleted.
 
-## 8. New-chat starter context
+## 9. New-chat starter context
 
-> Continue my PaPEER project from the latest main. First read README.md, PROJECT_HANDOFF.md, NEXT_PHASE_ROADMAP.md, DOCUMENT_INGESTION.md, RETRIEVAL_ANSWER_QUALITY.md, CITATION_GRAPH_STATE_TRACEABILITY.md, CLAIM_VERIFICATION_DESIGN.md and DOCKER_GUIDE.md.
+> Continue PaPEER from current `main`. First read README.md, PROJECT_HANDOFF.md, NEXT_PHASE_ROADMAP.md, HALLUCINATION_CONTROL.md, PROMPT_QUALITY.md, DOCUMENT_INGESTION.md, RETRIEVAL_ANSWER_QUALITY.md, CITATION_GRAPH_STATE_TRACEABILITY.md, CLAIM_VERIFICATION_DESIGN.md and DOCKER_GUIDE.md.
 >
-> All milestones through the prompt-quality improvement (PR #13) are merged. Do not recreate or reapply old Task 2, Task 3 or prompt-quality feature branches. The owner has confirmed 150 local tests passing on synchronized main. The live DKGE claim-verification check remained Inconclusive because no independent later source supplied accepted direct, quote-verified evidence.
+> Current main is `465579160a862d892c38acb0cb54e9520cecd161`. PR #15 hallucination controls are merged; post-merge CI run #49568406577 passed 181 tests, 2 warnings. The owner confirmed local `C:\PaPEER\rag-papeer-project-main` is clean, on `main`, synchronized with `origin/main` at that SHA. Do not recreate or reapply the historical feature branch.
 >
-> Local project: C:\PaPEER\rag-papeer-project-main. Preserve .env, sessions.json, checkpoints.db and WAL/SHM, ingestion_jobs.sqlite3 and WAL/SHM, embedding_cache, document_assets, visual_cache, all session/thread IDs and all Qdrant Cloud collections/data. Never use git clean or git reset --hard; never recreate collections or reupload already-indexed papers merely for testing.
+> **Immediate task:** the four live hallucination questions (GPT-4 technical report, DKGE paper, Meridian Circular 2026-01 hotel/meal values, and withdrawn password-rule trap) were all withheld on the pre-citation-fix run because drafts emitted no inline IDs. PR #15 now assigns a citation only from the structured verifier's selected source after exact-quote/value/claim checks. Rerun those same four questions in the existing session and inspect full answers, source map, Latest Graph State and latency. Do not re-upload already-indexed documents.
 >
-> First inspect git status --short --branch and verify the local branch/HEAD against origin/main safely. Do not discard tracked or untracked local work.
+> Preserve .env, sessions.json, checkpoints.db and WAL/SHM, ingestion_jobs.sqlite3 and WAL/SHM, embedding_cache, document_assets, visual_cache, all session/thread IDs and all Qdrant collections/data. Never run `git clean`, `git reset --hard` or destructive cleanup.
 >
-> I will specify the next improvement scope. Do not infer or begin another feature until I give the target and acceptance criteria. Inspect the relevant code and tests, propose a bounded implementation, preserve latency/cost and existing data, then work on a focused feature branch and validate before merge.
+> After live acceptance is reviewed, I will define the next improvement scope. Do not independently start another feature. Keep latency, token cost, existing session state and Qdrant data protected.
 
 ---
 
