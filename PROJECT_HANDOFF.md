@@ -6,7 +6,7 @@
 **Owner / usage model:** Personal-use project, currently single-user and local-first  
 **Primary stack:** Streamlit, Python 3.12+, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
 **Handoff date:** 14 December 2026  
-**Current milestone:** Part 1, Part 2, Task 1, Milestone S and Task 2 retrieval quality are merged into main. Task 2 was squash-merged through PR #9 as \`28d7c7006bd1c588cad143c1a75cad101abd98a9\`; feature CI passed 76 tests (2 warnings), post-merge main CI run #130 succeeded, and the owner confirmed local main synchronization and passing local tests. **Task 3 claim-verification redesign is active on \`feature/claim-verification-redesign\`**, based directly on the accepted Task 2 merge commit. Its code/test CI run #153 passed 97 tests (2 warnings). Task 3 is not merged and still requires owner local/live validation against existing sessions and source papers. See \`CLAIM_VERIFICATION_DESIGN.md\` and \`NEXT_PHASE_ROADMAP.md\`. Keep main untouched until the owner accepts those results.
+**Current milestone:** Part 1, Part 2, Task 1, Milestone S, Task 2 retrieval quality and Task 3 claim-verification redesign are merged into `main`. Task 2 was squash-merged through PR #9 at `28d7c7006bd1c588cad143c1a75cad101abd98a9`. Task 3 was squash-merged through PR #10 at `0f47ceab97cdf75952b336cba38e5bb7f3fe97b1`; reconciled-merge GitHub Actions run #250 passed 138 tests (2 warnings). The owner passed 137 local tests on the prior feature head; the full merged-main 138-test suite must be rerun after local synchronization. The live UBE acceptance result remained Inconclusive because Martínez/Katz quote assessment and exact original-passage traceability were incomplete. These limitations are recorded for the next improvement cycle; do not describe the live comparison as conclusive. See `CLAIM_VERIFICATION_DESIGN.md` and `NEXT_PHASE_ROADMAP.md`.
 
 ---
 
@@ -874,3 +874,33 @@ The source was incorrectly classified as an institutional repository record beca
 The owner's latest live result still had unresolved acceptance gaps: Martínez page text was retrieved but no exact quotation was accepted, so the named-study gate correctly kept the overall verdict Inconclusive; additionally, the exact original claim passage in the uploaded GPT-4 report was not verified in that turn. The W6 fix must be pulled and validated in a new live run. Keep the project on the feature branch; do not merge into `main` until local tests and repeat live acceptance confirm all source classifications and evidence mappings.
 
 See `CLAIM_VERIFICATION_DESIGN.md` section 18. No changes were made to `main`, ingestion, ordinary retrieval, Qdrant points/collections/vectors, SQLite session/checkpoint data or credentials.
+
+
+## 20. Task 3 merge and current main baseline (15 December 2026)
+
+### Merge outcome
+
+- Task 3 PR [#10 — Improve claim verification with evidence-led assessment](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10) was squash-merged into `main`.
+- Main merge commit: `0f47ceab97cdf75952b336cba38e5bb7f3fe97b1`.
+- The feature branch was reconciled with the latest main documentation baseline through two-parent merge commit `41b80cffa43692175397f746b83a8155fe5cdae5`; the main `NEXT_PHASE_ROADMAP.md` was retained during conflict resolution, while the newer Task 3 README and handoff were retained.
+- Reconciled PR CI [run #250](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49490091117) passed **138 tests, 2 warnings**, including compilation, parser smoke and Qdrant SDK checks.
+- The local Windows checkout has not yet been confirmed at the merged main commit. The owner previously reported 137 tests passing on the prior feature head; rerun the full 138-test suite after syncing main.
+
+### Merged Task 3 capability
+
+The current main branch includes:
+- Active-session, read-only Qdrant retrieval for original-source claim passages.
+- Four focused Tavily Basic search categories and source-identity deduplication.
+- Structured claim scope and subclaim extraction, with a conservative source-sentence fallback.
+- Exact same-source 8–35-word quotation provenance checks and valid source/subclaim ID checks.
+- Per-source/per-subclaim evidence matrix and deterministic supported, contradicted, partially supported and inconclusive verdict calculation.
+- Requested-study discovery/assessment coverage and an explicit inconclusive gate for incomplete named-study comparisons.
+- Metric alignment that recognizes top-X-percent/percentile expressions even on structured-extraction fallback, preventing a scaled-score-only quotation from being accepted as percentile evidence.
+- Institutional news/press URL classification as secondary summary evidence, preventing a university news article from determining a primary-study verdict even when the model labels its design as experimental.
+- Source maps, verification traces and turn-audit integration.
+
+### Live acceptance boundary retained honestly
+
+The latest live GPT-4 / Uniform Bar Examination comparison remained **Inconclusive**. The Katz and Martínez sources were found, but the live verifier did not accept exact source-page quotations for the named-study assessments; the exact original claim passage was also not verified in the active Qdrant result set. The live run demonstrated improved safeguards against the two observed false-positive modes (scaled-score/percentile confusion and institutional-news-as-primary evidence), not a completed or conclusive research comparison.
+
+Treat this as the merged Task 3 baseline for the next improvement cycle. Do not re-open or reapply the completed feature branch just because those live coverage gaps remain; address the remaining limitations in a new focused improvement branch/phase. Preserve all existing Qdrant collections/points, SQLite sessions/checkpoints, credentials, caches, session/thread IDs and indexed documents.
