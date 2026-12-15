@@ -56,11 +56,15 @@ Do not represent this test as a successful or conclusive research comparison. Ex
 
 This is a personal-use application without login or per-user access control. Preserve .env, session/checkpoint SQLite state and WAL/SHM, ingestion-job SQLite state and WAL/SHM, embedding/vision caches, extracted document assets, session/thread IDs and all Qdrant data. Never use git clean, git reset --hard, force-pushes or manual Qdrant collection recreation.
 
-## 5. What is the next task?
+## 5. Active prompt-quality improvement
 
-**No next improvement scope is selected in this roadmap.** The owner will define the next problem and acceptance criteria. Do not start implementing an inferred feature or reopen merged milestones without a concrete defect or an explicitly agreed improvement.
+The owner has approved a prompt-quality improvement cycle on branch `feature/prompt-quality`, created from the verified main baseline `61b7764137e282a101dfb8cb9f9eef14f8d6eee2`.
 
-The next task should begin from the latest main, on a new focused feature branch, after inspecting the current code, tests and protected local state.
+Scope and implementation details are in PROMPT_QUALITY.md. The branch refines retrieval, relevance, query rewrite, grounded-answer and claim-evidence assessment prompts; adds a dedicated direct-answer prompt; and hardens the /btw prompts by separating untrusted web result data from system instructions. Existing router, strict web-only tool boundary, claim-scope extraction, citation-only repair, visual analysis and session-naming prompts were reviewed and retained.
+
+The branch includes prompt-contract regression tests. GitHub Actions PR run #262 passed 150 tests (2 warnings), including compileall, Qdrant SDK/BM25 checks and parser-import smoke tests. The branch is not merged, and live Gemini/Tavily acceptance remains outstanding. Do not claim improved answer accuracy until the same-question live comparison against main is completed.
+
+The next task after this cycle should be selected by the owner. Do not infer or implement another improvement without explicit scope and acceptance criteria.
 
 ## 6. Safe development sequence
 

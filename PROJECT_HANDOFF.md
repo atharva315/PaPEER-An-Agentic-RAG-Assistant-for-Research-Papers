@@ -339,10 +339,11 @@ Do not assume a next feature scope from this handoff. Ask the owner to define th
 1. README.md — product status and user-facing overview.
 2. PROJECT_HANDOFF.md — this architecture/persistence/guardrail handoff.
 3. NEXT_PHASE_ROADMAP.md — merged baseline and next-task process.
-4. DOCUMENT_INGESTION.md — extraction, indexing and resume details.
-5. RETRIEVAL_ANSWER_QUALITY.md — Qdrant/Tavily retrieval.
-6. CITATION_GRAPH_STATE_TRACEABILITY.md — sources, citations and audit.
-7. CLAIM_VERIFICATION_DESIGN.md — claim evidence/eligibility rules.
-8. DOCKER_GUIDE.md — deployment notes (not yet validated end-to-end).
+4. PROMPT_QUALITY.md — prompt ownership, changed prompt contracts and live acceptance checks (feature branch until merged).
+5. DOCUMENT_INGESTION.md — extraction, indexing and resume details.
+6. RETRIEVAL_ANSWER_QUALITY.md — Qdrant/Tavily retrieval.
+7. CITATION_GRAPH_STATE_TRACEABILITY.md — sources, citations and audit.
+8. CLAIM_VERIFICATION_DESIGN.md — claim evidence/eligibility rules.
+9. DOCKER_GUIDE.md — deployment notes (not yet validated end-to-end).
 
 Then inspect the current code and tests on the actual branch before making changes.

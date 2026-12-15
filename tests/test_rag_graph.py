@@ -267,7 +267,9 @@ def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch)
 
     class FakeLLM:
         def stream(self, messages):
+            captured["messages"] = messages
             captured["prompt"] = messages[-1]["content"]
+            captured["system_prompt"] = messages[0]["content"]
             yield SimpleNamespace(content="The policy target is ")
             yield SimpleNamespace(content="10% [S1].")
 
@@ -293,11 +295,13 @@ def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch)
     assert "rewritten retrieval phrase" not in captured["prompt"]
     assert "[S1] Title: Policy Manual" in captured["prompt"]
     assert "page 6" in captured["prompt"]
-    assert "required input is absent" in captured["prompt"]
-    assert "Avoid redundancy" in captured["prompt"]
-    assert "explain each distinct idea once" in captured["prompt"]
-    assert "comparison table" in captured["prompt"]
-    assert "Do not add a later comparison section" in captured["prompt"]
+    assert captured["messages"][0]["role"] == "system"
+    assert captured["messages"][-1]["role"] == "user"
+    assert "required input is absent" in captured["system_prompt"]
+    assert "Avoid redundancy" in captured["system_prompt"]
+    assert "explain each distinct idea once" in captured["system_prompt"]
+    assert "comparison table" in captured["system_prompt"]
+    assert "Do not add a later summary" in captured["system_prompt"]
 
 
 def _mock_hybrid_qdrant_search(monkeypatch, docs, captured):
@@ -396,7 +400,9 @@ def test_direct_answer_uses_original_question(monkeypatch):
 
     class FakeLLM:
         def stream(self, messages):
+            captured["messages"] = messages
             captured["prompt"] = messages[-1]["content"]
+            captured["system_prompt"] = messages[0]["content"]
             yield SimpleNamespace(content="Softmax converts logits ")
             yield SimpleNamespace(content="into probabilities.")
 
@@ -410,6 +416,9 @@ def test_direct_answer_uses_original_question(monkeypatch):
     assert result["answer"] == "Softmax converts logits into probabilities."
     assert "What is softmax?" in captured["prompt"]
     assert "rewritten search phrase" not in captured["prompt"]
+    assert captured["messages"][0]["role"] == "system"
+    assert "stable questions" in captured["system_prompt"]
+    assert "Do not claim to have searched the web" in captured["system_prompt"]
     audit = result["turn_audit"][0]
     assert audit["route"] == "direct_answer"
     assert audit["citation_manifest"] == []

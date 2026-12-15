@@ -2,7 +2,7 @@
 
 **PaPEER** is a personal, multi-session research assistant for uploading papers, asking evidence-grounded questions, exploring current web sources and checking research claims against later evidence.
 
-**Technical documentation:** [Project handoff](PROJECT_HANDOFF.md) · [Document ingestion](DOCUMENT_INGESTION.md) · [Retrieval and answer quality](RETRIEVAL_ANSWER_QUALITY.md) · [Citation and graph-state traceability](CITATION_GRAPH_STATE_TRACEABILITY.md) · [Claim-verification design](CLAIM_VERIFICATION_DESIGN.md) · [Next-phase roadmap](NEXT_PHASE_ROADMAP.md) · [Docker guide](DOCKER_GUIDE.md)
+**Technical documentation:** [Project handoff](PROJECT_HANDOFF.md) · [Prompt quality and validation](PROMPT_QUALITY.md) · [Document ingestion](DOCUMENT_INGESTION.md) · [Retrieval and answer quality](RETRIEVAL_ANSWER_QUALITY.md) · [Citation and graph-state traceability](CITATION_GRAPH_STATE_TRACEABILITY.md) · [Claim-verification design](CLAIM_VERIFICATION_DESIGN.md) · [Next-phase roadmap](NEXT_PHASE_ROADMAP.md) · [Docker guide](DOCKER_GUIDE.md)
 
 ## Current project status — 15 December 2026
 
