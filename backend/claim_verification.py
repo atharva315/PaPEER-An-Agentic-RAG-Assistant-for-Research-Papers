@@ -758,19 +758,24 @@ def _build_search_queries(scope: dict, user_query: str) -> list[tuple[str, str]]
         or _extract_requested_study_targets(user_query)
     )
     requested_study_anchor = " ; ".join(requested_studies)[:300]
+    study_split = (len(requested_studies) + 1) // 2
+    independent_study_anchor = " ; ".join(requested_studies[:study_split])[:220]
+    critical_study_anchor = " ; ".join(
+        requested_studies[study_split:] or requested_studies[:study_split]
+    )[:220]
 
     def build(*parts: str) -> str:
         return " ".join(" ".join(str(part).split()) for part in parts if str(part).strip())[:390].strip()
 
     if requested_study_anchor:
         independent_query = build(
-            requested_study_anchor,
+            independent_study_anchor,
             method_anchor[:65],
             metric_anchor[:65],
             "independent primary study findings full text",
         )
         critical_query = build(
-            requested_study_anchor,
+            critical_study_anchor,
             method_anchor[:55],
             metric_anchor[:55],
             "re-evaluation comparison sample population methodology grading rubric limitations",
