@@ -602,7 +602,7 @@ def web_search(
         if raw_content:
             bounded_raw_content = raw_content[:MAX_TAVILY_RAW_CONTENT_CHARS]
             page_content = (
-                f"{summary_content}\\n\\n[Extracted source-page content]\\n{bounded_raw_content}"
+                f"{summary_content}\n\n[Extracted source-page content]\n{bounded_raw_content}"
                 if summary_content else bounded_raw_content
             )
         else:
