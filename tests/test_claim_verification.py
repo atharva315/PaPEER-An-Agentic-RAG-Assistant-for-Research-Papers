@@ -170,7 +170,7 @@ def _run(
 
         def invoke(self, messages):
             self.messages.append(messages)
-            marker = "Audit candidates JSON:\\n"
+            marker = "Audit candidates JSON:\n"
             prompt = messages[-1]["content"]
             if marker not in prompt:
                 raise AssertionError("semantic audit prompt did not include candidate rows")
