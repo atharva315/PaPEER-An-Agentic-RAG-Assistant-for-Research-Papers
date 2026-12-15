@@ -335,7 +335,10 @@ def _normalise_paper_title(value: str) -> str:
 def _matches_original_paper(source: dict, scope: dict) -> bool:
     """Require an exact normalized title or explicit DOI/arXiv identity match."""
     original_title = _normalise_paper_title(scope.get("paper_title") or "")
-    source_title = _normalise_paper_title(source.get("title") or "")
+    source_title = _normalise_search_result_title(
+        str(source.get("url") or ""),
+        str(source.get("title") or ""),
+    )
     if original_title and source_title and original_title == source_title:
         return True
 
