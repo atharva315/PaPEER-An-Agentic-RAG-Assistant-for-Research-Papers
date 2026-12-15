@@ -234,10 +234,10 @@ def _is_non_factual_generation_request(query: str) -> bool:
     # request also asks for factual research, verification, explanation,
     # citations, comparisons, statistics or calculations.
     factual_extension = re.search(
-        r"\\b(?:research|fact[- ]?check|verify|citation|citations|source|sources|evidence|"
+        r"\b(?:research|fact[- ]?check|verify|citation|citations|source|sources|evidence|"
         r"explain|explanation|define|definition|compare|comparison|calculate|calculation|"
-        r"statistics|facts|historical|history|latest|current|what\\s+is|why|"
-        r"how\\s+(?:does|do|is|are)|add\\s+(?:facts|data|context))\\b",
+        r"statistics|facts|historical|history|latest|current|what\s+is|why|"
+        r"how\s+(?:does|do|is|are)|add\s+(?:facts|data|context))\b",
         text,
     )
     if factual_extension:
