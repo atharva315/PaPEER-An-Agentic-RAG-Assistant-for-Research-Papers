@@ -12,7 +12,7 @@ The live GPT-4 / Uniform Bar Examination acceptance result remained **Inconclusi
 
 ## 1. Why the old verifier needed redesign
 
-The old \`verify_claim_node\` executed two broad Tavily searches (general web and arXiv), passed the result records into a single structured Gemini response and returned a summary framed around whether a later paper superseded the claim.
+The old `verify_claim_node` executed two broad Tavily searches (general web and arXiv), passed the result records into a single structured Gemini response and returned a summary framed around whether a later paper superseded the claim.
 
 The problems were methodological, not just phrasing:
 
@@ -28,7 +28,7 @@ Task 1's source traceability remains useful, but source-ID mapping and semantic 
 
 ## 2. Intended data flow
 
-\`\`\`mermaid
+```mermaid
 flowchart TD
     A[User asks to verify a paper claim] --> B[verify_claim route]
     B --> C{Active session has uploaded docs and existing Qdrant collection?}
@@ -48,12 +48,12 @@ flowchart TD
     O --> P[Deterministic calibrated verdict]
     H --> Q[Formatted answer, citations and audit]
     P --> Q
-\`\`\`
+```
 
-The pipeline uses the active chat's \`session_id\`, which is also the LangGraph \`thread_id\`. It does not use another chat's documents or create a new Qdrant collection. The query flow is:
+The pipeline uses the active chat's `session_id`, which is also the LangGraph `thread_id`. It does not use another chat's documents or create a new Qdrant collection. The query flow is:
 
-- Initial Qdrant search: original user query, \`k=8\`.
-- Claim-focused Qdrant search: extracted claim plus validated paper title, \`k=8\`, only if the claim was extracted and the same session collection exists and the second query is meaningfully different.
+- Initial Qdrant search: original user query, `k=8`.
+- Claim-focused Qdrant search: extracted claim plus validated paper title, `k=8`, only if the claim was extracted and the same session collection exists and the second query is meaningfully different.
 - Tavily: four searches, each Basic depth with at most four results and raw page content requested where the provider can return it.
 - Evidence assessment: one structured Gemini call across the retrieved original-document and external evidence records.
 
@@ -61,33 +61,33 @@ The two Gemini stages are intentional: one extracts the proposition and its scop
 
 ## 3. Claim extraction and scope preservation
 
-The \`ClaimScopeExtraction\` schema records:
+The `ClaimScopeExtraction` schema records:
 
 | Field | Purpose |
 |---|---|
-| \`claim_found\`, \`claim_text\` | A testable proposition, kept faithful to the user's stated claim |
-| \`paper_title\`, \`paper_identifiers\` | Original work identity where explicitly grounded |
-| \`dataset\` | Dataset or benchmark in the claim |
-| \`model_or_method\`, \`model_version\` | System/method identity and version |
-| \`metric\` | Metric and reported value |
-| \`baseline_or_comparator\` | Comparison baseline or control |
-| \`conditions\`, \`time_scope\` | Important experimental or temporal qualifiers |
-| \`original_source_excerpt\` | Short exact passage copied from retrieved Qdrant content |
-| \`subclaims\` | Up to six testable pieces for compound claims |
+| `claim_found`, `claim_text` | A testable proposition, kept faithful to the user's stated claim |
+| `paper_title`, `paper_identifiers` | Original work identity where explicitly grounded |
+| `dataset` | Dataset or benchmark in the claim |
+| `model_or_method`, `model_version` | System/method identity and version |
+| `metric` | Metric and reported value |
+| `baseline_or_comparator` | Comparison baseline or control |
+| `conditions`, `time_scope` | Important experimental or temporal qualifiers |
+| `original_source_excerpt` | Short exact passage copied from retrieved Qdrant content |
+| `subclaims` | Up to six testable pieces for compound claims |
 
 The extraction prompt instructs Gemini not to invent missing attributes. The Python validator retains scope fields only when they can be found in the user's question or the retrieved document text. A generic instruction such as "check whether the paper's central finding is still valid" cannot become the proposition. If the claim is paraphrased from an original passage rather than stated verbatim in the query, it must retain matching numerical values and at least 70% of its non-stopword content anchors from the quoted passage; numerical changes fail closed. The original-source excerpt itself must appear verbatim (after safe whitespace/case/typographic normalization) in an active-session Qdrant passage.
 
-If structured extraction fails, the pipeline does **not** use the whole instruction (for example, "check whether this paper is still valid") as the claim. It fails closed with \`claim_found=false\`, records the extraction error type and returns an inconclusive result.
+If structured extraction fails, the pipeline does **not** use the whole instruction (for example, "check whether this paper is still valid") as the claim. It fails closed with `claim_found=false`, records the extraction error type and returns an inconclusive result.
 
 Model-supplied subclaim IDs are not trusted: Python reassigns sequential unique IDs and removes duplicate normalized subclaim text before the evidence model sees them. If Qdrant is unavailable, a user-supplied explicit claim can still be searched on the web, but the answer says that the original passage was not located in the active session.
 
 ## 4. Active-session Qdrant handling
 
-The graph passes the active chat's existing \`session_id\`. Before calling \`vs_search\`, \`_session_collection_exists\` checks the collection name already assigned to that session. A missing collection is recorded as \`skipped_collection_missing\`; the verifier never calls the normal search helper in a way that would create a blank collection.
+The graph passes the active chat's existing `session_id`. Before calling `vs_search`, `_session_collection_exists` checks the collection name already assigned to that session. A missing collection is recorded as `skipped_collection_missing`; the verifier never calls the normal search helper in a way that would create a blank collection.
 
 When the collection exists, the current Task 2 dense + native BM25 + RRF search is reused. Search is read-only with respect to document points, IDs, vectors and payloads. The second lookup only adds candidate passages to the in-memory assessment context; it does not ingest or write points.
 
-Qdrant trace entries distinguish \`original_source_retrieval\` and \`claim_focused_source_retrieval\`, with query, status, error type, raw result count and post-dedup result count. A provider error does not stop the external search path.
+Qdrant trace entries distinguish `original_source_retrieval` and `claim_focused_source_retrieval`, with query, status, error type, raw result count and post-dedup result count. A provider error does not stop the external search path.
 
 ## 5. Focused external discovery
 
@@ -95,10 +95,10 @@ The four Tavily Basic search types are:
 
 | Search type | Purpose |
 |---|---|
-| \`original_paper_and_exact_claim\` | Locate the original publication and exact proposition |
-| \`independent_reproduction\` | Find independent tests, replications or reproductions |
-| \`contradictory_or_qualifying_evidence\` | Find counterexamples, limits, failures or boundary conditions |
-| \`subsequent_work\` | Find follow-up work, extensions, later evaluations and new results |
+| `original_paper_and_exact_claim` | Locate the original publication and exact proposition |
+| `independent_reproduction` | Find independent tests, replications or reproductions |
+| `contradictory_or_qualifying_evidence` | Find counterexamples, limits, failures or boundary conditions |
+| `subsequent_work` | Find follow-up work, extensions, later evaluations and new results |
 
 Queries retain the extracted paper title and exact claim terms when available. Search depth remains Basic; no Tavily Advanced search is used by default. Each call requests extracted raw page content and has a maximum of four results. At most ten unique external sources are passed to assessment after URL/paper deduplication. Results are interleaved by rank across the four search categories before applying this cap, so the first category cannot consume the entire source budget. The model-assessment context also interleaves active-session document records with web records; a large Qdrant result set cannot crowd every later-work source out of the bounded context.
 
@@ -118,22 +118,22 @@ Deduplication prevents multiple URLs for the same work from being counted as ind
 
 Each source is given a PaPEER evidence ID:
 
-- \`S1\`, \`S2\`, ... for active-session uploaded document evidence.
-- \`W1\`, \`W2\`, ... for external web records.
+- `S1`, `S2`, ... for active-session uploaded document evidence.
+- `W1`, `W2`, ... for external web records.
 
 The structured evidence relation can be:
 
 | Relation | Meaning |
 |---|---|
-| \`original_source\` | Identifies the paper/passage making the original claim; it is not independent validation |
-| \`supports\` | Directly supports the same proposition under materially comparable conditions |
-| \`contradicts\` | Directly conflicts under materially comparable conditions |
-| \`qualifies\` | Narrows the claim, adds boundary conditions or limits generalization |
-| \`reproduces\` | Independent work reproduces the same finding |
-| \`fails_to_reproduce\` | A replication or independent test does not reproduce the finding |
-| \`unrelated\` | Topical overlap without a direct test of the proposition |
+| `original_source` | Identifies the paper/passage making the original claim; it is not independent validation |
+| `supports` | Directly supports the same proposition under materially comparable conditions |
+| `contradicts` | Directly conflicts under materially comparable conditions |
+| `qualifies` | Narrows the claim, adds boundary conditions or limits generalization |
+| `reproduces` | Independent work reproduces the same finding |
+| `fails_to_reproduce` | A replication or independent test does not reproduce the finding |
+| `unrelated` | Topical overlap without a direct test of the proposition |
 
-Directness is \`direct\`, \`indirect\` or \`background\`. Relevant evidence must map to one or more known subclaim IDs. The same `evidence_id` may appear in multiple assessment records when a source bears on different subclaims. A single record may map to multiple subclaims only when the identical relationship, directness, study design and excerpt apply to all of them. The pipeline expands multi-subclaim records into source/subclaim rows before verdict calculation.
+Directness is `direct`, `indirect` or `background`. Relevant evidence must map to one or more known subclaim IDs. The same `evidence_id` may appear in multiple assessment records when a source bears on different subclaims. A single record may map to multiple subclaims only when the identical relationship, directness, study design and excerpt apply to all of them. The pipeline expands multi-subclaim records into source/subclaim rows before verdict calculation.
 
 ### The programmatic evidence gate
 
@@ -145,7 +145,7 @@ A model-proposed relationship is not enough to influence the final verdict. A re
 4. It includes a verbatim contiguous quote of 8–35 words.
 5. That quote is present in the same record's extracted source-page text after normalization.
 6. For external web results, Tavily must have returned raw extracted page content. A search snippet alone is a discovery record, not a verifiable primary passage.
-7. If the source is the original paper itself (matched by an exact normalized title or explicit DOI/arXiv identity), it is displayed as \`original_source\` and cannot count as independent confirmation. An exact quote found in a different uploaded document without a matching paper identity is labelled \`original_source_candidate\`; it remains visible for manual inspection but is not treated as the original paper and cannot affect the verdict.
+7. If the source is the original paper itself (matched by an exact normalized title or explicit DOI/arXiv identity), it is displayed as `original_source` and cannot count as independent confirmation. An exact quote found in a different uploaded document without a matching paper identity is labelled `original_source_candidate`; it remains visible for manual inspection but is not treated as the original paper and cannot affect the verdict.
 
 An invalid source ID is discarded. An invented/non-verbatim quote is marked `unverified`; the model's proposed supporting/contradicting relationship and its explanatory prose are not accepted. A model result that does not map to a known subclaim cannot influence the verdict. Identical duplicate records for the same source/subclaim are deduplicated. If multiple quote-verified records classify the same source/subclaim differently (or disagree on directness/study design), the pair is marked `ambiguous` and excluded from verdict calculation; response ordering never selects a winner. Different relationships for different subclaims from the same source are retained as separate evidence-matrix rows.
 
@@ -157,10 +157,10 @@ The public verdict codes are:
 
 | Verdict | Deterministic rule |
 |---|---|
-| \`supported\` | At least one quote-verified, direct supporting/reproducing relationship and no direct contradiction/qualification |
-| \`contradicted\` | At least one quote-verified, direct contradicting/fails-to-reproduce relationship and no direct support/qualification |
-| \`partially_supported\` | Direct evidence is mixed, or direct evidence qualifies the original claim, or compound subclaims have materially different/incomplete outcomes |
-| \`inconclusive\` | No quote-verified direct evidence mapped to a known subclaim |
+| `supported` | At least one quote-verified, direct supporting/reproducing relationship and no direct contradiction/qualification |
+| `contradicted` | At least one quote-verified, direct contradicting/fails-to-reproduce relationship and no direct support/qualification |
+| `partially_supported` | Direct evidence is mixed, or direct evidence qualifies the original claim, or compound subclaims have materially different/incomplete outcomes |
+| `inconclusive` | No quote-verified direct evidence mapped to a known subclaim |
 
 Original-source passages, unrelated records, snippets without raw page content, indirect/background sources and unverified quotes do not count as direct evidence.
 
@@ -183,20 +183,20 @@ The existing citation manifest/source-map mechanism is reused. Discovery-only re
 
 The per-turn graph audit adds:
 
-- \`claim_verdict_code\`
-- \`claim_scope\`
-- \`claim_subclaim_outcomes\`
-- bounded \`claim_evidence_matrix\` metadata and quote fields
-- \`claim_coverage\`
-- existing \`verification_queries\` and \`verification_trace\`
+- `claim_verdict_code`
+- `claim_scope`
+- `claim_subclaim_outcomes`
+- bounded `claim_evidence_matrix` metadata and quote fields
+- `claim_coverage`
+- existing `verification_queries` and `verification_trace`
 
 Full Tavily raw page text and full Qdrant passage text are not persisted in the LangGraph checkpoint. Compact source IDs, metadata, summaries and short verified excerpts are retained for inspection. The application initializes claim-verification fields on every new turn to prevent a previous turn's matrix/verdict from carrying into the next query.
 
-The existing \`verify_claim\` route still emits progress status events and then the completed formatted answer through the existing custom-event streaming path. No changes are intended to the core streaming transport, checkpoint connection or session/thread IDs.
+The existing `verify_claim` route still emits progress status events and then the completed formatted answer through the existing custom-event streaming path. No changes are intended to the core streaming transport, checkpoint connection or session/thread IDs.
 
 ## 9. Regression coverage
 
-New \`tests/test_claim_verification.py\` is intended to cover:
+New `tests/test_claim_verification.py` is intended to cover:
 
 - original-source Qdrant lookup scoped to the active session;
 - a second focused lookup after claim extraction;
@@ -217,7 +217,7 @@ New \`tests/test_claim_verification.py\` is intended to cover:
 - claim-verification router prompt includes direct verify/test/challenge requests, not only the phrase "still valid";
 - the original paper cannot count as its own independent confirmation.
 
-Existing \`tests/test_rag_graph.py\` and \`tests/test_main_chat_streaming.py\` also cover the graph wrapper, citations/source-map mapping, graph audit and the unchanged claim-verification display path.
+Existing `tests/test_rag_graph.py` and `tests/test_main_chat_streaming.py` also cover the graph wrapper, citations/source-map mapping, graph audit and the unchanged claim-verification display path.
 
 GitHub Actions run [#175](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49366780351) passed **111 tests, 2 warnings**, including the three new source/subclaim-assessment regressions, Python compilation, parser import smoke checks and the full mocked suite. This supersedes the earlier 97-test run #153. The test suite does not exercise the owner's live Gemini/Tavily/Qdrant accounts. Owner local and live validation is still required before merge.
 
@@ -225,20 +225,20 @@ GitHub Actions run [#175](https://github.com/atharva315/PaPEER-Personalised-Mult
 
 After the feature branch is ready and its CI passes:
 
-1. Inspect \`git status --short --branch\` in \`C:\PaPEER\rag-papeer-project-main\`. Do not overwrite tracked or untracked local changes.
+1. Inspect `git status --short --branch` in `C:\PaPEER\rag-papeer-project-main`. Do not overwrite tracked or untracked local changes.
 2. Fetch and check out the feature branch using the safe commands supplied in the handoff. Do not switch away from or delete existing data folders.
-3. Run \`uv run --no-sync pytest -q tests/\`.
-4. Start the normal Streamlit application with the existing \`.env\`, Qdrant cluster, active session IDs and already indexed documents. Do not re-upload files.
+3. Run `uv run --no-sync pytest -q tests/`.
+4. Start the normal Streamlit application with the existing `.env`, Qdrant cluster, active session IDs and already indexed documents. Do not re-upload files.
 5. Test at least four known claims:
    - a claim with a known independent supporting/reproducing passage;
    - a claim with a known direct contradictory/failure-to-reproduce passage;
    - a claim with a known qualification/boundary condition;
    - a claim for which returned records are unrelated, unavailable or too weak to assess.
-6. For each case inspect the actual Graph State fields: \`claim_scope\`, \`claim_evidence_matrix\`, \`claim_subclaim_outcomes\`, \`claim_coverage\`, \`verification_trace\`, \`citation_manifest\` and \`turn_audit\`.
+6. For each case inspect the actual Graph State fields: `claim_scope`, `claim_evidence_matrix`, `claim_subclaim_outcomes`, `claim_coverage`, `verification_trace`, `citation_manifest` and `turn_audit`.
 7. Click/open or manually inspect each source URL. Confirm its exact quoted passage, source identity, publication version/status, study type and comparison conditions. Confirm that the original paper is not treated as independent reproduction.
 8. Confirm an empty search remains inconclusive; source records are not mixed across chats; prior SQLite/checkpoint/session and Qdrant contents remain intact; response latency is acceptable.
 
-Only after the owner accepts these live results should a PR be merged. Until then keep all changes on \`feature/claim-verification-redesign\` and leave \`main\` untouched.
+Only after the owner accepts these live results should a PR be merged. Until then keep all changes on `feature/claim-verification-redesign` and leave `main` untouched.
 
 ## 11. Known limitations to keep visible
 
