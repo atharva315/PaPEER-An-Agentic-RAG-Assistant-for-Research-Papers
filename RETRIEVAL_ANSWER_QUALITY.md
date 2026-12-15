@@ -149,86 +149,80 @@ The feature branch does not alter or migrate:
 
 The branch should be pulled as a normal Git fast-forward where possible, with the local working tree checked first. Do not reset or clean runtime files. Use the same configured Qdrant cluster to preserve access to existing session collections.
 
-## 11. Validation status and remaining limitations
+## 11. Current implementation status and limitations
 
-Automated tests and a successful GitHub Actions run establish mocked/code-path correctness only. They do not prove live model routing quality, Tavily result quality, source-title candidate coverage against the owner's existing multi-document collection, citation faithfulness or latency under real usage.
+Task 2 is merged into main through [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9), squash commit 28d7c7006bd1c588cad143c1a75cad101abd98a9. Its Qdrant hybrid retrieval and ordinary Tavily improvements are part of the current main baseline.
 
-The owner performed local Streamlit validation using existing documents and sessions. A Meridian performance-bonus question returned the expected ₹1,72,800 calculation after replacing the unsupported Qdrant server-side title filter with bounded client-side filtering. A subsequent 15-question mixed test showed generally useful direct answers and ordinary Qdrant document Q&A, but exposed the weaknesses recorded below.
+Task 3 claim verification is a separate, later milestone merged through [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10). It is described in CLAIM_VERIFICATION_DESIGN.md; it must not be confused with ordinary retrieve routing or treated as an unmerged future feature.
 
-## 12. Post-merge functional findings and next work
+The owner confirmed 138 local tests passed after synchronizing main. Task 3 reconciled PR CI #250 and post-merge main CI #251 also passed 138 tests (2 warnings).
 
-- **Direct answers:** The five intended direct-answer questions were routed to direct generation and were generally useful. At least one factual terminology issue remained in the SQL isolation explanation.
-- **Qdrant:** Meridian and DKGE questions generally returned relevant passages. The graph trace showed near-duplicate formatted/flattened table chunks and repeat retrieval of the same source/page.
-- **Tavily baseline:** The Gemini embedding-model answer mixed official documentation with outdated/experimental entries. The LangGraph SQLite answer relied on third-party material despite an official reference being preferable.
-- **Tavily named-entity failure (live trace, 14 December 2026):** Query `Meridian Arcworks policy manual performance bonus update` returned a Facebook post about Meridian Health Services (score 0.4348) and two unrelated 2019 SEC contract exhibits involving a different Meridian (scores 0.4306 and 0.4291). All three shared the generic token `Meridian`; none established that the result was about Meridian Arcworks. The previous tool accepted all three because it checked URL validity, non-empty content and duplicate URLs but not entity identity.
-- **Tavily follow-up fix:** The tool now accepts an optional `entity_name`; the retrieval agent is instructed to pass the shortest distinctive exact entity name for named-entity searches. Results that do not match it in title, content or URL are excluded from answer evidence and citation manifests. They remain in Graph State with `excluded_entity_mismatch=true` only for canonical URL deduplication, and are dropped by `_dedupe_docs` before relevance assessment or answer generation. Tool feedback and the turn trace record the entity name, kept/excluded counts, domains and scores.
-- **Latest live web-only test (14 December 2026):** Run `c509d4d65ecc` did invoke Tavily three times, with `entity_name="Meridian Arcworks"` on all calls. All nine returned hits failed exact-entity validation and were excluded. However, the mixed retrieval agent also called `retrieve_from_vectorstore` once and retrieved the fictional manual's baseline formula/target. This proved entity rejection was working, but strict source restriction was not enforced by the graph. The manual identifies itself as wholly fictional on page 1; its Chapter 30 circulars (page 34) do not include a performance-bonus amendment.
-- **Strict web-only isolation fix (14 December 2026; CI passed):** Explicit web-only wording is detected deterministically before LLM routing. The turn uses a dedicated retrieval model bound only to `web_search` and a separate ToolNode containing only that tool, making Qdrant unavailable on this path. Query rewrites retain web-only mode and do not reset its three-call budget; ordinary turns explicitly clear the flag so it cannot leak into the next user turn. When no relevant web evidence is found, generation suppresses uploaded-document source maps and returns a bounded no-match result that does not claim no announcement exists. The new regression tests are included in successful run #127 (76 passed, 2 warnings).
-- **Claim verification:** The bar-exam question found results but used weak secondary sources. DKGE, Transformer and RAG-hallucination questions received generic conclusions without supporting paper lists. Empty results must not be presented as proof that a claim remains valid.
-- **Citations/graph state:** The `[S#]` scheme is a prompt convention, not yet an independently validated citation map. The next planned change is a per-turn source manifest and clearer document/page/web URL mapping.
-- **Cross-domain scope:** Retrieval is domain-agnostic in principle, but parser support remains PDF/TXT/Markdown/HTML/ArXiv PDF; scanned PDF, OCR, DOCX, PPTX, XLSX, CSV and stand-alone image ingestion are not supported. Gemini Vision is disabled by default and raw image pixels are not Qdrant vectors.
+Important limitations:
+- Dense/BM25/RRF improves lexical and semantic candidate retrieval but does not guarantee that every returned passage is relevant or that the generated answer is factually complete.
+- Exact source-title filtering is bounded client-side after RRF; candidate-window size remains a quality/latency trade-off.
+- Tavily Basic can return weak, missing or incomplete sources. Entity validation prevents some similarly named mismatches but does not establish source authority or search exhaustiveness.
+- Tavily scores are relevance hints, not proof of correctness or source authority.
+- Source-ID mapping and a source map do not prove semantic entailment between every citation and its adjacent sentence.
+- Live UBE claim-verification acceptance remained Inconclusive because exact original-source passage traceability and accepted quotations for requested studies were incomplete. See CLAIM_VERIFICATION_DESIGN.md.
 
-### Updated sequence
+## 12. Historical observations that motivated Task 2
 
-1. **Task 1 — citation and graph-state traceability:** merged and documented in `CITATION_GRAPH_STATE_TRACEABILITY.md`.
-2. **Task 2 — Qdrant + ordinary Tavily retrieval quality:** active on `feature/task-2-retrieval-quality`; implementation and CI are in progress, followed by owner local validation before merge.
-3. **Task 3 — claim-verification redesign:** separate future milestone; do not modify `verify_claim` as part of Task 2.
+The dated live observations below explain why the retrieval changes were introduced. They are diagnostic history, not a statement that the old behaviour is still the current implementation.
 
-Task 2 adds only a BM25 full-text payload index to each existing Qdrant session collection. It does not change the dense vector configuration, stored dense vectors, point IDs, collection names, session IDs, SQLite format or document-ingestion pipeline.
+- Meridian policy questions exposed repeated/overlapping table and page chunks, motivating better candidate fusion and downstream deduplication.
+- Tavily previously returned unrelated records sharing the generic token "Meridian", including a post about a different organization and unrelated SEC exhibits. The named-entity gate was added to keep these mismatches out of answer evidence and citation manifests.
+- Explicit web-only testing showed that the mixed retrieval agent could call Qdrant even when the user requested only live web evidence. This led to a separate Tavily-only model/ToolNode path.
+- The web-only no-evidence response was constrained to describe only returned search results; absence of a matching result is not proof that an update does not exist.
 
+These were single-case functional observations, not statistically representative accuracy benchmarks.
 
----
+## 13. Task 2 — Qdrant and ordinary Tavily improvements (merged)
 
-## 13. Task 2 — Qdrant and ordinary Tavily retrieval improvement
+**PR:** [#9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9)  
+**Merge commit:** 28d7c7006bd1c588cad143c1a75cad101abd98a9  
+**Status:** Merged into main.
 
-**Branch:** `feature/task-2-retrieval-quality`  
-**Status:** Implemented on the feature branch; CI passed; owner local live validation pending. Not merged into `main`.
+### 13.1 Qdrant hybrid search
 
-Task 2 combines the previously identified Qdrant and Tavily retrieval work. It deliberately avoids a separate reranking model or additional LLM call.
+Dense vector prefetch + native BM25 text prefetch → Qdrant RRF fusion → existing deduplication/relevance/evidence selection
 
-### 13.1 Qdrant design
+- Retains Gemini gemini-embedding-001, 3,072 dimensions, retrieval task types, embedding cache and the existing dense vector.
+- Adds Qdrant-native BM25 scoring over the existing page_content payload; no external sparse embedding model is used.
+- Runs dense and BM25 prefetches in one Query API request and fuses with Reciprocal Rank Fusion.
+- Keeps the existing final k response limit. Session-wide candidate pools are bounded to 12–40; named-document candidate pools to 24–60.
+- Applies exact document-title matching as bounded client-side filtering after RRF. It does not add an unindexed metadata.title server-side filter.
+- Leaves document deduplication, relevance assessment, evidence previews and one query rewrite downstream of retrieval.
 
-`Dense vector search + native BM25 text search → Qdrant RRF fusion → existing deduplication/relevance/evidence selection`
+### 13.2 BM25 index compatibility and data safety
 
-- Retain the current Gemini dense embedding model, dimensions, task types, cache and cosine vector.
-- Enable native BM25 scoring on the existing `page_content` payload using a Qdrant full-text index. No external sparse embedding model is needed.
-- Execute dense and BM25 prefetches in one Query API request and fuse with RRF.
-- Apply exact `metadata.title` matching as a bounded client-side post-filter after RRF when the agent names a document. Do not send unindexed metadata filters to Qdrant Cloud strict mode or add another persistent payload index.
-- Retain the existing downstream deduplication, relevance assessment and evidence selection.
-- Do not add ColBERT, a cross-encoder, an LLM reranker or another embedding provider.
+- The BM25 text index is checked/created lazily once per session collection on first retrieval.
+- Existing page_content payload text is indexed in place. Do not recreate collections, reupload papers, regenerate dense vectors or change point IDs.
+- The connected Qdrant server must support the required Query API/native BM25 behaviour; the implementation checks a minimum server version of 1.20.0.
+- Existing text-index tokenizer/settings are preserved where they can be read safely. If the existing index is incompatible or cannot be safely extended, the code raises a compatibility error instead of deleting/rebuilding it with guessed settings.
+- The first retrieval on an unindexed collection includes the one-time index operation and additional text-index storage. Subsequent calls reuse the index.
 
-The BM25 text index is created lazily once per session collection from existing payload text. No re-upload, dense re-embedding, new collection, point-ID change or ingestion migration is intended. The branch checks the Qdrant server version (1.20.0 or later) and refuses to modify an incompatible payload index. First retrieval on each unindexed collection includes one-time index-build latency and additional index storage; subsequent calls reuse the index.
+### 13.3 Ordinary Tavily retrieval
 
-### 13.2 Tavily design
+- Keeps Tavily Basic, the existing result limits and the three-tool-call ceiling.
+- Retrieval-agent instructions encourage specific entity, product, paper and version queries and primary/official sources where appropriate.
+- Preserves provider result order, relevance score, original citation URL and available publication date/domain metadata.
+- Uses a normalized canonical URL separately for deduplication, including tracking-parameter variants.
+- Deduplicates within one result and across follow-up searches in the same user turn.
+- When entity_name is supplied, a result must match the distinctive entity in title/content/URL; generic partial-token overlap is insufficient.
+- Entity-mismatched results are removed from answer evidence, relevance evaluation and citation manifests. Diagnostic trace data is retained for rejected-URL deduplication.
+- Explicit web-only requests use a dedicated model bound only to Tavily and a ToolNode containing only the Tavily tool. Qdrant cannot be called on this path, including after query rewriting.
+- If no relevant web-only evidence survives, the answer says the returned search results did not establish the requested update and does not claim that no update exists.
 
-- Keep Tavily Basic search, existing result limits and the three-tool-call ceiling.
-- Improve the retrieval-agent instructions for precise entity, product, paper and version queries; prefer official/primary sources where appropriate, without speculative domain restrictions.
-- Preserve Tavily's original result ordering and relevance score. The score is a hint, not proof of trustworthiness.
-- Preserve exact original citation URLs and separately store canonical URLs.
-- Deduplicate tracking-parameter URL variants within one result set and across follow-up searches in the same retrieval turn, including pages that were rejected as entity mismatches.
-- Expose available domain and publication-date metadata in the bounded evidence preview and citation manifest.
-- When `entity_name` is supplied, require the distinctive entity phrase/all terms in one result field or its compact form in the URL. A common partial token is not enough. Mismatched hits are diagnostic-only, never evidence.
-- Keep accepted entity-match provenance (`entity_name`, `entity_match`, `entity_match_method`) in retrieved-document metadata and the citation manifest.
-- For explicit web-only requests, bypass the mixed-source router and expose only Tavily's `web_search` tool through a dedicated model and ToolNode. Qdrant is unavailable even when files are loaded. Keep the mode and three-call budget across query rewrites.
-- When web-only retrieval yields no relevant evidence, do not leak uploaded-document contents into the answer or citation manifest. State that no matching/relevant source was returned by this search and that this does not prove no announcement exists.
-- The fixture `tests/fixtures/tavily_entity_mismatch_results.json` reproduces the previous three-result failure. Regression tests assert zero of those hits are passed as evidence, a matching `meridianarcworks.com` result is retained, entity details appear in traces/manifests, and rejected URLs are not reintroduced by tracking-parameter variants on a follow-up query.
-- Do not enable Advanced mode by default, fetch every full page, add a new provider or use another model to rerank sources.
+### 13.4 Validation and exclusions
 
-### 13.3 Explicit exclusions and safety
+Task 2 added coverage in tests/test_task2_retrieval.py for BM25 index guards/reuse, dense + BM25 prefetch, RRF fusion, metadata reconstruction, source-title filtering, retrieval trace data, Tavily Basic settings, URL deduplication, entity mismatch rejection and strict web-only source isolation. The mismatch fixture is tests/fixtures/tavily_entity_mismatch_results.json.
 
-- Claim-verification search, queries, source collection and verdict synthesis remain unchanged for Task 3.
-- No ColBERT or cross-encoder, no additional LLM reranking, no Tavily Advanced search default, no full-content extraction for every result.
-- No changes to `app.py`, streaming/checkpoint/session logic, SQLite state, embedding model/cache, dense vector schema, document parsing/chunking or deterministic ingestion IDs.
-- Qdrant does receive an additional BM25 full-text payload index. Verify actual server support and existing index compatibility before allowing it to be created.
+Feature CI run [#127](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49319015721) passed 76 tests (2 warnings); post-merge main CI run #130 succeeded. The current full suite has since expanded through later milestones and the owner reports 138 local tests passing.
 
-### 13.4 Local test and merge protocol
+Task 2 deliberately did not add ColBERT, a cross-encoder, a second LLM reranker, Tavily Advanced as the default, another embedding provider or full-page extraction for every Tavily hit. Those options were excluded to avoid unnecessary latency, cost and complexity.
 
-The feature branch adds `tests/test_task2_retrieval.py` for native BM25 index guards/reuse, dense + BM25 prefetch and RRF, payload metadata preservation, bounded client-side source-title filtering and retrieval trace metadata, plus Tavily Basic configuration, URL deduplication, named-entity mismatch rejection, match provenance, rejected-URL deduplication across retries, strict web-only source isolation and the bounded no-evidence response. The evaluation fixture is `tests/fixtures/tavily_entity_mismatch_results.json`.
+## 14. Relationship to the current Task 3 baseline
 
-GitHub Actions run [#127](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49319015721) passed **76 tests** (2 warnings), including Qdrant SDK compatibility, parser-import smoke tests, compilation, and the strict web-only source-isolation regression tests. The owner has live-tested and paused Qdrant retrieval improvements. The exact-entity mismatch gate passed the live Meridian test. The remaining Task 2 acceptance check is one local live Tavily retest of the strict web-only path with the configured API.
+Task 3 claim verification is separate from ordinary retrieval and has its own evidence gates. It uses active-session read-only Qdrant lookup, four focused Tavily searches, exact same-source quotation validation, requested-study coverage, metric-alignment checks and secondary-news-source exclusion.
 
-After CI, the owner pulls `feature/task-2-retrieval-quality` into the Windows working directory and tests the app against existing Meridian/DKGE sessions and the existing Qdrant cluster. Confirm that page/table metadata survives retrieval, exact named-source behaviour remains sensible, useful evidence is selected, Tavily no longer repeats identical pages, citation URLs remain exact, and existing chat sessions still work. Record first-search index delay and steady-state latency.
-
-Do not merge to `main` until the owner explicitly accepts local behaviour. If an issue occurs, preserve all data, diagnose the first failing layer and fix on this branch. Task 3 starts only after Task 2 is accepted.
-
-The current branch implementation and validation state are documented in `README.md`, `PROJECT_HANDOFF.md` and `NEXT_PHASE_ROADMAP.md`.
+The GPT-4 UBE live acceptance result remained Inconclusive because exact original-source passage traceability and requested Katz/Martínez quotation assessments were incomplete. This live result does not invalidate the merge or automated tests, but it defines an important limitation for a future claim-verification improvement.

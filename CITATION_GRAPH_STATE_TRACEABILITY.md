@@ -30,7 +30,7 @@ This change makes source references inspectable and repeatable:
 5. Ask Gemini to cite supported factual claims using only those labels. The prompt forbids invented metadata and instructs the model to explain each distinct idea once without redundant restatement.
 6. Append a deterministic **Retrieved source map** after Gemini's answer. Each label resolves to the source/location group and its available metadata.
 7. If inline labels are absent or invalid, attempt one citation-only repair. Accept it only when all labels are valid and the original answer text is otherwise unchanged; otherwise preserve the original answer and leave the audit flags set.
-8. Record valid/unmapped IDs, repair attempted/succeeded status and the grouped source manifest in the per-turn audit. Parse both single labels (\`[S1]\`) and comma-separated groups (\`[S1, S2]\`) into individual IDs consistently across repair, source-map output and audit extraction.
+8. Record valid/unmapped IDs, repair attempted/succeeded status and the grouped source manifest in the per-turn audit. Parse both single labels (`[S1]`) and comma-separated groups (`[S1, S2]`) into individual IDs consistently across repair, source-map output and audit extraction.
 
 The source map describes the distinct source locations represented by the evidence supplied to the model; it does not claim that every retrieved chunk supports every sentence. Several chunks may share one source ID when they refer to the same underlying source/location. If citation repair cannot safely add valid inline labels, the original answer is retained and the map explicitly indicates that inline IDs were not emitted.
 
@@ -70,7 +70,7 @@ Each completed turn records:
 - Retrieval-attempt count and query-rewrite count.
 - Relevance result and explanation.
 - Citation manifest supplied to answer generation.
-- Every inline citation ID, including each member of comma-separated groups such as \`[S1, S2]\`, unmapped citation IDs, a missing-inline-citation flag and citation-repair attempted/succeeded flags.
+- Every inline citation ID, including each member of comma-separated groups such as `[S1, S2]`, unmapped citation IDs, a missing-inline-citation flag and citation-repair attempted/succeeded flags.
 - A bounded answer preview.
 
 The normal state fields `citation_manifest`, `verification_results`, `verification_queries` and `verification_trace` expose the latest turn directly. The `turn_audit` list provides the recent turn history. The app serializer exposes these fields through the existing Latest Graph State expander.
@@ -141,22 +141,17 @@ The owner tested five genuine questions in the existing Streamlit session and at
 Task 1 is merged into main. The final PR and post-merge main CI runs each passed 48 tests. The first five-question review above is historical test evidence; the final mixed retest and current remaining limitations are recorded in Section 9.
 
 
-## 9. Final merge status and latest live retest (14 December 2026)
+## 9. Final status and current main baseline (15 December 2026)
 
-**Task 1 is complete and merged.** PR #7 merged the final feature head `b07258aa87230baafbe500fce1376476bad5eaf5` into main with merge commit `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e`. The final PR check and the post-merge main check each passed 48 tests; parser smoke imports and Python compilation also passed.
+Task 1 is complete and merged through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7). It added deterministic source maps, guarded citation repair and a bounded per-turn Graph State audit, including correct parsing of grouped citation IDs such as [S1, S3].
 
-A later audit review found that the citation parser originally matched only standalone labels such as `[S1]`, not grouped labels such as `[S1, S3]`. That gap was fixed in the merged implementation: grouped labels are expanded into individual IDs and the same parser is used by source-map validation, citation repair and turn-audit extraction. Dedicated regression tests cover the grouped-ID cases.
+Subsequent milestones extended the same graph without removing Task 1's traceability:
+- Milestone S main-chat streaming merged through [PR #8](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/8).
+- Task 2 Qdrant Dense + native BM25 + RRF and ordinary Tavily improvements merged through [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9).
+- Task 3 evidence-led claim verification merged through [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10).
 
-The owner also ran a five-question mixed retest after the fixes:
+Task 3 reconciled PR CI #250 and post-merge main CI #251 passed 138 tests (2 warnings); the owner also confirmed 138 local tests passing on synchronized main. The source-map/audit behaviour remains a traceability feature, not semantic entailment verification. Citation labels prove that a result maps to retrieved evidence; they do not prove that the evidence supports every adjacent sentence.
 
-| Test | Result |
-|---|---|
-| Meridian performance bonus | Correct ₹1,72,800 answer; duplicate page-6 table source entry collapsed. |
-| DKGE entity/relation contexts | One source ID mapped the same ArXiv HTML paper and retained seven contributing chunk indexes; some answer repetition remained. |
-| LangGraph SQLite persistence | Two Tavily searches were traced, including an official-docs-targeted search; mapped sources included weak/tertiary material and the answer contained a questionable constructor assertion. |
-| DKGE relation-path claim | Four unique source records were mapped, arXiv URL variants were grouped, and the verdict was appropriately inconclusive rather than treating missing direct evidence as proof. |
-| Softmax | Correct direct-answer route with no retrieval calls or source manifest. |
+The current live claim-verification boundary remains the UBE result described in CLAIM_VERIFICATION_DESIGN.md: it was Inconclusive because original-passage traceability and requested-study quotation assessment were incomplete. Do not treat source-map completeness or quote provenance as proof of scientific correctness.
 
-This review confirms that citation-to-record mapping and graph audit behaviour worked for the tested paths. It does not establish semantic citation entailment, general factual accuracy or scientific claim-verification reliability.
-
-**Next sequence:** main-chat streaming output first; then Task 2A Qdrant retrieval precision; Task 2B ordinary Tavily source authority/freshness and search efficiency; finally Task 3 claim-verification redesign. The scope and acceptance requirements are in [NEXT_PHASE_ROADMAP.md](NEXT_PHASE_ROADMAP.md).
+Continue future improvements from the latest main on a focused feature branch. No next improvement scope is preselected; the owner will specify it. Preserve existing sessions, checkpoints, caches, extracted assets and all Qdrant data.
