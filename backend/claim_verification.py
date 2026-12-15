@@ -109,12 +109,36 @@ def _metric_bearing_subclaim_ids(
     metric: str | None,
     subclaims: list[dict],
 ) -> list[str]:
-    """Return only subclaims that explicitly assert the claim's extracted metric."""
-    return [
+    """Return metric assertions and their explicit baseline/comparator comparisons."""
+    metric_ids = {
         str(item.get("id") or "")
         for item in subclaims
         if str(item.get("id") or "")
         and _metric_family(metric, str(item.get("text") or "")) is not None
+    }
+    if not metric_ids:
+        return []
+
+    # A compound claim may express the metric itself in one subclaim and its
+    # baseline/comparator delta in another without repeating "accuracy",
+    # "percentile", etc. Keep those comparison components in the core verdict.
+    comparator_pattern = re.compile(
+        r"\b(?:baseline|comparator|compared|comparison|relative to|"
+        r"exceed(?:ed|s)?|outperform(?:ed|s)?|higher|lower|difference|"
+        r"gap|margin|ahead of|behind)\b",
+        re.IGNORECASE,
+    )
+    core_ids = set(metric_ids)
+    for item in subclaims:
+        subclaim_id = str(item.get("id") or "")
+        statement = str(item.get("text") or "")
+        if subclaim_id and comparator_pattern.search(statement):
+            core_ids.add(subclaim_id)
+
+    return [
+        str(item.get("id") or "")
+        for item in subclaims
+        if str(item.get("id") or "") in core_ids
     ]
 
 
