@@ -177,3 +177,21 @@ def test_btw_general_answer_does_not_present_unverified_current_facts():
     assert "stable general knowledge" in prompt
     assert "Do not claim to have searched the web" in prompt
     assert "needs a live source" in prompt
+
+
+def test_relevance_prompt_requires_structured_coverage_for_each_requested_part():
+    prompt = rag_graph.RELEVANCY_CHECK_SYSTEM
+
+    assert "one coverage item for each" in prompt
+    assert "supported, partially_supported, missing or conflicting" in prompt
+    assert "Do not mark the entire question fully answered" in prompt
+
+
+def test_grounded_answer_verifier_requires_exact_source_quotes_and_numeric_support():
+    prompt = rag_graph.ANSWER_GROUNDING_SYSTEM
+
+    assert "every factual assertion" in prompt
+    assert "exact, contiguous 8-35 word quotation" in prompt
+    assert "same source passage" in prompt
+    assert "Mark conflicting evidence as conflicting" in prompt
+    assert "all_claims_reviewed" in prompt
