@@ -5,6 +5,8 @@
 **Status:** Task 1 was merged into `main` through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7), merge commit `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e`. The final PR CI run [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661) passed 48 tests, parser smoke checks and Python compilation. The five-question mixed live retest covered retrieval, claim verification and direct answer; grouped citation IDs are now parsed in source maps and per-turn audit. Retrieval quality and claim-verification methodology remain separate future work.
 **Scope:** Task 1 — source-ID mapping in user-facing answers and per-turn LangGraph evidence/audit records.
 
+> **Current implementation note (PR #15):** Task 1's original guarded citation-only repair remains part of the historical traceability design and is still used by the claim-verification/report formatting path where required. Ordinary grounded `retrieve` answers now use a stricter path: the structured grounding verifier selects the evidence ID and supplies an exact same-source quotation; deterministic checks validate the claim and quote; only then does Python attach that verifier-selected ID to the draft. A source-map entry alone never authorizes an inline citation. See [HALLUCINATION_CONTROL.md](HALLUCINATION_CONTROL.md) for the current full contract and live acceptance status. Current `main`: `465579160a862d892c38acb0cb54e9520cecd161`; post-merge CI #49568406577 passed 181 tests (2 warnings).
+
 ## 1. Goals
 
 This change makes source references inspectable and repeatable:
@@ -14,7 +16,7 @@ This change makes source references inspectable and repeatable:
 - Document source maps include document title, source filename/URL, section and page when those values exist in metadata; table/figure locators are included when available.
 - Web source maps include result title, exact URL and published date when Tavily supplies it.
 - The existing Latest Graph State panel exposes a per-turn record of routing, search/tool activity, relevance decision, source manifest and citation checks.
-- Source grouping and source maps are generated deterministically from metadata already returned by the tools. If an answer contains no valid inline source IDs or contains unknown IDs, one conditional Gemini citation-only repair call is attempted. The repaired answer is accepted only if every ID maps to the manifest and the original wording is unchanged apart from citation markers/whitespace. Answers that already have valid citations incur no extra call.
+- Source grouping and source maps are generated deterministically from metadata already returned by the tools. For current grounded retrieval answers, missing inline IDs are assigned only from the structured grounding verifier's evidence ID after an exact same-source quotation and deterministic claim/value checks pass. This assignment is local/deterministic and does not make another citation-repair LLM call. The guarded Gemini citation-only repair remains for the claim-verification/report formatting path where required.
 
 ## 2. Answer citation flow
 
@@ -29,10 +31,10 @@ This change makes source references inspectable and repeatable:
 4. Build the deterministic source manifest from those groups and use the matching `[S#]` beside every evidence chunk in the model context.
 5. Ask Gemini to cite supported factual claims using only those labels. The prompt forbids invented metadata and instructs the model to explain each distinct idea once without redundant restatement.
 6. Append a deterministic **Retrieved source map** after Gemini's answer. Each label resolves to the source/location group and its available metadata.
-7. If inline labels are absent or invalid, attempt one citation-only repair. Accept it only when all labels are valid and the original answer text is otherwise unchanged; otherwise preserve the original answer and leave the audit flags set.
-8. Record valid/unmapped IDs, repair attempted/succeeded status and the grouped source manifest in the per-turn audit. Parse both single labels (`[S1]`) and comma-separated groups (`[S1, S2]`) into individual IDs consistently across repair, source-map output and audit extraction.
+7. For the current grounded retrieval path, the answer-grounding verifier assesses each factual claim and returns an evidence ID plus an exact quotation from that same source. After the deterministic quote, claim-coverage and value checks pass, Python attaches that verifier-selected source ID to the uniquely located draft claim. It never assigns a citation solely because a source appears in the manifest/map. If a claim cannot be located uniquely or any check fails, the draft is withheld. The claim-verification/report formatting path retains its guarded citation-only repair where needed.
+8. Record valid/unmapped IDs, citation-assignment or repair attempted/succeeded status and the grouped source manifest in the per-turn audit. Parse both single labels (`[S1]`) and comma-separated groups (`[S1, S2]`) into individual IDs consistently across citation assignment, repair, source-map output and audit extraction.
 
-The source map describes the distinct source locations represented by the evidence supplied to the model; it does not claim that every retrieved chunk supports every sentence. Several chunks may share one source ID when they refer to the same underlying source/location. If citation repair cannot safely add valid inline labels, the original answer is retained and the map explicitly indicates that inline IDs were not emitted.
+The source map describes the distinct source locations represented by the evidence supplied to the model; it does not claim that every retrieved chunk supports every sentence. Several chunks may share one source ID when they refer to the same underlying source/location. If evidence verification cannot safely establish a citation for a factual claim, the grounded draft is withheld; a source map is still shown only as a record of what was retrieved, not as proof that each record supports the answer.
 
 ### Web results in the retrieval route
 
@@ -46,16 +48,16 @@ The general-web and ArXiv-targeted Tavily search workflow remains unchanged in i
 - Every exact returned URL is retained in `source_urls` and displayed as an alternate URL in the source map; search types, snippets, publication date and score are retained.
 - Superseding-paper URL matching uses canonical source identity rather than exact URL string equality.
 - When no superseding papers are identified, the answer still cites the returned search-result records in a clearly labelled section. It explicitly describes the outcome as limited to the returned search set, not proof that the original claim remains correct.
-- The guarded citation validation/repair step runs after both `retrieve` and `verify_claim` answer generation. It accepts a repair only when all IDs map and the original wording remains unchanged apart from citation markers/whitespace.
+- The guarded citation validation/repair step remains on the claim-verification/report formatting path where required. Ordinary grounded `retrieve` answers use the verifier-selected ID and deterministic post-validation assignment described above; they do not rely on the citation-only repair model call.
 - `verification_trace` records each Tavily query, search type, raw result count and unique-source count. The same trace is included in the per-turn audit and Latest Graph State serializer.
 
 The claim-verification search/query strategy, source-authority ranking, verdict taxonomy and broader research-evaluation method remain future work; this task improves citation mapping and execution traceability, not the scientific reliability of the verdict.
 
 ### Direct-answer route
 
-Direct answers do not use external evidence and therefore do not receive document/web citations. They still create a per-turn audit record showing that the route was `direct_answer` and that no retrieved source manifest was used.
+The current `direct_answer` route is limited to bounded user-text transformations and explicitly fictional/creative output; those outputs do not assert retrieved facts and do not receive document/web citations. General factual questions are routed to the web-grounded retrieval path. The audit still records `direct_answer` when a bounded non-factual task uses that route.
 
-The separate `/btw` side channel remains outside the LangGraph chat flow and is not covered by this audit record.
+The separate `/btw` side channel remains outside the LangGraph chat flow and is not covered by this turn-audit record. Since PR #15, factual BTW answers must use extracted source-page text and pass the shared grounding validator before display; see HALLUCINATION_CONTROL.md.
 
 ## 3. Graph-state audit record
 
@@ -108,7 +110,9 @@ The retrieval graph test module covers:
 - Correct mapping of valid source IDs and reporting of unknown IDs.
 - Collapsing formatted/flattened renderings of the same table location while retaining the best-structured extraction.
 - Grouping multiple HTML/ArXiv chunks under one source ID while retaining chunk indexes, and preserving distinct PDF pages/sections.
-- Conditional citation repair for missing/unknown inline IDs, with strict no-rewrite acceptance checks.
+- Historical conditional citation repair for missing/unknown inline IDs, with strict no-rewrite acceptance checks.
+- Current grounded-retrieval integration test where the draft omits inline IDs and the verifier-selected citation is attached only after exact-source quote/value validation.
+- Per-source verification for multi-citation claims, so an unchecked extra source ID cannot be legitimized by one valid quote.
 - Anti-redundancy guidance in the grounded-answer prompt.
 - Bounded retention of recent turn audits.
 - Capture of current-turn tool-call arguments and tool-result previews.
@@ -119,7 +123,9 @@ These are mocked/unit tests; they do not call live Gemini, Tavily or Qdrant. The
 
 ## 7. Validation outcome
 
-The merge gate is complete. The owner validated the feature locally using the existing session and documents (no re-upload was needed). For each answer, the review compared:
+The original Task 1 merge gate was completed and merged through PR #7. The current main additionally includes PR #15's post-merge CI run #49568406577 (181 passed, 2 warnings). The owner later observed four false refusals on live document questions because drafts omitted inline IDs; the citation-assignment fix has merged, but those four questions still require a live rerun. Do not treat the old Task 1 live acceptance as acceptance of the new PR #15 grounding behaviour.
+
+For any live citation review, compare:
 1. Inline `[S#]` labels with the source map appended to the answer.
 2. Source map title, page, section and element type with the actual loaded document.
 3. The graph's `citation_manifest` with the source map shown to the user.
