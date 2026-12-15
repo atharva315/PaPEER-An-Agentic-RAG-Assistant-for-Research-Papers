@@ -37,6 +37,21 @@ def test_router_prompt_includes_direct_paper_claim_verification_requests():
     assert "does not need to use the exact phrase 'still valid'" in system_prompt
 
 
+def test_explicit_web_only_restriction_precedes_document_and_direct_routing(monkeypatch):
+    def unexpected_router(_values):
+        raise AssertionError("An explicit web-only request must bypass the model router.")
+
+    monkeypatch.setattr(rag_graph, "router_chain", SimpleNamespace(invoke=unexpected_router))
+    result = rag_graph.router_node({
+        "messages": [HumanMessage(content="Web only: summarize this uploaded document.")],
+        "original_query": "Web only: summarize this uploaded document.",
+        "query": "Web only: summarize this uploaded document.",
+        "available_documents": ["Meridian Arcworks Policy Manual"],
+    })
+
+    assert result == {"route": "retrieve", "web_only_mode": True}
+
+
 def test_router_receives_original_question_and_uploaded_document_titles(monkeypatch):
     captured = {}
 
