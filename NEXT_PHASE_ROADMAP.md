@@ -1,6 +1,6 @@
 # PaPEER — Current Baseline and Next-Phase Roadmap
 
-**Checkpoint date:** 15 December 2026  
+**Checkpoint date:** 16 December 2026  
 **Repository:** https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers  
 **Hallucination-control code merge commit:** 465579160a862d892c38acb0cb54e9520cecd161 (PR #15); subsequent documentation-only commits have advanced remote `main`.  
 **Post-merge CI:** 181 passed, 2 warnings (run #49568406577).  
@@ -26,6 +26,19 @@ All work through the hallucination-control improvement is merged into main:
 | Hallucination controls — factual routing, evidence coverage, claim/quote/value validation, claim semantic audit, BTW grounding and verified citation assignment | Complete/merged | [PR #15](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/15) |
 
 Task 3 merge commit: 0f47ceab97cdf75952b336cba38e5bb7f3fe97b1; its PR/post-merge checks each passed 138 tests (2 warnings). Prompt-quality PR #13 was followed by hallucination-control PR #15, squash-merged at `465579160a862d892c38acb0cb54e9520cecd161`. Post-merge main CI [#49568406577](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49568406577) passed 181 tests (2 warnings).
+
+## 2.1 Current final reliability pass (active feature branch)
+
+The next implementation task is already in progress on `feature/final-rag-reliability`, tracked by draft [PR #17](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/17). The branch is based on `main` at `1220bdd992997fdf33c8638ae670266748279fd8`; it is not merged.
+
+The pass addresses:
+- A one-time, buffered evidence-only draft correction followed by the same complete validation, to reduce false refusals without displaying unverified answers.
+- Ordinary Tavily raw Markdown page extraction, bounded at 12,000 characters per page with a 3,200-character answer context when raw text is available.
+- A single bounded expansion of saturated source-scoped Qdrant candidate pools when the exact requested document has too few hits; Dense + BM25 + RRF and stored Qdrant data remain unchanged.
+- Direct-transformation classification that separates the task instruction from factual-looking text in the supplied payload; explicit mixed fact-check requests remain evidence-grounded.
+- Consistent bounded raw-page text handling for `/btw`.
+
+See [FINAL_RELIABILITY_FIX.md](FINAL_RELIABILITY_FIX.md) for exact details, tests and required live acceptance. CI and owner-run live acceptance are pending; do not merge or deploy until they pass.
 
 ## 3. Current architecture at a glance
 
@@ -71,7 +84,7 @@ At the PR #13 milestone, the changes added 12 prompt-contract tests. PR CI run #
 
 Four targeted live checks were run in the owner's existing session: (1) policy gift-limit amendment precedence; (2) travel hotel cap and unchanged meal per diem; (3) the GPT-4 report's bar-exam result and limitation of smaller-model prediction; and (4) conservative verification of the DKGE Figure 9 claim. The first three returned answers consistent with the requested source details. The DKGE verifier remained Inconclusive because no independent later source supplied accepted direct, quote-verified evidence. These checks demonstrate intended behaviour on selected examples; they are not a controlled statistical before/after benchmark and do not establish a general accuracy, latency or token-cost improvement.
 
-PROMPT_QUALITY.md records the historical PR #13 prompt decisions. HALLUCINATION_CONTROL.md records the later PR #15 code and the still-pending live retest. No new feature scope is selected yet; first complete that retest, then the owner will define the next component and acceptance criteria. Do not infer or begin another feature.
+PROMPT_QUALITY.md records the historical PR #13 prompt decisions. HALLUCINATION_CONTROL.md records the PR #15 evidence and citation controls. The current PR #17 work addresses a downstream false-refusal symptom and related retrieval/context bottlenecks; it does not move factual questions to ungrounded generation. Its acceptance status and route test matrix are recorded in FINAL_RELIABILITY_FIX.md.
 
 ## 6. Current hallucination-control acceptance status
 
@@ -81,19 +94,16 @@ The first four live tests run on the pre-citation-fix build all abstained becaus
 
 The fix has automated coverage and post-merge CI is green (**181 passed, 2 warnings**). However, the four original live questions have not yet been rerun after this fix. The immediate continuation step is to retest those same four questions in the existing Streamlit session, inspect inline citations/source map/Latest Graph State/latency, and record false refusals as well as unsupported answers. Do not re-upload documents or recreate the Qdrant session. Do not describe hallucination reduction as live-accepted until that retest is reviewed.
 
-## 7. Safe development sequence
+## 7. Safe continuation for the active reliability branch
 
-1. Confirm the local main working tree and branch using git status --short --branch.
-2. Fetch origin; inspect local and remote refs before switching branches.
-3. If the working tree is clean and local main is behind, use git pull --ff-only origin main. Never use a hard reset to synchronize.
-4. Record git rev-parse HEAD and git rev-parse origin/main; stop and inspect if a fast-forward is not possible.
-5. Complete the pending four-question live retest on the current merged main; do not create another feature branch for the existing citation fix.
-6. After that acceptance review, create a new branch from the verified main commit only when the owner has selected the next improvement.
-7. Inspect implementation, related tests, logs and Graph State before changing code.
-8. Add regression tests for the observed failure. Keep changes scoped and avoid unnecessary models, rerankers, providers or latency/cost increases unless explicitly accepted.
-9. Run the full suite: uv run --no-sync pytest -q tests/.
-10. Use existing sessions and Qdrant data for live tests. Do not re-upload already-indexed papers just to test retrieval.
-11. Update relevant documentation, review the diff, open a PR, wait for CI and merge only after owner acceptance.
+1. Keep `main` untouched. Continue work only on `feature/final-rag-reliability` / PR #17 until the owner accepts the route tests.
+2. Before switching branches locally, stop Streamlit and inspect `git status --short --branch`. Protect any local changes; do not force a switch.
+3. Fetch origin and use `git switch feature/final-rag-reliability` followed by `git pull --ff-only origin feature/final-rag-reliability` only when the working tree is clean.
+4. Verify the local HEAD equals `origin/feature/final-rag-reliability`; record the commit and clean status.
+5. Run the full suite: `uv run --no-sync pytest -q tests/`.
+6. Complete the live acceptance matrix in FINAL_RELIABILITY_FIX.md for Tavily retrieval, Qdrant retrieval/source scoping, mixed retrieval, claim verification and direct-answer transformations/creative tasks.
+7. Inspect Latest Graph State, citation/source maps, tool traces, answer-repair frequency, false refusals and latency. Reuse existing sessions and Qdrant data; do not re-upload already indexed documents.
+8. Record actual CI and live results in the PR and documentation. Merge only after owner acceptance; do not deploy merely because mocked tests pass.
 
 ## 8. Protected local and remote state
 
@@ -111,15 +121,17 @@ Local runtime artifacts are not Git source files. A clean Git working tree does 
 
 ## 9. New-chat starter context
 
-> Continue PaPEER from current `main`. First read README.md, PROJECT_HANDOFF.md, NEXT_PHASE_ROADMAP.md, HALLUCINATION_CONTROL.md, PROMPT_QUALITY.md, DOCUMENT_INGESTION.md, RETRIEVAL_ANSWER_QUALITY.md, CITATION_GRAPH_STATE_TRACEABILITY.md, CLAIM_VERIFICATION_DESIGN.md and DOCKER_GUIDE.md.
+> Continue PaPEER from the active final reliability work. First read README.md, PROJECT_HANDOFF.md, NEXT_PHASE_ROADMAP.md, FINAL_RELIABILITY_FIX.md, HALLUCINATION_CONTROL.md, PROMPT_QUALITY.md, DOCUMENT_INGESTION.md, RETRIEVAL_ANSWER_QUALITY.md, CITATION_GRAPH_STATE_TRACEABILITY.md, CLAIM_VERIFICATION_DESIGN.md and DOCKER_GUIDE.md.
 >
-> PR #15 hallucination controls were merged at code commit `465579160a862d892c38acb0cb54e9520cecd161`; post-merge CI run #49568406577 passed 181 tests, 2 warnings. The owner confirmed local `C:\PaPEER\rag-papeer-project-main` was clean and synchronized at that code commit. Documentation-only commits have since advanced remote `main`; first run `git fetch origin`, inspect `git status --short --branch`, and use `git pull --ff-only origin main` only if the local tree is clean. Do not recreate or reapply the historical feature branch.
+> The merged baseline remains `main` at `1220bdd992997fdf33c8638ae670266748279fd8`. The active work is isolated on `feature/final-rag-reliability` in draft PR #17. Do not merge or change main until CI and the owner's live acceptance pass. Before any local switch, stop Streamlit and inspect `git status --short --branch`; preserve any changes and use fetch + fast-forward-only pull for the feature branch.
 >
-> **Immediate task:** the four live hallucination questions (GPT-4 technical report, DKGE paper, Meridian Circular 2026-01 hotel/meal values, and withdrawn password-rule trap) were all withheld on the pre-citation-fix run because drafts emitted no inline IDs. PR #15 now assigns a citation only from the structured verifier's selected source after exact-quote/value/claim checks. Rerun those same four questions in the existing session and inspect full answers, source map, Latest Graph State and latency. Do not re-upload already-indexed documents.
+> PR #17 addresses: one buffered evidence-only repair with the same full grounded-answer validation afterward; ordinary Tavily raw Markdown context with strict bounds; adaptive source-scoped Qdrant candidate expansion when the target source is under-retrieved; direct-transformation classifier payload handling; and bounded raw source context in /btw. General factual questions still use Tavily grounded retrieval, not the ungrounded direct_answer route. Claim-verification quote and semantic-audit constraints remain intact.
+>
+> **Immediate task:** obtain green full CI, sync the feature branch locally, run `uv run --no-sync pytest -q tests/`, then execute the live matrix in FINAL_RELIABILITY_FIX.md using existing sessions and Qdrant records: general factual Tavily, Qdrant single/multi-document retrieval, mixed retrieval, claim verification, direct text transformation and creative direct-answer. Inspect Latest Graph State, source maps, citations, repair diagnostics and latency. Do not re-upload documents or recreate Qdrant.
 >
 > Preserve .env, sessions.json, checkpoints.db and WAL/SHM, ingestion_jobs.sqlite3 and WAL/SHM, embedding_cache, document_assets, visual_cache, all session/thread IDs and all Qdrant collections/data. Never run `git clean`, `git reset --hard` or destructive cleanup.
 >
-> After live acceptance is reviewed, I will define the next improvement scope. Do not independently start another feature. Keep latency, token cost, existing session state and Qdrant data protected.
+> Do not claim evaluation/deployment readiness until every required live route has been accepted.
 
 ---
 
