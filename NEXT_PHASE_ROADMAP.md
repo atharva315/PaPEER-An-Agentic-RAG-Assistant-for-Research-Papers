@@ -38,7 +38,7 @@ The pass addresses:
 - Direct-transformation classification that separates the task instruction from factual-looking text in the supplied payload and deterministically overrides a router retrieval misclassification. Explicit active-document references are kept on Qdrant-capable retrieval; mixed fact-check requests remain evidence-grounded.
 - Consistent bounded raw-page text handling for `/btw`.
 
-See [FINAL_RELIABILITY_FIX.md](FINAL_RELIABILITY_FIX.md) for exact details, tests and required live acceptance. GitHub Actions run [#49639670355](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49639670355) passed 193 tests with 2 warnings on the current PR head; local full-suite and owner-run live acceptance are pending. Do not merge or deploy until they pass.
+See [FINAL_RELIABILITY_FIX.md](FINAL_RELIABILITY_FIX.md) for exact details, tests and required live acceptance. GitHub Actions run [#49641539138](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49641539138) passed 196 tests with 2 warnings on the current PR head; local full-suite and owner-run live acceptance are pending. Do not merge or deploy until they pass.
 
 ## 3. Current architecture at a glance
 
