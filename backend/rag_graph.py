@@ -2050,6 +2050,8 @@ def _validate_grounded_answer(
     draft_without_citations = _normalise_answer_without_citations(answer)
     verified_numeric_tokens: set[tuple[str, str]] = set()
     reviewed_claims: list[str] = []
+    required_citations_by_claim: dict[str, set[str]] = {}
+    verified_sources_by_claim: dict[str, set[str]] = {}
     for item in assessments:
         if not isinstance(item, dict):
             failures.append("invalid_assessment_record")
@@ -2091,6 +2093,10 @@ def _validate_grounded_answer(
         if evidence_id not in claim_citations:
             failures.append("claim_cites_different_source")
             continue
+        required_citations_by_claim.setdefault(
+            claim_without_citations, set()
+        ).update(claim_citations)
+        item_failure_count = len(failures)
 
         claim_numbers = _numeric_fact_tokens(claim)
         quote_numbers = _numeric_fact_tokens(quote)
@@ -2117,6 +2123,17 @@ def _validate_grounded_answer(
                 failures.append("unsupported_calculation_expression")
             verified_numeric_tokens.update(derived_numbers)
         verified_numeric_tokens.update(quote_numbers)
+        if len(failures) == item_failure_count:
+            verified_sources_by_claim.setdefault(
+                claim_without_citations, set()
+            ).add(evidence_id)
+
+    # Every inline source ID attached to a claim must have its own passing
+    # quote check; one valid citation cannot legitimise an unchecked extra ID.
+    for claim_text, required_ids in required_citations_by_claim.items():
+        missing_ids = required_ids - verified_sources_by_claim.get(claim_text, set())
+        if missing_ids:
+            failures.append("claim_citation_source_not_individually_verified")
 
     # Ensure the verifier did not skip a complete factual sentence while
     # returning a review for only one phrase in that sentence.
