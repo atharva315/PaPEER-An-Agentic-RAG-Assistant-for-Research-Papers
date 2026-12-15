@@ -7,6 +7,7 @@ from langchain_core.documents import Document
 from langchain_core.messages import HumanMessage
 
 from backend import rag_graph
+from backend.models import AnswerClaimAssessment, GroundedAnswerAssessment
 from backend.streaming import stream_graph_response
 
 
@@ -157,9 +158,29 @@ def test_retrieval_answer_streams_once_and_still_finalizes_citations_manifest_an
             calls["invoke"] += 1
             raise AssertionError("A valid citation must not trigger citation repair.")
 
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            assert "The policy target is 10% [S1]." in messages[-1]["content"]
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="The policy target is 10% [S1].",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=(
+                            "The L3 performance bonus target is 10% of CTC under the approved compensation policy."
+                        ),
+                    )
+                ],
+            )
+
     monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
     source = Document(
-        page_content="L3 performance bonus target: 10% of CTC.",
+        page_content=(
+            "The L3 performance bonus target is 10% of CTC under the approved compensation policy."
+        ),
         metadata={
             "title": "Policy Manual",
             "source": "policy.pdf",
@@ -179,15 +200,98 @@ def test_retrieval_answer_streams_once_and_still_finalizes_citations_manifest_an
     })
 
     deltas = [text for kind, text in emitted if kind == "answer_delta"]
-    assert "".join(deltas) == "The policy target is 10% [S1]."
+    assert "".join(deltas) == result["answer"]
+    assert "### Retrieved source map" in "".join(deltas)
     assert result["answer"].startswith("The policy target is 10% [S1].")
     assert "### Retrieved source map" in result["answer"]
     assert "[S1] **Policy Manual**" in result["answer"]
     assert result["messages"][0].content == result["answer"]
     assert result["citation_manifest"][0]["citation_id"] == "S1"
+    assert result["answer_grounding_check"]["status"] == "passed"
+    assert result["turn_audit"][0]["answer_grounding_check"]["status"] == "passed"
     assert result["turn_audit"][0]["citation_ids_in_answer"] == ["S1"]
     assert result["turn_audit"][0]["missing_inline_citations"] is False
     assert calls == {"stream": 1, "invoke": 0}
+
+
+def test_retrieval_answer_without_model_citations_gets_verified_source_ids(monkeypatch):
+    emitted = []
+    calls = {"stream": 0, "invoke": 0}
+    monkeypatch.setattr(
+        rag_graph,
+        "_emit_chat_event",
+        lambda kind, text: emitted.append((kind, text)),
+    )
+
+    class FakeLLM:
+        def stream(self, messages):
+            calls["stream"] += 1
+            yield SimpleNamespace(content="The L3 performance bonus target is 10%.")
+
+        def invoke(self, messages):
+            calls["invoke"] += 1
+            raise AssertionError(
+                "Citation assignment must use the verified evidence_id, not another LLM repair call."
+            )
+
+    source_text = (
+        "The L3 performance bonus target is 10% of CTC under the approved compensation policy."
+    )
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            assert "Do not require the draft to contain an inline source label" in messages[-1]["content"]
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="The L3 performance bonus target is 10%.",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=source_text,
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    source = Document(
+        page_content=source_text,
+        metadata={
+            "title": "Policy Manual",
+            "source": "policy.pdf",
+            "page_number": 6,
+            "element_type": "Text",
+            "chunk_index": 2,
+        },
+    )
+
+    result = rag_graph.generate_answer_node({
+        "route": "retrieve",
+        "query": "What is the L3 performance bonus target?",
+        "original_query": "What is the L3 performance bonus target?",
+        "is_relevant": True,
+        "rewrite_count": 0,
+        "retrieved_docs": [source],
+        "messages": [
+            HumanMessage(content="What is the L3 performance bonus target?")
+        ],
+    })
+
+    assert result["answer"].startswith(
+        "The L3 performance bonus target is 10% [S1]."
+    )
+    assert "### Retrieved source map" in result["answer"]
+    assert result["answer_grounding_check"]["status"] == "passed"
+    assert result["answer_grounding_check"]["citation_assignment_attempted"] is True
+    audit = result["turn_audit"][0]
+    assert audit["citation_ids_in_answer"] == ["S1"]
+    assert audit["missing_inline_citations"] is False
+    assert audit["citation_repair_attempted"] is True
+    assert audit["citation_repair_succeeded"] is True
+    assert calls == {"stream": 1, "invoke": 0}
+    deltas = [text for kind, text in emitted if kind == "answer_delta"]
+    assert "".join(deltas) == result["answer"]
 
 
 def test_claim_verification_emits_preformatted_result_without_changing_structured_method(monkeypatch):

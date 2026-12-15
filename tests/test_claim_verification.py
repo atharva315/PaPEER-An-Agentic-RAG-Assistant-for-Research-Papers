@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import json
 
 from langchain_core.documents import Document
 
 from backend import rag_graph
 from backend.claim_verification import (
     _is_verifiable_evidence_excerpt,
+    _claim_evidence_anchor_reason,
     _metric_family,
     _metric_evidence_alignment_reason,
     _overall_verdict,
@@ -130,12 +132,15 @@ def _run(
     available_documents=None,
     session_id="session-claim-123",
     user_query=None,
+    semantic_audit=None,
+    disable_semantic_audit=False,
 ):
     captured = {
         "qdrant_calls": [],
         "tavily_calls": [],
         "scope_model": None,
         "assessment_model": None,
+        "semantic_audit_model": None,
         "tavily_api_key": None,
     }
     document = _document()
@@ -158,6 +163,37 @@ def _run(
     )
     captured["scope_model"] = scope_model
     captured["assessment_model"] = assessment_model
+
+    class _AutoConfirmSemanticAudit:
+        def __init__(self):
+            self.messages = []
+
+        def invoke(self, messages):
+            self.messages.append(messages)
+            marker = "Audit candidates JSON:\n"
+            prompt = messages[-1]["content"]
+            if marker not in prompt:
+                raise AssertionError("semantic audit prompt did not include candidate rows")
+            candidates = json.loads(prompt.split(marker, 1)[1])
+            return {
+                "all_pairs_reviewed": True,
+                "assessments": [
+                    {
+                        "pair_id": item["pair_id"],
+                        "status": "confirmed",
+                        "reason": "The exact passage entails the proposed relationship.",
+                    }
+                    for item in candidates
+                ],
+            }
+
+    if disable_semantic_audit:
+        semantic_audit_model = None
+    elif semantic_audit is None:
+        semantic_audit_model = _AutoConfirmSemanticAudit()
+    else:
+        semantic_audit_model = _FakeModel(semantic_audit)
+    captured["semantic_audit_model"] = semantic_audit_model
 
     default_results = [{
         "title": "Independent replication of Model X",
@@ -201,6 +237,7 @@ def _run(
         state,
         claim_extraction_llm=scope_model,
         assessment_llm=assessment_model,
+        semantic_audit_llm=semantic_audit_model,
         tavily_client_factory=tavily_factory,
         tavily_api_key="test-key",
         qdrant_search=fake_qdrant_search,
@@ -235,6 +272,91 @@ def _model_evidence(
         "methodology_excerpt": methodology_excerpt,
         "study_design": study_design,
     }
+
+
+def test_claim_evidence_anchor_checks_reject_changed_values_and_preserve_contradictory_direction():
+    assert _claim_evidence_anchor_reason(
+        "Model X version 2 achieved 92% accuracy on Dataset Y.",
+        "An independent evaluation on Dataset Y found that Model X version 2 achieved "
+        "91% accuracy under protocol P.",
+        "supports",
+    ) is not None
+    assert _claim_evidence_anchor_reason(
+        "Model X version 2 exceeded Baseline Z by four percentage points under protocol P.",
+        "A follow-up evaluation on Dataset Y found that Model X version 2 achieved "
+        "78% accuracy under protocol P, below Baseline Z by six percentage points.",
+        "contradicts",
+    ) is None
+
+
+def test_claim_verdict_requires_second_semantic_confirmation():
+    result, _ = _run(
+        assessments=[_model_evidence(subclaim_ids=["C1"])],
+        semantic_audit={
+            "all_pairs_reviewed": True,
+            "assessments": [{
+                "pair_id": "W1::C1",
+                "status": "rejected",
+                "reason": "The passage does not establish this exact proposition.",
+            }],
+        },
+    )
+
+    web_row = next(item for item in result["claim_evidence_matrix"] if item["evidence_id"] == "W1")
+    assert web_row["quote_verified"] is True
+    assert web_row["verdict_eligible"] is False
+    assert web_row["semantic_audit_status"] == "rejected"
+    assert result["claim_coverage"]["semantic_audit_status"] == "completed_with_exclusions"
+    assert result["claim_verdict_code"] == "inconclusive"
+
+
+def test_incomplete_semantic_audit_fails_closed_for_all_candidate_pairs():
+    result, _ = _run(
+        assessments=[_model_evidence(subclaim_ids=["C1"])],
+        semantic_audit={"all_pairs_reviewed": False, "assessments": []},
+    )
+
+    web_row = next(item for item in result["claim_evidence_matrix"] if item["evidence_id"] == "W1")
+    assert web_row["quote_verified"] is True
+    assert web_row["verdict_eligible"] is False
+    assert web_row["semantic_audit_status"] == "incomplete"
+    assert result["claim_coverage"]["semantic_audit_status"] == "incomplete"
+    assert result["claim_verdict_code"] == "inconclusive"
+
+
+def test_claim_verification_fails_closed_when_semantic_auditor_is_unavailable():
+    result, _ = _run(
+        assessments=[_model_evidence(subclaim_ids=["C1"])],
+        disable_semantic_audit=True,
+    )
+
+    web_row = next(item for item in result["claim_evidence_matrix"] if item["evidence_id"] == "W1")
+    assert web_row["verdict_eligible"] is False
+    assert result["claim_coverage"]["semantic_audit_status"] == "unavailable"
+    assert result["claim_verdict_code"] == "inconclusive"
+
+
+def test_supporting_claim_cannot_change_numeric_value_even_with_an_exact_quote():
+    incorrect_support = (
+        "An independent evaluation on Dataset Y found that Model X version 2 achieved "
+        "91% accuracy under protocol P, exceeding Baseline Z by four percentage points."
+    )
+    result, _ = _run(
+        search_results=[{
+            "title": "Independent evaluation of Model X",
+            "url": "https://ieeexplore.ieee.org/document/123456",
+            "content": "Independent evaluation on Dataset Y.",
+            "raw_content": incorrect_support,
+            "published_date": "2026-08-12",
+        }],
+        assessments=[_model_evidence(quote=incorrect_support, subclaim_ids=["C1"])],
+    )
+
+    web_row = next(item for item in result["claim_evidence_matrix"] if item["evidence_id"] == "W1")
+    assert web_row["quote_verified"] is True
+    assert web_row["verdict_eligible"] is False
+    assert "numeric value" in web_row["verdict_eligibility_reason"]
+    assert result["claim_verdict_code"] == "inconclusive"
 
 
 def test_claim_verification_retrieves_original_passage_and_focused_claim_from_same_session():

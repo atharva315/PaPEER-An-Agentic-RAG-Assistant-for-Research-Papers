@@ -8,7 +8,12 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from pydantic import BaseModel
 
 from backend import rag_graph, vector_store
-from backend.models import RelevancyDecision
+from backend.models import (
+    AnswerClaimAssessment,
+    EvidenceCoverageItem,
+    GroundedAnswerAssessment,
+    RelevancyDecision,
+)
 
 
 def _doc(content: str, *, title: str = "Policy Manual", page: int = 7, kind: str = "Text"):
@@ -53,6 +58,95 @@ def test_router_receives_original_question_and_uploaded_document_titles(monkeypa
     assert captured["query"] == "calculate the policy bonus"
     assert "Meridian Arcworks Policy Manual" in captured["available_documents"]
     assert "Research Paper A" in captured["available_documents"]
+
+
+def test_factual_general_knowledge_direct_route_is_promoted_to_web_grounding(monkeypatch):
+    class FakeRouter:
+        def invoke(self, values):
+            from backend.models import RouterDecision
+            return RouterDecision(route="direct_answer")
+
+    monkeypatch.setattr(rag_graph, "router_chain", FakeRouter())
+    result = rag_graph.router_node({
+        "messages": [HumanMessage(content="What is softmax?")],
+        "original_query": "What is softmax?",
+        "query": "What is softmax?",
+        "available_documents": ["Unrelated Policy Manual"],
+    })
+
+    assert result == {
+        "route": "retrieve",
+        "web_only_mode": False,
+        "web_grounding_mode": True,
+    }
+
+
+def test_bounded_text_transformation_can_still_use_direct_answer(monkeypatch):
+    class FakeRouter:
+        def invoke(self, values):
+            from backend.models import RouterDecision
+            return RouterDecision(route="direct_answer")
+
+    monkeypatch.setattr(rag_graph, "router_chain", FakeRouter())
+    result = rag_graph.router_node({
+        "messages": [HumanMessage(content="Rewrite this paragraph: The model performed well.")],
+        "original_query": "Rewrite this paragraph: The model performed well.",
+        "query": "Rewrite this paragraph: The model performed well.",
+        "available_documents": [],
+    })
+
+    assert result == {"route": "direct_answer", "web_only_mode": False}
+
+
+def test_mixed_writing_and_factual_requests_are_not_routed_to_direct_generation(monkeypatch):
+    class FakeRouter:
+        def invoke(self, values):
+            from backend.models import RouterDecision
+            return RouterDecision(route="direct_answer")
+
+    monkeypatch.setattr(rag_graph, "router_chain", FakeRouter())
+    for query in (
+        "Rewrite this paragraph and fact-check its claims.",
+        "Summarise this document and cite supporting sources.",
+        "Translate this text and explain the scientific concept.",
+    ):
+        result = rag_graph.router_node({
+            "messages": [HumanMessage(content=query)],
+            "original_query": query,
+            "query": query,
+            "available_documents": [],
+        })
+        assert result == {
+            "route": "retrieve",
+            "web_only_mode": False,
+            "web_grounding_mode": True,
+        }
+
+
+def test_web_grounding_agent_uses_only_web_tool_surface(monkeypatch):
+    captured = {}
+
+    class FakeAgent:
+        def invoke(self, messages):
+            captured["messages"] = messages
+            return SimpleNamespace(tool_calls=[])
+
+    def unexpected_local_agent(_messages):
+        raise AssertionError("General factual questions must not call the Qdrant retrieval agent.")
+
+    monkeypatch.setattr(rag_graph, "web_only_retrieval_llm", FakeAgent())
+    monkeypatch.setattr(rag_graph, "retrieval_llm", SimpleNamespace(invoke=unexpected_local_agent))
+    result = rag_graph.agent_node({
+        "messages": [HumanMessage(content="What is softmax?")],
+        "query": "What is softmax?",
+        "available_documents": ["Unrelated Policy Manual"],
+        "retrieval_attempts": 0,
+        "web_grounding_mode": True,
+    })
+
+    assert result == {}
+    assert captured["messages"][0]["content"] == rag_graph.WEB_GROUNDED_RETRIEVE_SYSTEM
+    assert "MUST call web_search at least once" in captured["messages"][0]["content"]
 
 
 def test_retrieval_agent_sees_current_turn_evidence_and_not_old_chat_history(monkeypatch):
@@ -135,7 +229,22 @@ def test_relevance_check_reviews_more_than_first_three_chunks_and_original_query
     class FakeRelevance:
         def invoke(self, messages):
             captured["prompt"] = messages[-1]["content"]
-            return RelevancyDecision(is_relevant=True, reason="The exact policy rows are present.")
+            return RelevancyDecision(
+                is_relevant=True,
+                reason="The exact policy rows are present.",
+                coverage=[
+                    EvidenceCoverageItem(
+                        requested_part="approval threshold",
+                        status="supported",
+                        reason="The requested amount appears in the table.",
+                    ),
+                    EvidenceCoverageItem(
+                        requested_part="exception conditions",
+                        status="missing",
+                        reason="No exception passage was retrieved.",
+                    ),
+                ],
+            )
 
     monkeypatch.setattr(rag_graph, "relevancy_llm", FakeRelevance())
     docs = [
@@ -152,6 +261,19 @@ def test_relevance_check_reviews_more_than_first_three_chunks_and_original_query
 
     assert result["is_relevant"] is True
     assert result["relevance_reason"] == "The exact policy rows are present."
+    assert result["evidence_coverage"] == [
+        {
+            "requested_part": "approval threshold",
+            "status": "supported",
+            "reason": "The requested amount appears in the table.",
+        },
+        {
+            "requested_part": "exception conditions",
+            "status": "missing",
+            "reason": "No exception passage was retrieved.",
+        },
+    ]
+    assert "Return one coverage item for each" in rag_graph.RELEVANCY_CHECK_SYSTEM
     assert "What approval applies at exactly ₹50,00,000?" in captured["prompt"]
     assert "The exact requested approval threshold is ₹50,00,000." in captured["prompt"]
 
@@ -273,14 +395,40 @@ def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch)
             yield SimpleNamespace(content="The policy target is ")
             yield SimpleNamespace(content="10% [S1].")
 
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            captured["grounding_prompt"] = messages[-1]["content"]
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="The policy target is 10% [S1].",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=(
+                            "The L3 performance bonus target is 10% of CTC under the approved compensation policy."
+                        ),
+                    )
+                ],
+            )
+
     monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
     result = rag_graph.generate_answer_node({
         "route": "retrieve",
         "query": "rewritten retrieval phrase",
         "original_query": "What is the L3 bonus target?",
         "is_relevant": True,
+        "evidence_coverage": [
+            {"requested_part": "bonus target", "status": "supported", "reason": "Found in source."}
+        ],
         "rewrite_count": 0,
-        "retrieved_docs": [_doc("L3 performance bonus target: 10% of CTC.", page=6)],
+        "retrieved_docs": [
+            _doc(
+                "The L3 performance bonus target is 10% of CTC under the approved compensation policy.",
+                page=6,
+            )
+        ],
     })
 
     assert result["answer"].startswith("The policy target is 10% [S1].")
@@ -288,6 +436,10 @@ def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch)
     assert "[S1] **Policy Manual**" in result["answer"]
     assert "page 6" in result["answer"]
     assert result["citation_manifest"][0]["citation_id"] == "S1"
+    assert result["answer_grounding_check"]["status"] == "passed"
+    assert result["turn_audit"][0]["answer_grounding_check"]["status"] == "passed"
+    assert "bonus target" in captured["prompt"]
+    assert "The L3 performance bonus target is 10%" in captured["grounding_prompt"]
     assert result["turn_audit"][0]["route"] == "retrieve"
     assert result["turn_audit"][0]["citation_ids_in_answer"] == ["S1"]
     assert result["turn_audit"][0]["missing_inline_citations"] is False
@@ -410,15 +562,16 @@ def test_direct_answer_uses_original_question(monkeypatch):
     result = rag_graph.generate_answer_node({
         "route": "direct_answer",
         "query": "rewritten search phrase",
-        "original_query": "What is softmax?",
+        "original_query": "Rewrite this sentence: Softmax maps logits to probabilities.",
     })
 
     assert result["answer"] == "Softmax converts logits into probabilities."
-    assert "What is softmax?" in captured["prompt"]
+    assert "Rewrite this sentence: Softmax maps logits to probabilities." in captured["prompt"]
     assert "rewritten search phrase" not in captured["prompt"]
     assert captured["messages"][0]["role"] == "system"
-    assert "stable questions" in captured["system_prompt"]
-    assert "Do not claim to have searched the web" in captured["system_prompt"]
+    assert "writing and text-transformation assistant" in captured["system_prompt"]
+    assert "use only facts supplied in the conversation" in captured["system_prompt"]
+    assert "Never claim to have searched the web" in captured["system_prompt"]
     audit = result["turn_audit"][0]
     assert audit["route"] == "direct_answer"
     assert audit["citation_manifest"] == []
@@ -462,6 +615,7 @@ def test_verify_claim_node_wires_structured_models_and_existing_session_dependen
     assert captured["schemas"] == [
         ("main", "ClaimScopeExtraction", "json_schema"),
         ("agent", "ClaimVerificationAssessment", "json_schema"),
+        ("main", "ClaimEvidenceSemanticAudit", "json_schema"),
     ]
     dependencies = captured["dependencies"]
     assert dependencies["qdrant_search"] is rag_graph._search_existing_session_collection
@@ -1171,3 +1325,417 @@ def test_claim_answer_groups_one_study_across_subclaims_and_shows_verified_compa
         "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4389233"
     ) == 1
     assert result["turn_audit"][0]["citation_ids_in_answer"].count("W1") == 1
+
+
+def test_relevance_coverage_overrides_a_positive_boolean_when_every_part_is_missing(monkeypatch):
+    class FakeRelevance:
+        def invoke(self, messages):
+            return RelevancyDecision(
+                is_relevant=True,
+                reason="The sources discuss the topic but not the requested facts.",
+                coverage=[
+                    EvidenceCoverageItem(
+                        requested_part="exact benchmark score",
+                        status="missing",
+                        reason="No score was found.",
+                    ),
+                    EvidenceCoverageItem(
+                        requested_part="test dataset",
+                        status="missing",
+                        reason="No dataset identification was found.",
+                    ),
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "relevancy_llm", FakeRelevance())
+    result = rag_graph.relevancy_check_node({
+        "original_query": "What score did the model achieve and on which dataset?",
+        "query": "model benchmark",
+        "retrieved_docs": [
+            _doc("The paper discusses neural-network evaluation in general.", page=2)
+        ],
+    })
+
+    assert result["is_relevant"] is False
+    assert [item["status"] for item in result["evidence_coverage"]] == [
+        "missing", "missing"
+    ]
+
+
+def test_grounded_answer_validation_accepts_exact_quote_and_matching_numeric_fact(monkeypatch):
+    document = _doc(
+        "The model achieved 92.5% accuracy on the held-out test set in the benchmark.",
+        title="Research Paper",
+    )
+    context, manifest = rag_graph._prepare_answer_context([document])
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            assert "Draft answer to verify" in messages[-1]["content"]
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="The model achieved 92.5% accuracy [S1].",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=(
+                            "The model achieved 92.5% accuracy on the held-out test set in the benchmark."
+                        ),
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    result = rag_graph._validate_grounded_answer(
+        "The model achieved 92.5% accuracy [S1].",
+        "What accuracy was reported?",
+        context,
+        manifest,
+        [document],
+    )
+
+    assert result["passed"] is True
+    assert result["status"] == "passed"
+    assert result["claim_count"] == 1
+    assert result["failure_reasons"] == []
+    assert result["verified_answer"] == "The model achieved 92.5% accuracy [S1]."
+    assert result["citation_assignment_attempted"] is False
+    assert result["citation_assignment_succeeded"] is True
+
+
+def test_grounded_answer_validation_rejects_numeric_mismatch_even_when_model_says_supported(monkeypatch):
+    document = _doc(
+        "The model achieved 92.5% accuracy on the held-out test set in the benchmark.",
+        title="Research Paper",
+    )
+    context, manifest = rag_graph._prepare_answer_context([document])
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="The model achieved 95% accuracy [S1].",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=(
+                            "The model achieved 92.5% accuracy on the held-out test set in the benchmark."
+                        ),
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    result = rag_graph._validate_grounded_answer(
+        "The model achieved 95% accuracy [S1].",
+        "What accuracy was reported?",
+        context,
+        manifest,
+        [document],
+    )
+
+    assert result["passed"] is False
+    assert "numeric_value_not_in_supporting_quote_or_calculation" in result["failure_reasons"]
+
+
+def test_numeric_fact_tokens_cover_integers_units_currencies_and_dates():
+    tokens = rag_graph._numeric_fact_tokens(
+        "The run took 250 milliseconds, used 48 samples, cost ₹12,500, "
+        "and was published on May 2025."
+    )
+
+    assert ("MILLISECONDS", "250") in tokens
+    assert ("SAMPLES", "48") in tokens
+    assert ("INR", "12500") in tokens
+    assert ("MONTH", "05") in tokens
+    assert ("NUMBER", "2025") in tokens
+
+
+def test_date_fact_tokens_preserve_date_order_and_normalize_month_names():
+    iso_date = rag_graph._numeric_fact_tokens("The event occurred on 2026-12-15.")
+    named_date = rag_graph._numeric_fact_tokens("The event occurred on 15 Dec 2026.")
+    ambiguous_date = rag_graph._numeric_fact_tokens("The event occurred on 03/04/2026.")
+    unambiguous_numeric_date = rag_graph._numeric_fact_tokens("The event occurred on 04/15/2026.")
+
+    assert ("DATE", "2026-12-15") in iso_date
+    assert ("DATE", "2026-12-15") in named_date
+    assert ("DATE_AMBIGUOUS", "03/04/2026") in ambiguous_date
+    assert ("DATE", "2026-04-15") in unambiguous_numeric_date
+    assert ("DATE", "2026-03-04") not in ambiguous_date
+
+
+def test_grounded_answer_validation_accepts_source_backed_arithmetic(monkeypatch):
+    quote = "Total revenue was ₹500 across 4 regions during the quarter."
+    document = _doc(quote, title="Quarterly Report")
+    context, manifest = rag_graph._prepare_answer_context([document])
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="Average revenue was ₹125 per region [S1].",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=quote,
+                        calculation_expression="500 / 4",
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    result = rag_graph._validate_grounded_answer(
+        "Average revenue was ₹125 per region [S1].",
+        "What was average revenue per region?",
+        context,
+        manifest,
+        [document],
+    )
+
+    assert result["passed"] is True
+    assert result["failure_reasons"] == []
+
+
+def test_grounded_answer_validation_rejects_calculation_with_unstated_input(monkeypatch):
+    quote = "Total revenue was ₹500 across 4 regions during the quarter."
+    document = _doc(quote, title="Quarterly Report")
+    context, manifest = rag_graph._prepare_answer_context([document])
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="Average revenue was ₹100 per region [S1].",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=quote,
+                        calculation_expression="500 / 5",
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    result = rag_graph._validate_grounded_answer(
+        "Average revenue was ₹100 per region [S1].",
+        "What was average revenue per region?",
+        context,
+        manifest,
+        [document],
+    )
+
+    assert result["passed"] is False
+    assert "numeric_value_not_in_supporting_quote_or_calculation" in result["failure_reasons"]
+
+
+def test_grounded_answer_validation_requires_each_inline_source_to_be_verified(monkeypatch):
+    quote_a = (
+        "Model X version 2 achieved 92% accuracy on Dataset Y under protocol P "
+        "in the independent benchmark."
+    )
+    quote_b = (
+        "A separate evaluation examined Model X version 2 on Dataset Y using protocol P."
+    )
+    documents = [
+        Document(
+            page_content=quote_a,
+            metadata={
+                "title": "Independent Benchmark A",
+                "source": "https://example.org/benchmark-a",
+                "url": "https://example.org/benchmark-a",
+                "page_number": 1,
+                "element_type": "Text",
+            },
+        ),
+        Document(
+            page_content=quote_b,
+            metadata={
+                "title": "Independent Evaluation B",
+                "source": "https://example.org/evaluation-b",
+                "url": "https://example.org/evaluation-b",
+                "page_number": 2,
+                "element_type": "Text",
+            },
+        ),
+    ]
+    context, manifest = rag_graph._prepare_answer_context(documents)
+    assert {item["citation_id"] for item in manifest} == {"S1", "S2"}
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="Model X version 2 achieved 92% accuracy on Dataset Y [S1, S2].",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=quote_a,
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    result = rag_graph._validate_grounded_answer(
+        "Model X version 2 achieved 92% accuracy on Dataset Y [S1, S2].",
+        "What accuracy was reported?",
+        context,
+        manifest,
+        documents,
+    )
+
+    assert result["passed"] is False
+    assert "claim_citation_source_not_individually_verified" in result["failure_reasons"]
+
+
+def test_grounded_answer_validation_rejects_unreviewed_second_fact_in_same_sentence(monkeypatch):
+    quote = (
+        "The model achieved the target score and used a dedicated validation protocol "
+        "during the evaluation."
+    )
+    document = _doc(quote, title="Research Paper")
+    context, manifest = rag_graph._prepare_answer_context([document])
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="The model achieved the target score.",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=quote,
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    result = rag_graph._validate_grounded_answer(
+        "The model achieved the target score and used a dedicated validation protocol.",
+        "What did the model do?",
+        context,
+        manifest,
+        [document],
+    )
+
+    assert result["passed"] is False
+    assert "answer_statement_not_fully_covered_by_claim_review" in result["failure_reasons"]
+
+
+def test_grounded_answer_validation_normalises_unicode_quote_punctuation(monkeypatch):
+    source_quote = "The model’s score was 92.5% on the held-out test set in the benchmark."
+    proposed_quote = "The model's score was 92.5% on the held-out test set in the benchmark."
+    document = _doc(source_quote, title="Research Paper")
+    context, manifest = rag_graph._prepare_answer_context([document])
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="The model's score was 92.5% [S1].",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=proposed_quote,
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    result = rag_graph._validate_grounded_answer(
+        "The model's score was 92.5% [S1].",
+        "What score was reported?",
+        context,
+        manifest,
+        [document],
+    )
+
+    assert result["passed"] is True
+
+
+def test_grounded_answer_validation_rejects_quote_from_wrong_or_unmapped_source(monkeypatch):
+    document = _doc(
+        "The model achieved 92.5% accuracy on the held-out test set in the benchmark.",
+        title="Research Paper",
+    )
+    context, manifest = rag_graph._prepare_answer_context([document])
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="The model achieved 92.5% accuracy [S1].",
+                        status="supported",
+                        evidence_id="S9",
+                        evidence_excerpt=(
+                            "The model achieved 92.5% accuracy on the held-out test set in the benchmark."
+                        ),
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    result = rag_graph._validate_grounded_answer(
+        "The model achieved 92.5% accuracy [S1].",
+        "What accuracy was reported?",
+        context,
+        manifest,
+        [document],
+    )
+
+    assert result["passed"] is False
+    assert "unmapped_evidence_id" in result["failure_reasons"]
+
+
+def test_generated_answer_is_withheld_when_grounding_or_numeric_check_fails(monkeypatch):
+    emitted = []
+    document = _doc(
+        "The model achieved 92.5% accuracy on the held-out test set in the benchmark.",
+        title="Research Paper",
+    )
+
+    class FakeLLM:
+        def stream(self, messages):
+            yield SimpleNamespace(content="The model achieved 95% accuracy [S1].")
+
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="The model achieved 95% accuracy [S1].",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=(
+                            "The model achieved 92.5% accuracy on the held-out test set in the benchmark."
+                        ),
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
+    monkeypatch.setattr(rag_graph, "_emit_static_answer", emitted.append)
+    result = rag_graph.generate_answer_node({
+        "route": "retrieve",
+        "query": "model accuracy",
+        "original_query": "What accuracy did the model achieve?",
+        "is_relevant": True,
+        "rewrite_count": 0,
+        "retrieved_docs": [document],
+        "messages": [HumanMessage(content="What accuracy did the model achieve?")],
+    })
+
+    assert result["answer"].startswith("PaPEER could not verify every factual statement")
+    assert "The model achieved 95% accuracy" not in result["answer"]
+    assert result["answer_grounding_check"]["status"] == "blocked"
+    assert emitted and emitted[0].startswith("PaPEER could not verify every factual statement")
