@@ -60,7 +60,7 @@ Run locally from the project root:
 
     uv run --no-sync pytest -q tests/
 
-The last confirmed main baseline had 138 passing tests. This branch adds 11 prompt-contract tests, so the expected count is at least 149 if all existing tests remain green. This is an expected count, not a test result; use the actual local/CI result as the source of truth.
+The last confirmed main baseline had 138 passing tests. This branch adds 12 prompt-contract tests, so the expected count is at least 150 if all existing tests remain green. This is an expected count, not a test result; use the actual local/CI result as the source of truth.
 
 ## 5. Live acceptance checks still required
 
