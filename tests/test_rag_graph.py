@@ -738,6 +738,34 @@ def test_verify_claim_node_wires_structured_models_and_existing_session_dependen
     assert dependencies["tavily_client_factory"] is rag_graph.TavilyClient
 
 
+def test_raw_tavily_page_evidence_gets_a_larger_bounded_answer_context():
+    raw_web_doc = Document(
+        page_content=("Introductory page text. " * 100) + "RAW_PAGE_TARGET_FACT",
+        metadata={
+            "title": "Web Reference",
+            "source": "https://example.org/reference",
+            "url": "https://example.org/reference",
+            "element_type": "Web",
+            "raw_content_available": True,
+        },
+    )
+    short_doc = Document(
+        page_content=("Introductory document text. " * 100) + "LATE_DOCUMENT_TARGET_FACT",
+        metadata={
+            "title": "Uploaded Paper",
+            "source": "paper.pdf",
+            "page_number": 2,
+            "element_type": "Text",
+        },
+    )
+
+    context, manifest = rag_graph._prepare_answer_context([raw_web_doc, short_doc])
+
+    assert "RAW_PAGE_TARGET_FACT" in context
+    assert "LATE_DOCUMENT_TARGET_FACT" not in context
+    assert len(manifest) == 2
+
+
 def test_document_citation_manifest_maps_title_section_page_and_table_location():
     document = Document(
         page_content="L3 bonus target: 10% of CTC.",
