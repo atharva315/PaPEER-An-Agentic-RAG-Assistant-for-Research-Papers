@@ -98,6 +98,31 @@ def test_bounded_text_transformation_can_still_use_direct_answer(monkeypatch):
     assert result == {"route": "direct_answer", "web_only_mode": False}
 
 
+def test_mixed_writing_and_factual_requests_are_not_routed_to_direct_generation(monkeypatch):
+    class FakeRouter:
+        def invoke(self, values):
+            from backend.models import RouterDecision
+            return RouterDecision(route="direct_answer")
+
+    monkeypatch.setattr(rag_graph, "router_chain", FakeRouter())
+    for query in (
+        "Rewrite this paragraph and fact-check its claims.",
+        "Summarise this document and cite supporting sources.",
+        "Translate this text and explain the scientific concept.",
+    ):
+        result = rag_graph.router_node({
+            "messages": [HumanMessage(content=query)],
+            "original_query": query,
+            "query": query,
+            "available_documents": [],
+        })
+        assert result == {
+            "route": "retrieve",
+            "web_only_mode": False,
+            "web_grounding_mode": True,
+        }
+
+
 def test_web_grounding_agent_uses_only_web_tool_surface(monkeypatch):
     captured = {}
 
