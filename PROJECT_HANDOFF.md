@@ -7,10 +7,12 @@
 **Local project path:** C:\PaPEER\rag-papeer-project-main  
 **Usage model:** Personal-use, single-user workflow; not a public multi-user service  
 **Runtime:** Python 3.12+, Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
-**Documentation checkpoint:** 15 December 2026  
+**Documentation checkpoint:** 16 December 2026  
 **Hallucination-control code merge commit:** 465579160a862d892c38acb0cb54e9520cecd161 (PR #15).  
 **Post-merge CI:** run #49568406577 — 181 passed, 2 warnings.  
 **Owner-confirmed local Git state at code merge:** C:\PaPEER\rag-papeer-project-main was on `main`, clean and synchronized with `origin/main` at that SHA. Documentation-only commits have subsequently advanced remote `main`; local `main` now needs a safe fast-forward pull to obtain the documentation updates. A local full-suite run at the code merge SHA was not reported.
+
+**Current continuation point:** `main` remains the merged hallucination-control baseline at `1220bdd992997fdf33c8638ae670266748279fd8`. Final RAG reliability work is isolated on `feature/final-rag-reliability` in draft [PR #17](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/17). It addresses grounded-answer false refusals, ordinary Tavily raw-page context, bounded Qdrant title-scoped candidate expansion and direct-transformation request classification. It is not merged; CI and live acceptance remain mandatory. See `FINAL_RELIABILITY_FIX.md` for exact implementation and acceptance criteria.
 
 ## 1. Current project status
 
@@ -31,7 +33,7 @@ Task 3 was squash-merged as 0f47ceab97cdf75952b336cba38e5bb7f3fe97b1. Its reconc
 
 The live GPT-4 Uniform Bar Examination (UBE) acceptance result remained **Inconclusive**. The merged safeguards prevented a scaled-score quotation from proving a percentile claim and excluded institutional news/press pages from primary-study verdict evidence. However, the requested Katz/Martínez quotation assessments and exact original-passage verification were incomplete in that live result. Treat this as an evidence-eligibility and conservative-verdict improvement, not a conclusive research comparison.
 
-**Immediate remaining acceptance task:** rerun the same four live hallucination checks (GPT-4 report, DKGE paper, Meridian Circular 2026-01 travel amendment, and withdrawn-password-rule trap) in the existing Streamlit session on this merged main. All four were blocked in the pre-fix live run because answer drafts omitted inline source IDs despite relevant retrieved source maps. PR #15 now assigns IDs deterministically from the verifier-selected source only after exact quote/value checks pass. The four live questions have not yet been rerun after this fix. See HALLUCINATION_CONTROL.md. After that acceptance review, the owner will select the next feature scope; do not infer or start another feature. Documentation-only commits have advanced remote `main` after the owner's sync screenshot, so safely fast-forward the clean local `main` before continuing.
+**Current immediate task:** continue PR #17 on `feature/final-rag-reliability`; do not change `main` or merge yet. First ensure the full GitHub Actions suite is green, then sync the feature branch locally with a clean-tree, fast-forward-only workflow. Run the full local suite and test the live acceptance matrix in `FINAL_RELIABILITY_FIX.md` using existing sessions/Qdrant records: general factual Tavily retrieval (including the Japan-capital false-refusal case), Qdrant document and multi-document source scoping, mixed Qdrant+Tavily retrieval, claim verification, direct-answer transformations and a creative task. Inspect Latest Graph State, citation/source maps, tool traces, repair frequency and latency. The earlier four PR #15 hallucination cases remain useful regression prompts; do not claim broad acceptance until the requested routes have been exercised.
 
 ## 2. Repository map
 
@@ -68,6 +70,7 @@ The live GPT-4 Uniform Bar Examination (UBE) acceptance result remained **Inconc
 ├── CLAIM_VERIFICATION_DESIGN.md
 ├── PROMPT_QUALITY.md
 ├── HALLUCINATION_CONTROL.md
+├── FINAL_RELIABILITY_FIX.md
 ├── NEXT_PHASE_ROADMAP.md
 ├── DOCKER_GUIDE.md
 ├── requirements-ingestion.txt
@@ -332,7 +335,7 @@ Automated tests validate code contracts with mocks/fakes where appropriate. They
 ### Known limitations
 
 - UBE live claim-verification output remained Inconclusive; exact original source passage and requested Katz/Martínez quote assessments were not established in that result.
-- Four live hallucination-check questions were run before the PR #15 citation-assignment fix; all four were withheld because the draft omitted inline IDs while retrieved source maps existed. The fix has merged, but those same questions still require live retesting on current main.
+- Four live hallucination-check questions were run before the PR #15 citation-assignment fix; all four were withheld because the draft omitted inline IDs while retrieved source maps existed. The fix has merged, but those same questions still require live retesting. PR #17 adds a one-time evidence-only repair followed by the same complete validation; it remains unmerged and requires live acceptance.
 - Quote provenance is not semantic entailment. Study design/population/metric comparability and publication status need manual source inspection for consequential claims.
 - Search is not exhaustive; missing results must remain uncertainty.
 - PDF/table/plot extraction has edge cases; scanned PDFs are rejected and OCR is not implemented.
@@ -340,29 +343,35 @@ Automated tests validate code contracts with mocks/fakes where appropriate. They
 - Docker/hosted deployment has not been validated. The current Docker guide explicitly warns that SQLite checkpoint/session and ingestion-job state need a persistent writable mount before relying on container replacement.
 - There is no authentication or per-user authorization.
 
-## 11. Safe workflow for the next improvement
+## 11. Current final reliability branch and safe continuation
 
-1. Start from the latest origin/main; first inspect the local working tree and branch.
-2. Preserve all runtime files and existing Qdrant data listed in Section 4.
-3. Create one focused feature branch only after the owner supplies/approves the improvement scope.
-4. Inspect the relevant implementation and tests before editing.
-5. Add or update focused regression tests; run the full uv run --no-sync pytest -q tests/ suite and relevant live tests using existing sessions where possible.
-6. Update README, project handoff, roadmap and specialized technical guide only to reflect verified behaviour/results.
-7. Review the diff, create a PR, wait for CI and merge only after the owner accepts the result.
+- Feature branch: `feature/final-rag-reliability`.
+- Draft PR: [#17 — Final RAG reliability fixes before evaluation](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/17).
+- Base remains `main` at `1220bdd992997fdf33c8638ae670266748279fd8`; do not merge before owner acceptance.
+- Read `FINAL_RELIABILITY_FIX.md` for the diagnosis, implementation details, regression coverage and live test matrix.
 
-Do not assume a next feature scope from this handoff. Ask the owner to define the next improvement target.
+Safe local continuation:
+1. Stop Streamlit and inspect `git status --short --branch`; protect any local changes before switching.
+2. Fetch origin and switch to `feature/final-rag-reliability` only when the working tree is clean. Use `git pull --ff-only origin feature/final-rag-reliability`; never reset or clean the folder.
+3. Verify `git branch --show-current`, `git rev-parse HEAD`, `git rev-parse origin/feature/final-rag-reliability` and `git status --short --branch`.
+4. Run `uv run --no-sync pytest -q tests/` locally.
+5. Complete the live route acceptance matrix in `FINAL_RELIABILITY_FIX.md` with existing sessions, documents and Qdrant records. Inspect Latest Graph State and record both successful answers and false refusals.
+6. Update the PR/documentation with actual CI and live results. Merge only after the owner accepts all required routes.
+
+Never delete .env, session/checkpoint SQLite files or WAL/SHM, ingestion-job SQLite files or WAL/SHM, caches, extracted assets, session/thread IDs or Qdrant data. Do not use `git clean`, `git reset --hard` or manual Qdrant collection recreation.
 
 ## 12. New-chat reading order
 
 1. README.md — product status and user-facing overview.
-2. PROJECT_HANDOFF.md — this architecture/persistence/guardrail handoff.
-3. NEXT_PHASE_ROADMAP.md — merged baseline and next-task process.
-4. HALLUCINATION_CONTROL.md — current factual routing, grounding/citation validation, claim-verification audit and the immediate four-question live retest.
-5. PROMPT_QUALITY.md — historical PR #13 prompt ownership, changed prompt contracts, regression coverage and earlier live acceptance record.
-6. DOCUMENT_INGESTION.md — extraction, indexing and resume details.
-7. RETRIEVAL_ANSWER_QUALITY.md — Qdrant/Tavily retrieval.
-8. CITATION_GRAPH_STATE_TRACEABILITY.md — sources, citations and audit.
-9. CLAIM_VERIFICATION_DESIGN.md — claim evidence/eligibility rules.
-10. DOCKER_GUIDE.md — deployment notes (not yet validated end-to-end).
+2. PROJECT_HANDOFF.md — architecture, persistence and development handoff.
+3. FINAL_RELIABILITY_FIX.md — active PR #17 scope, failure diagnosis and required live acceptance.
+4. NEXT_PHASE_ROADMAP.md — merged baseline and next-task process.
+5. HALLUCINATION_CONTROL.md — factual routing, grounded/citation validation and claim-verification audit.
+6. PROMPT_QUALITY.md — PR #13 prompt ownership and regression coverage.
+7. DOCUMENT_INGESTION.md — extraction, indexing and resume details.
+8. RETRIEVAL_ANSWER_QUALITY.md — Qdrant/Tavily retrieval.
+9. CITATION_GRAPH_STATE_TRACEABILITY.md — sources, citations and audit.
+10. CLAIM_VERIFICATION_DESIGN.md — claim evidence/eligibility rules.
+11. DOCKER_GUIDE.md — deployment notes (not yet validated end-to-end).
 
 Then inspect the current code and tests on the actual branch before making changes.
