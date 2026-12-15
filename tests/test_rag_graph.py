@@ -81,6 +81,28 @@ def test_factual_general_knowledge_direct_route_is_promoted_to_web_grounding(mon
     }
 
 
+def test_explicit_text_transformation_overrides_router_retrieval_misclassification(monkeypatch):
+    query = (
+        "Translate this text into Marathi: What is softmax? "
+        "Softmax maps real-valued logits to a probability distribution."
+    )
+
+    class MisclassifyingRouter:
+        def invoke(self, values):
+            from backend.models import RouterDecision
+            return RouterDecision(route="retrieve")
+
+    monkeypatch.setattr(rag_graph, "router_chain", MisclassifyingRouter())
+    result = rag_graph.router_node({
+        "messages": [HumanMessage(content=query)],
+        "original_query": query,
+        "query": query,
+        "available_documents": ["Unrelated Policy Manual"],
+    })
+
+    assert result == {"route": "direct_answer", "web_only_mode": False}
+
+
 def test_bounded_text_transformation_can_still_use_direct_answer(monkeypatch):
     class FakeRouter:
         def invoke(self, values):
