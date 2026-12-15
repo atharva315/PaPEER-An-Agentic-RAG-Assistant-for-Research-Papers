@@ -2,11 +2,11 @@
 
 **PaPEER** is a personal, multi-session research assistant for uploading papers, asking evidence-grounded questions, exploring current web sources and checking research claims against later evidence.
 
-**Technical documentation:** [Project handoff](PROJECT_HANDOFF.md) · [Prompt quality and validation](PROMPT_QUALITY.md) · [Document ingestion](DOCUMENT_INGESTION.md) · [Retrieval and answer quality](RETRIEVAL_ANSWER_QUALITY.md) · [Citation and graph-state traceability](CITATION_GRAPH_STATE_TRACEABILITY.md) · [Claim-verification design](CLAIM_VERIFICATION_DESIGN.md) · [Next-phase roadmap](NEXT_PHASE_ROADMAP.md) · [Docker guide](DOCKER_GUIDE.md)
+**Technical documentation:** [Project handoff](PROJECT_HANDOFF.md) · [Hallucination controls and acceptance](HALLUCINATION_CONTROL.md) · [Prompt quality and validation](PROMPT_QUALITY.md) · [Document ingestion](DOCUMENT_INGESTION.md) · [Retrieval and answer quality](RETRIEVAL_ANSWER_QUALITY.md) · [Citation and graph-state traceability](CITATION_GRAPH_STATE_TRACEABILITY.md) · [Claim-verification design](CLAIM_VERIFICATION_DESIGN.md) · [Next-phase roadmap](NEXT_PHASE_ROADMAP.md) · [Docker guide](DOCKER_GUIDE.md)
 
 ## Current project status — 15 December 2026
 
-All agreed implementation milestones through the prompt-quality improvement are merged into \`main\`.
+All agreed implementation milestones through the hallucination-control improvement are merged into `main`.
 
 | Milestone | Status | Merge |
 |---|---|---|
@@ -17,8 +17,9 @@ All agreed implementation milestones through the prompt-quality improvement are 
 | Task 2 — Qdrant hybrid retrieval and ordinary Tavily improvements | Merged | [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9) |
 | Task 3 — evidence-led claim verification | Merged | [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10) |
 | Prompt quality — retrieval, relevance, rewriting, grounded/direct answers, claim assessment and `/btw` prompts | Merged | [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13) |
+| Hallucination controls — factual routing, evidence coverage, claim/quote/value verification, claim-verification semantic audit, BTW grounding and verified citation assignment | Merged | [PR #15](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/15) |
 
-**Current repository checkpoint:** `main` at `3296d2bbef5be6133baa2d0e5edf471c664f4866`, including the prompt-quality merge (PR #13). Post-merge main CI [run #49534703162](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49534703162) passed **150 tests with 2 warnings**. The owner also confirmed **150 tests passed locally** after synchronizing the local `main` branch. Earlier Task 3 validation (138 tests) is retained in the historical milestone records.
+**Current repository checkpoint:** `main` at `465579160a862d892c38acb0cb54e9520cecd161`, including hallucination-control PR #15. Post-merge main CI [run #49568406577](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49568406577) passed **181 tests with 2 warnings**. The owner confirmed the local Windows folder is on `main`, clean and synchronized with `origin/main` at the same commit. A local full-suite run on this exact post-merge SHA has not yet been reported. Earlier 150/138-test counts remain historical milestone results.
 
 The latest live GPT-4 Uniform Bar Examination (UBE) claim-verification acceptance result remained **Inconclusive**. The verifier rejected a scaled-score quotation as proof of a percentile and excluded an institutional news page from primary-study verdict evidence. However, exact original-passage traceability and accepted quotation assessments for the requested Katz/Martínez studies were incomplete. This is an improvement in evidence eligibility and conservative handling, **not a conclusive research comparison**.
 
@@ -36,12 +37,12 @@ Docker and hosted deployment have not been validated end-to-end. The application
 | Ordinary RAG retrieval | Dense Gemini vectors plus Qdrant-native BM25 over the existing \`page_content\` payload, fused with Reciprocal Rank Fusion (RRF). |
 | Tavily retrieval | Basic search, canonical URL deduplication, exact named-entity validation and source metadata in traces/manifests. |
 | Web-only requests | Explicit live-web-only requests use a Tavily-only tool path. Qdrant is unavailable for that turn, even when documents are loaded. |
-| Evidence citations | Deterministic per-answer source manifests and source maps; guarded citation repair; a bounded per-turn audit in Graph State. |
-| Claim verification | Active-session source lookup, claim/subclaim scope, four focused Tavily searches, same-source quote provenance checks, requested-study coverage and deterministic conservative verdict aggregation. |
+| Evidence citations | Deterministic source manifests/maps; grounded retrieval citations are assigned from the verifier-selected source ID only after exact-quote/value checks pass; per-turn audit records the result.
+| Claim verification | Active-session source lookup, claim/subclaim scope, four focused Tavily searches, same-source quote provenance, deterministic scope/value checks and a second semantic audit before evidence can influence the verdict.
 | Prompt quality | Refined retrieval, relevance, rewrite, grounded-answer, direct-answer, claim-assessment and `/btw` instructions; existing strong prompts and deterministic safeguards retained. |
 | Main-chat streaming | Safe progress and answer events are rendered progressively; the final displayed answer is read back from the same LangGraph checkpoint. |
-| Direct answers | Stable general questions can use Gemini without invoking Qdrant or Tavily. |
-| \`/btw\` side channel | Handles off-topic questions outside the normal paper-chat history. |
+| Direct answers | Restricted to bounded transformations of user-supplied text and explicitly fictional/creative generation. General factual questions are routed to live evidence retrieval.
+| `/btw` side channel | Factual side questions use extracted live source-page text and the grounded-answer validator; missing evidence or failed verification causes abstention. |
 
 ## Main application flow
 
@@ -49,7 +50,7 @@ The router in \`backend/rag_graph.py\` selects one of three routes:
 
 1. **\`retrieve\`** — the retrieval agent chooses between the active session's Qdrant collection and Tavily. It gathers evidence; it does not write the final answer. Tool calls are sequential, one per agent response, with a maximum of three calls in a retrieval cycle. Retrieved documents are deduplicated, checked for relevance and may be searched again after one query rewrite.
 2. **\`verify_claim\`** — the verifier checks the active session's existing Qdrant collection without creating a missing collection or modifying stored document points. It extracts a claim and scope, runs four focused Tavily Basic searches, validates source/subclaim relationships and exact source-page quotations, and derives conservative verdicts.
-3. **\`direct_answer\`** — stable general-knowledge questions are answered without document or web retrieval.
+3. **`direct_answer`** — bounded text transformations and explicitly fictional/creative tasks only. General factual questions proposed for this route are promoted to a web-grounded retrieval path that does not consult unrelated active-session documents.
 
 An explicit web-only request is structurally isolated to a separate Tavily-only ToolNode. A Qdrant tool is not available on that path.
 
@@ -69,15 +70,21 @@ The final verdict codes are \`supported\`, \`contradicted\`, \`partially_support
 
 The main chat streams only explicitly authored \`status\` and \`answer_delta\` custom events. Internal model messages, reasoning, tool arguments and ordinary graph-update events are not forwarded to the UI.
 
-Direct/retrieval answer text is streamed from one Gemini generation call, then passes through citation validation/repair, deterministic source-map construction and turn-audit recording. Claim verification performs its structured extraction/assessment method and then progressively renders the already-computed formatted result; this is not represented as token streaming from the verifier. At stream completion, the UI reads the final \`answer\` from the checkpoint for the same session \`thread_id\` and replaces transient output with that saved answer.
+Grounded retrieval drafts are buffered rather than streamed. The verifier assesses atomic claims and exact source quotations; deterministic checks then validate citation IDs, claim coverage, numeric/date/unit facts and source-backed arithmetic. If the draft omitted inline IDs, PaPEER attaches only the verifier-selected source IDs after the checks pass. Claim verification performs its structured extraction/assessment method and then progressively renders the already-computed formatted result; this is not represented as token streaming from the verifier.
 
 The Latest Graph State panel exposes the current state and a bounded audit of the latest 25 turns. Citation IDs are local to one answer. A valid source-ID mapping means that the label points to a retrieved record; it does not independently prove semantic support for every cited sentence.
+
+## Hallucination controls and current acceptance status
+
+PR #15 adds factual-route enforcement, per-question-part evidence coverage, buffered grounded-answer verification, deterministic quote/citation/value checks, claim-verification semantic cross-checking and equivalent grounding for factual `/btw` questions. The current citation path assigns missing inline IDs only from the grounding verifier's selected, successfully checked evidence; it does not label claims from the source map alone. See [HALLUCINATION_CONTROL.md](HALLUCINATION_CONTROL.md) for the route design, safeguards, regression tests and live acceptance record.
+
+The owner ran four live questions before the citation-assignment fix was merged. All four were withheld because the drafts omitted inline source IDs, even though retrieved source maps contained relevant records. The fix is now merged and covered by a no-inline-ID regression test, but those four live questions still need to be rerun on the fixed main version. Do not claim that live accuracy acceptance is complete or that hallucinations are eliminated. The controls reduce unsupported output and can still create false refusals; Gemini verification is not an independent model.
 
 ## Prompt-quality improvements
 
 Prompt-quality improvements are merged through [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13). The work refined retrieval evidence selection, partial-question coverage, meaning-preserving query rewriting, grounded-answer instructions, direct-answer boundaries, claim evidence directness/independence criteria and the `/btw` side-channel prompts. Existing router/source-boundary and claim-scope/citation-repair prompts were retained where their contracts were already strong.
 
-The changes add prompt-contract regression coverage but do not add a model, provider, agent, reranker, embedding change, Qdrant schema change or extra LLM call. Four live checks were run in the owner's existing session: policy amendment precedence, travel-table values and unchanged per diem, the GPT-4 report's bar-exam result and scaling limitation, and conservative DKGE claim verification. The first three produced the expected grounded answers; the DKGE check remained Inconclusive because no later independent quote-verified evidence was accepted. These are targeted behavioural checks, not a broad statistical accuracy benchmark. See [PROMPT_QUALITY.md](PROMPT_QUALITY.md) for prompt ownership, regression coverage and the acceptance record.
+The PR #13 prompt-quality changes added prompt-contract regression coverage without adding a model, provider, agent, reranker, embedding change, Qdrant schema change or extra LLM call. PR #15 is a later, separate reliability milestone and adds structured verification calls; see HALLUCINATION_CONTROL.md for its latency/cost tradeoffs. Four live checks were run in the owner's existing session: policy amendment precedence, travel-table values and unchanged per diem, the GPT-4 report's bar-exam result and scaling limitation, and conservative DKGE claim verification. The first three produced the expected grounded answers; the DKGE check remained Inconclusive because no later independent quote-verified evidence was accepted. These are targeted behavioural checks, not a broad statistical accuracy benchmark. See [PROMPT_QUALITY.md](PROMPT_QUALITY.md) for prompt ownership, regression coverage and the acceptance record.
 
 ## Document ingestion
 
@@ -164,7 +171,7 @@ Open the local URL printed by Streamlit, normally \`http://localhost:8501\`. The
 uv run --no-sync pytest -q tests/
 \`\`\`
 
-The owner confirmed **150 tests passed locally** on synchronized `main` after PR #13 was merged (15 December 2026). Post-merge GitHub Actions run #49534703162 also passed 150 tests with 2 warnings. Automated tests use mocks/fakes for external services where appropriate; this is not a full live-service accuracy benchmark.
+Post-merge GitHub Actions run #49568406577 on current `main` passed **181 tests with 2 warnings**. The owner confirmed local Git synchronization at the same main SHA; a local test run on that SHA has not yet been reported. Automated tests use mocks/fakes for external services where appropriate; this is not a full live-service accuracy benchmark.
 
 ## Repository layout
 
@@ -198,6 +205,7 @@ The owner confirmed **150 tests passed locally** on synchronized `main` after PR
 ├── DOCUMENT_INGESTION.md
 ├── CLAIM_VERIFICATION_DESIGN.md
 ├── PROMPT_QUALITY.md
+├── HALLUCINATION_CONTROL.md
 ├── CITATION_GRAPH_STATE_TRACEABILITY.md
 ├── RETRIEVAL_ANSWER_QUALITY.md
 ├── PROJECT_HANDOFF.md
@@ -215,6 +223,7 @@ Runtime artifacts such as \`.env\`, \`sessions.json\`, \`checkpoints.db\`, \`ing
 
 - Live claim verification is conservative but not exhaustive. The UBE acceptance run remained Inconclusive because named-study quotation assessment and exact original-passage traceability were incomplete.
 - Exact quote provenance does not establish semantic entailment, independent replication quality, study comparability or publication status.
+- Hallucination controls are not a guarantee of zero hallucinations. A second Gemini assessment is not an independent model; fail-closed rules can reject correct answers. The four live questions blocked for missing inline IDs before the citation-assignment fix still require retesting on current main.
 - Tavily discovery can miss relevant sources; unsuccessful search is not evidence that no later work exists.
 - PDF extraction can miss or misread complex tables, mathematical notation and small/blurred chart labels. Scanned/image-only PDFs are rejected.
 - Image-semantic retrieval is not implemented.
