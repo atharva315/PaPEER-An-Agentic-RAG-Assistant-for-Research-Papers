@@ -25,6 +25,8 @@ llm = ChatGoogleGenerativeAI(
     thinking_level="low",
 )
 
+MAX_BTW_RAW_CONTENT_CHARS = 12_000
+
 
 BTW_ROUTE_PROMPT = ChatPromptTemplate.from_messages([
     (
@@ -126,14 +128,18 @@ def handle_btw(query: str) -> Generator[str, None, None]:
             # Search snippets are discovery clues, not source-page evidence.
             if not url or not raw_content:
                 continue
+            bounded_raw_content = raw_content[:MAX_BTW_RAW_CONTENT_CHARS]
             documents.append(Document(
-                page_content=raw_content,
+                page_content=bounded_raw_content,
                 metadata={
                     "title": str(item.get("title") or "Untitled web source"),
                     "source": url,
                     "url": url,
                     "published_date": item.get("published_date"),
                     "element_type": "Web",
+                    "raw_content_available": True,
+                    "raw_content_truncated": len(raw_content) > MAX_BTW_RAW_CONTENT_CHARS,
+                    "raw_content_chars": len(bounded_raw_content),
                 },
             ))
 
