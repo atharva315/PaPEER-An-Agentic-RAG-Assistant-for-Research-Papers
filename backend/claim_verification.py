@@ -73,6 +73,123 @@ def _is_verifiable_evidence_excerpt(source_text: str, passage: str | None) -> bo
     return 8 <= word_count <= 35 and _contains_passage(source_text, excerpt)
 
 
+def _validated_context_excerpt(source_text: str, passage: str | None) -> str | None:
+    """Accept optional study context only when it is a verbatim source-page excerpt."""
+    excerpt = " ".join(str(passage or "").split()).strip()
+    word_count = len(re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", excerpt))
+    return excerpt if 8 <= word_count <= 60 and _contains_passage(source_text, excerpt) else None
+
+
+def _metric_family(metric: str | None, subclaim_text: str) -> str | None:
+    """Identify a known metric only when the subclaim actually asserts that metric."""
+    metric_text = _normalise_text(metric or "")
+    statement = _normalise_text(subclaim_text or "")
+    if not metric_text or not statement:
+        return None
+
+    metric_patterns = (
+        ("percentile", r"\bpercentile\b"),
+        ("f1", r"\bf1(?:[- ]?score)?\b"),
+        ("accuracy", r"\baccuracy\b"),
+        ("precision", r"\bprecision\b"),
+        ("recall", r"\brecall\b"),
+        ("auc", r"\b(?:auc|area under (?:the )?(?:roc )?curve)\b"),
+        ("pass_rate", r"\bpass(?:ing)? rate\b"),
+        ("error_rate", r"\berror rate\b"),
+        ("latency", r"\blatency\b"),
+        ("throughput", r"\bthroughput\b"),
+    )
+    for family, pattern in metric_patterns:
+        if re.search(pattern, metric_text) and re.search(pattern, statement):
+            return family
+    return None
+
+
+def _percentile_values(value: str) -> set[int]:
+    """Extract percentile positions, translating 'top X%' to its percentile equivalent."""
+    text = _normalise_text(value)
+    values = {
+        int(match.group(1))
+        for match in re.finditer(
+            r"\b(\d{1,3})(?:st|nd|rd|th)?\s*percentile\b|"
+            r"\bpercentile(?:\s+rank)?\s*(?:at|of|:)?\s*(\d{1,3})\b",
+            text,
+        )
+        for group in [match.groups()]
+        for value_text in group if value_text
+        for value_int in [int(value_text)]
+        if value_int <= 100
+    }
+    for match in re.finditer(r"\btop\s+(\d{1,2})\s*(?:%|percent)\b", text):
+        top_share = int(match.group(1))
+        if 0 < top_share < 100:
+            values.add(100 - top_share)
+    if re.search(r"\btop\s+(?:decile|tenth)\b", text):
+        values.add(90)
+    if re.search(r"\btop\s+quintile\b", text):
+        values.add(80)
+    return values
+
+
+def _metric_evidence_alignment_reason(
+    metric: str | None,
+    subclaim_text: str,
+    evidence_excerpt: str,
+    relationship: str,
+) -> str | None:
+    """Fail closed when a quote reports a different metric from the subclaim."""
+    family = _metric_family(metric, subclaim_text)
+    if family is None:
+        return None
+
+    evidence_patterns = {
+        "percentile": (
+            r"\bpercentile\b",
+            r"\btop\s+\d{1,2}\s*(?:%|percent)\b",
+            r"\btop\s+(?:decile|tenth|quintile)\b",
+        ),
+        "f1": (r"\bf1(?:[- ]?score)?\b",),
+        "accuracy": (
+            r"\baccuracy\b",
+            r"\bcorrect(?:ly)?\s+(?:predictions?|classifications?)\b",
+        ),
+        "precision": (r"\bprecision\b",),
+        "recall": (r"\brecall\b",),
+        "auc": (r"\b(?:auc|area under (?:the )?(?:roc )?curve)\b",),
+        "pass_rate": (r"\bpass(?:ing)? rate\b",),
+        "error_rate": (r"\berror rate\b",),
+        "latency": (r"\blatency\b",),
+        "throughput": (r"\bthroughput\b",),
+    }
+    if not any(
+        re.search(pattern, _normalise_text(evidence_excerpt))
+        for pattern in evidence_patterns[family]
+    ):
+        if family == "percentile":
+            return (
+                "The exact quotation reports a score or point total but does not state a percentile/rank. "
+                "A scaled exam score is not, by itself, evidence of a 90th-percentile result."
+            )
+        return (
+            f"The exact quotation does not report the '{family}' metric asserted by this subclaim."
+        )
+
+    if family == "percentile" and relationship in _SUPPORTED_RELATIONS:
+        expected = _percentile_values(subclaim_text)
+        observed = _percentile_values(evidence_excerpt)
+        if expected and not observed:
+            return (
+                "The quotation mentions percentile performance but does not state the numerical "
+                "percentile asserted by this subclaim."
+            )
+        if expected and observed and not (expected & observed):
+            return (
+                "The quotation reports a different percentile value from the one asserted by this "
+                "subclaim; it cannot be classified as supporting evidence."
+            )
+    return None
+
+
 def _valid_source_field(value: str | None, source_text: str) -> str | None:
     cleaned = " ".join(str(value or "").split()).strip()
     if not cleaned:
@@ -618,9 +735,24 @@ def _build_requested_study_coverage(
     search_results: list[dict],
     external_manifest: list[dict],
     evidence_matrix: list[dict],
+    *,
+    subclaims: list[dict] | None = None,
+    metric: str | None = None,
 ) -> list[dict]:
-    """Report discovery, page-text, assessment and verdict eligibility separately."""
+    """Report discovery and eligibility for the claim's asserted metric, not incidental facts."""
     coverage: list[dict] = []
+    subclaims = list(subclaims or [])
+    core_subclaim_ids = [
+        str(item.get("id") or "")
+        for item in subclaims
+        if str(item.get("id") or "")
+        and _metric_family(metric, str(item.get("text") or "")) is not None
+    ]
+    if not core_subclaim_ids:
+        core_subclaim_ids = [
+            str(item.get("id") or "")
+            for item in subclaims if str(item.get("id") or "")
+        ]
     manifest_by_identity = {
         str(item.get("source_identity") or ""): item
         for item in external_manifest
@@ -638,9 +770,14 @@ def _build_requested_study_coverage(
             if citation_id and citation_id not in evidence_ids:
                 evidence_ids.append(citation_id)
         rows = [item for item in evidence_matrix if item.get("evidence_id") in evidence_ids]
+        relevant_rows = [
+            item for item in rows
+            if not core_subclaim_ids
+            or set(item.get("subclaim_ids") or []) & set(core_subclaim_ids)
+        ]
         has_page_text = any(str(item.get("raw_content") or "").strip() for item in matches)
-        quote_verified = any(item.get("quote_verified") is True for item in rows)
-        verdict_eligible = any(item.get("verdict_eligible") is True for item in rows)
+        quote_verified = any(item.get("quote_verified") is True for item in relevant_rows)
+        verdict_eligible = any(item.get("verdict_eligible") is True for item in relevant_rows)
 
         if not matches:
             status = "not_found"
@@ -664,6 +801,7 @@ def _build_requested_study_coverage(
                 if url
             )),
             "evidence_ids": evidence_ids,
+            "relevant_subclaim_ids": list(core_subclaim_ids),
             "page_text_available": has_page_text,
             "quote_verified": quote_verified,
             "verdict_eligible": verdict_eligible,
@@ -1611,6 +1749,13 @@ def _assessment_prompt(scope: dict, evidence_records: list[dict]) -> str:
         "CRITICAL QUOTE RULE: evidence_excerpt must be a verbatim, contiguous quotation copied "
         "from that source's supplied passage. Use a short 8-35 word excerpt. If no exact passage "
         "supports your assessment, leave evidence_excerpt empty and do not make a direct claim.\n"
+        "For each source, optionally provide population_excerpt and methodology_excerpt. Each must "
+        "be an exact contiguous 8-60 word quotation from the same supplied passage. Use population_excerpt "
+        "for the tested cohort, test-taker population, sample size or participant selection. Use "
+        "methodology_excerpt for the exam/version, scoring or grading rubric, standard-setting, "
+        "measurement or evaluation procedure. Leave either field empty when the source does not "
+        "state it. Never infer a population or grading method from a headline, search snippet or "
+        "another study. These context quotations do not independently determine the verdict.\n"
         "Never infer that a claim remains valid because no later study was found. Never call a "
         "paper 'superseding' solely because it is newer or shares the topic. Keep original claim "
         "scope, dataset, model/version, metric, baseline and conditions intact.\n"
@@ -2191,9 +2336,11 @@ def run_claim_verification(
         item["evidence_id"]: item
         for item in evidence_records
     }
-    valid_subclaim_ids = {
-        item["id"] for item in scope.get("subclaims") or []
+    subclaim_text_by_id = {
+        item["id"]: str(item.get("text") or "")
+        for item in scope.get("subclaims") or []
     }
+    valid_subclaim_ids = set(subclaim_text_by_id)
     candidate_rows_by_pair: dict[tuple[str, str], list[dict]] = {}
     unmapped_rows_by_id: dict[str, list[dict]] = {}
 
@@ -2241,11 +2388,22 @@ def run_claim_verification(
                 and _is_verifiable_evidence_excerpt(source.get("content", ""), excerpt)
             )
 
+            metric_alignment_reason = (
+                _metric_evidence_alignment_reason(
+                    scope.get("metric"),
+                    subclaim_text_by_id.get(subclaim_id, ""),
+                    excerpt,
+                    relationship,
+                )
+                if quote_verified else None
+            )
             eligibility_reason = None
             if not quote_verified:
                 eligibility_reason = (
                     "The source did not provide an exact, quote-verifiable passage mapped to a valid subclaim."
                 )
+            elif metric_alignment_reason:
+                eligibility_reason = metric_alignment_reason
             elif relationship not in (_SUPPORTED_RELATIONS | _CONTRADICTING_RELATIONS | {"qualifies"}):
                 eligibility_reason = (
                     "This source relationship is contextual or unrelated and cannot determine the verdict."
@@ -2274,13 +2432,21 @@ def run_claim_verification(
             elif not verdict_eligible:
                 accepted_assessment = eligibility_reason
             else:
-                # Exact quote presence proves provenance, not semantic entailment.
                 accepted_assessment = (
-                    f"The assessment model classified this excerpt as '{relationship}' "
-                    f"for {subclaim_id}. The quotation is present in the returned source text; "
-                    "semantic entailment, study comparability and publication status still require "
-                    "manual inspection."
+                    f"The assessment model classified this exact passage as '{relationship}' "
+                    f"for {subclaim_id}. The quotation passed source-provenance and known-metric "
+                    "alignment checks; study comparability and publication status remain subject "
+                    "to the recorded source limitations."
                 )
+
+            population_excerpt = _validated_context_excerpt(
+                source.get("content", ""),
+                assessment.get("population_excerpt"),
+            )
+            methodology_excerpt = _validated_context_excerpt(
+                source.get("content", ""),
+                assessment.get("methodology_excerpt"),
+            )
 
             candidate_row = {
                 "evidence_id": evidence_id,
@@ -2291,6 +2457,9 @@ def run_claim_verification(
                 "quote_verified": quote_verified,
                 "verdict_eligible": verdict_eligible,
                 "verdict_eligibility_reason": eligibility_reason,
+                "metric_alignment_reason": metric_alignment_reason,
+                "population_excerpt": population_excerpt,
+                "methodology_excerpt": methodology_excerpt,
                 "secondary_source_signal": secondary_source_signal,
                 "assessment": accepted_assessment,
                 "study_design": study_design,
@@ -2454,10 +2623,34 @@ def run_claim_verification(
         matrix,
         model_subclaim_assessments,
     ) if scope["claim_found"] else []
+
+    requested_study_coverage = _build_requested_study_coverage(
+        list(scope.get("requested_study_targets") or []),
+        verification_results,
+        external_manifest,
+        matrix,
+        subclaims=scope.get("subclaims") or [],
+        metric=scope.get("metric"),
+    )
     verdict_code = (
         _overall_verdict(subclaim_outcomes, matrix)
         if scope["claim_found"] else "inconclusive"
     )
+    verdict_gating_reasons: list[str] = []
+    incomplete_requested_studies = [
+        str(item.get("target") or "a named study")
+        for item in requested_study_coverage
+        if item.get("status") != "assessed_and_verdict_eligible"
+    ]
+    if scope.get("requested_study_targets") and incomplete_requested_studies:
+        verdict_code = "inconclusive"
+        verdict_gating_reasons.append(
+            "The request explicitly asks for named-study comparison, but the following named work "
+            "was not assessed with quote-verified evidence for the claim's asserted metric: "
+            + "; ".join(incomplete_requested_studies)
+            + ". The available record(s) cannot support a conclusive comparison."
+        )
+
     direct_evidence_count = len({
         item["evidence_id"]
         for item in matrix
@@ -2468,12 +2661,6 @@ def run_claim_verification(
     )
     verdict_summary = _verdict_summary(verdict_code, direct_evidence_count)
 
-    requested_study_coverage = _build_requested_study_coverage(
-        list(scope.get("requested_study_targets") or []),
-        verification_results,
-        external_manifest,
-        matrix,
-    )
     coverage = {
         "qdrant_status": qdrant_status,
         "original_source_passage_found": bool(scope.get("original_source_found")),
@@ -2494,6 +2681,7 @@ def run_claim_verification(
         "selected_source_title": requested_source_title,
         "requested_study_targets": list(scope.get("requested_study_targets") or []),
         "requested_study_coverage": requested_study_coverage,
+        "verdict_gating_reasons": verdict_gating_reasons,
         "note": (
             "Searches are discovery evidence, not proof of exhaustive coverage. "
             "An empty result set never confirms the original claim."
