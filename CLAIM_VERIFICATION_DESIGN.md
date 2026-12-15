@@ -413,3 +413,12 @@ This CI validates deterministic code paths and mocked integrations; it does **no
 **Limitations:** The percentile guard intentionally prefers an inconclusive result over deriving a percentile from a scaled score without an explicit rank/proportion statement. It does not estimate a percentile from a score alone. Deriving a percentile from a full score distribution would require a separately validated calculation with a comparable test-taker cohort and compatible grading assumptions.
 
 No changes were made to `main`, the document-ingestion pipeline, ordinary retrieval, Qdrant collections/vectors, SQLite session/checkpoint data, caches, or user credentials. This work remains isolated on `feature/claim-verification-redesign` and has not been merged.
+
+
+### Final core-metric verdict aggregation refinement
+
+A further regression check found that an overall compound-claim verdict could still be influenced by an ancillary subclaim such as "the model was evaluated on this exam", even when the actual metric-bearing subclaim (for example, the percentile assertion) had no eligible evidence. The aggregate verdict now focuses on subclaims that assert the extracted metric and retains explicit baseline/comparator components that form part of the same metric comparison. Context-only facts cannot lift an inconclusive metric result; comparator evidence is not discarded.
+
+Regression coverage verifies that (a) a supported exam-participation side fact does not turn an inconclusive percentile assertion into a partially supported overall claim, (b) a contradicted core percentile component remains contradicted, and (c) the existing mixed-support/baseline-comparison tests retain their expected partially supported outcome.
+
+Latest GitHub Actions run [#238](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49481833357) passed **135 tests, 2 warnings** at code/test head `33b8af5f40ecd96386c22ea03589188bc40cc83c`. This is the latest full code/test validation. The subsequent documentation-only update does not change the tested code or tests.
