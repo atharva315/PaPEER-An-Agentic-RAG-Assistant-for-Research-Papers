@@ -1780,7 +1780,7 @@ def _numeric_fact_tokens(value: str) -> set[tuple[str, str]]:
 
     # ISO / year-first numeric dates.
     iso_date = re.compile(
-        r"(?<!\\d)(?P<year>\\d{4})[-/.](?P<month>\\d{1,2})[-/.](?P<day>\\d{1,2})(?!\\d)"
+        r"(?<!\d)(?P<year>\d{4})[-/.](?P<month>\d{1,2})[-/.](?P<day>\d{1,2})(?!\d)"
     )
     for match in iso_date.finditer(text):
         add_normalised_date(
@@ -1789,7 +1789,7 @@ def _numeric_fact_tokens(value: str) -> set[tuple[str, str]]:
 
     # Day-first or month-first numeric dates with a four-digit year.
     numeric_date = re.compile(
-        r"(?<!\\d)(?P<first>\\d{1,2})[-/.](?P<second>\\d{1,2})[-/.](?P<year>\\d{4})(?!\\d)"
+        r"(?<!\d)(?P<first>\d{1,2})[-/.](?P<second>\d{1,2})[-/.](?P<year>\d{4})(?!\d)"
     )
     for match in numeric_date.finditer(text):
         first, second = int(match.group("first")), int(match.group("second"))
@@ -1804,15 +1804,15 @@ def _numeric_fact_tokens(value: str) -> set[tuple[str, str]]:
     # Month-name dates, including common abbreviated English month names.
     month_regex = "|".join(sorted(month_values, key=len, reverse=True))
     month_first = re.compile(
-        rf"\\b(?P<month>{month_regex})\\.?\\s+"
-        r"(?P<day>\\d{1,2})(?:st|nd|rd|th)?[,]?\\s+"
-        r"(?P<year>\\d{4})\\b",
+        rf"\b(?P<month>{month_regex})\.?\s+"
+        r"(?P<day>\d{1,2})(?:st|nd|rd|th)?[,]?\s+"
+        r"(?P<year>\d{4})\b",
         re.IGNORECASE,
     )
     day_first = re.compile(
-        rf"\\b(?P<day>\\d{1,2})(?:st|nd|rd|th)?\\s+"
-        rf"(?P<month>{month_regex})\\.?[,]?\\s+"
-        r"(?P<year>\\d{4})\\b",
+        rf"\b(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+"
+        rf"(?P<month>{month_regex})\.?[,]?\s+"
+        r"(?P<year>\d{4})\b",
         re.IGNORECASE,
     )
     for pattern in (month_first, day_first):
@@ -1822,7 +1822,7 @@ def _numeric_fact_tokens(value: str) -> set[tuple[str, str]]:
 
     # Retain month-only information for statements such as "published in May 2025".
     for match in re.finditer(
-        rf"\\b(?P<month>{month_regex})\\.?\\s+(?P<year>\\d{{4}})\\b",
+        rf"\b(?P<month>{month_regex})\.?\s+(?P<year>\d{{4}})\b",
         text,
         re.IGNORECASE,
     ):
