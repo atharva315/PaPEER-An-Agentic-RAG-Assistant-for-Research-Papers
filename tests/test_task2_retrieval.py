@@ -233,6 +233,25 @@ def test_hybrid_search_uses_dense_bm25_rrf_and_preserves_payload_metadata(monkey
     assert trace["rrf_score"] == pytest.approx(0.08)
 
 
+def test_hybrid_search_can_skip_missing_collection_creation_for_claim_verification(monkeypatch):
+    class MissingCollectionQdrant:
+        def collection_exists(self, collection_name):
+            return False
+
+    monkeypatch.setattr(vector_store, "qdrant_client", MissingCollectionQdrant())
+    monkeypatch.setattr(
+        vector_store,
+        "get_vectorstore",
+        lambda session_id: pytest.fail("Read-only claim verification must not create a collection."),
+    )
+
+    assert vector_store.search(
+        "find the original claim",
+        session_id="session-missing",
+        create_collection_if_missing=False,
+    ) == []
+
+
 def test_hybrid_search_returns_no_results_for_blank_query(monkeypatch):
     monkeypatch.setattr(
         vector_store,
