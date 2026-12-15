@@ -7,6 +7,7 @@ from langchain_core.documents import Document
 from langchain_core.messages import HumanMessage
 
 from backend import rag_graph
+from backend.models import AnswerClaimAssessment, GroundedAnswerAssessment
 from backend.streaming import stream_graph_response
 
 
@@ -157,9 +158,29 @@ def test_retrieval_answer_streams_once_and_still_finalizes_citations_manifest_an
             calls["invoke"] += 1
             raise AssertionError("A valid citation must not trigger citation repair.")
 
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            assert "The policy target is 10% [S1]." in messages[-1]["content"]
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="The policy target is 10% [S1].",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=(
+                            "The L3 performance bonus target is 10% of CTC under the approved compensation policy."
+                        ),
+                    )
+                ],
+            )
+
     monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
     source = Document(
-        page_content="L3 performance bonus target: 10% of CTC.",
+        page_content=(
+            "The L3 performance bonus target is 10% of CTC under the approved compensation policy."
+        ),
         metadata={
             "title": "Policy Manual",
             "source": "policy.pdf",
@@ -185,6 +206,8 @@ def test_retrieval_answer_streams_once_and_still_finalizes_citations_manifest_an
     assert "[S1] **Policy Manual**" in result["answer"]
     assert result["messages"][0].content == result["answer"]
     assert result["citation_manifest"][0]["citation_id"] == "S1"
+    assert result["answer_grounding_check"]["status"] == "passed"
+    assert result["turn_audit"][0]["answer_grounding_check"]["status"] == "passed"
     assert result["turn_audit"][0]["citation_ids_in_answer"] == ["S1"]
     assert result["turn_audit"][0]["missing_inline_citations"] is False
     assert calls == {"stream": 1, "invoke": 0}
