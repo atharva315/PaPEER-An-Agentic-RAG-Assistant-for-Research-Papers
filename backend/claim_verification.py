@@ -753,7 +753,10 @@ def _build_search_queries(scope: dict, user_query: str) -> list[tuple[str, str]]
     ]
     user_focus = " ".join(focus_words[:12])[:85]
     quoted_claim = f'"{claim[:165]}"' if claim else ""
-    requested_studies = _extract_requested_study_targets(user_query)
+    requested_studies = list(
+        scope.get("requested_study_targets")
+        or _extract_requested_study_targets(user_query)
+    )
     requested_study_anchor = " ; ".join(requested_studies)[:300]
 
     def build(*parts: str) -> str:
@@ -1392,8 +1395,18 @@ def _assessment_prompt(scope: dict, evidence_records: list[dict]) -> str:
         "paper 'superseding' solely because it is newer or shares the topic. Keep original claim "
         "scope, dataset, model/version, metric, baseline and conditions intact.\n"
         "The verdict is an initial assessment; the application will independently validate every "
-        "source ID and quotation and will derive the final verdict from validated direct evidence.\n\n"
-        f"Extracted claim scope:\n{scope}\n\n"
+        "source ID and quotation and will derive the final verdict from validated direct evidence.\n"
+        + (
+            "The user explicitly requested these named studies: "
+            + "; ".join(scope.get("requested_study_targets") or [])
+            + ". Inspect each named study as a separate work when a matching source record is supplied. "
+              "Do not treat repository copies of the same work as separate independent studies. "
+              "If a named study is not represented by a supplied source record, state that it was not "
+              "retrieved or assessed; do not imply that it was reviewed.\n"
+            if scope.get("requested_study_targets")
+            else ""
+        )
+        + f"\nExtracted claim scope:\n{scope}\n\n"
         f"Evidence records:\n{records}"
     )
 
@@ -1751,6 +1764,7 @@ def run_claim_verification(
         if trace and trace[-1].get("provider") == "local_source_fallback"
         else extraction_status
     )
+    scope["requested_study_targets"] = _extract_requested_study_targets(user_query)
 
     # Resolve the extracted paper title back to the exact uploaded metadata
     # title, so the focused second pass cannot pull chunks from another paper
@@ -2252,6 +2266,7 @@ def run_claim_verification(
         "assessment_error_type": assessment_error,
         "claim_extraction_status": scope.get("extraction_status"),
         "selected_source_title": requested_source_title,
+        "requested_study_targets": list(scope.get("requested_study_targets") or []),
         "note": (
             "Searches are discovery evidence, not proof of exhaustive coverage. "
             "An empty result set never confirms the original claim."
