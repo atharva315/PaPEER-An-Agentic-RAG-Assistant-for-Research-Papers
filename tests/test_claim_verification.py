@@ -8,6 +8,7 @@ from backend import rag_graph
 from backend.claim_verification import (
     _is_verifiable_evidence_excerpt,
     _metric_evidence_alignment_reason,
+    _overall_verdict,
     _normalise_search_batches,
     _canonical_identifier,
     _source_identity,
@@ -1796,3 +1797,52 @@ def test_bar_exam_verdict_cannot_be_supported_by_scaled_score_or_incomplete_name
     assert coverage["Martínez"]["status"] == "page_text_retrieved_but_no_quote_verified_assessment"
     assert result["claim_verdict_code"] == "inconclusive"
     assert result["claim_coverage"]["verdict_gating_reasons"]
+
+
+
+def test_overall_verdict_uses_core_metric_subclaims_not_supporting_side_facts():
+    outcomes = [
+        {
+            "subclaim_id": "C1",
+            "text": "GPT-4 was evaluated on the Uniform Bar Examination.",
+            "verdict": "supported",
+            "evidence_ids": ["W1"],
+        },
+        {
+            "subclaim_id": "C2",
+            "text": "GPT-4 achieved approximately the 90th percentile on the UBE.",
+            "verdict": "inconclusive",
+            "evidence_ids": [],
+        },
+    ]
+    side_fact_only_matrix = [
+        {
+            "evidence_id": "W1",
+            "relationship": "supports",
+            "subclaim_ids": ["C1"],
+            "verdict_eligible": True,
+        }
+    ]
+
+    # Without the claim's metric focus, the unrelated supported side fact can
+    # make a compound claim appear partially supported.
+    assert _overall_verdict(outcomes, side_fact_only_matrix) == "partially_supported"
+
+    # With percentile as the asserted metric, C1 must not lift the result.
+    assert _overall_verdict(
+        outcomes,
+        side_fact_only_matrix,
+        core_subclaim_ids=["C2"],
+    ) == "inconclusive"
+
+    percentile_contradiction_matrix = side_fact_only_matrix + [{
+        "evidence_id": "W2",
+        "relationship": "contradicts",
+        "subclaim_ids": ["C2"],
+        "verdict_eligible": True,
+    }]
+    assert _overall_verdict(
+        outcomes,
+        percentile_contradiction_matrix,
+        core_subclaim_ids=["C2"],
+    ) == "contradicted"
