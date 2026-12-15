@@ -2276,18 +2276,21 @@ def _insert_verified_inline_citations(
     wording is generated, paraphrased or inferred by this helper.
     """
     spans: dict[int, set[str]] = {}
-    original_ids = set(_extract_citation_ids(answer))
-    assigned_new_ids: set[str] = set()
-
     for claim_key, source_ids in verified_sources_by_claim.items():
-        claim_text = re.sub(
-            r"\[\s*(?:[SW]\d+)(?:\s*,\s*[SW]\d+)*\s*\]",
-            "",
-            str(claim_texts.get(claim_key) or ""),
-        ).strip()
-        if not claim_text or not source_ids:
+        raw_claim = str(claim_texts.get(claim_key) or "").strip()
+        if not raw_claim or not source_ids:
             return None, False
 
+        raw_claim_ids = set(_extract_citation_ids(raw_claim))
+        if raw_claim_ids:
+            # The verifier copied an existing inline marker from the draft.
+            # It is safe to retain only when every copied marker was itself
+            # validated for this exact claim and is present verbatim in the draft.
+            if not raw_claim_ids.issubset(source_ids) or answer.count(raw_claim) != 1:
+                return None, False
+            continue
+
+        claim_text = raw_claim
         positions = []
         search_from = 0
         while True:
@@ -2326,7 +2329,6 @@ def _insert_verified_inline_citations(
         if not all_ids:
             return None, False
         spans.setdefault(end, set()).update(all_ids)
-        assigned_new_ids.update(set(source_ids) - original_ids)
 
     result = answer
     for end, source_ids in sorted(spans.items(), reverse=True):
@@ -2348,7 +2350,7 @@ def _insert_verified_inline_citations(
         )
         result = result[:end] + " [" + ", ".join(ordered_ids) + "]" + result[cursor:]
 
-    return result, bool(assigned_new_ids)
+    return result, bool(spans)
 
 
 def _repair_missing_inline_citations(
