@@ -2786,10 +2786,11 @@ def run_claim_verification(
                 semantic_audit_confirmed_count += 1
                 for row in rows:
                     row["assessment"] = (
-                        f"The exact source quotation passed provenance, metric and scope checks; "
-                        f"a second semantic pass confirmed the '{row['relationship']}' relationship "
-                        "for this subclaim. Study comparability and source interpretation still "
-                        "require human judgement."
+                        f"The assessment model classified this exact passage as "
+                        f"'{row['relationship']}' for this subclaim; a second semantic cross-check "
+                        "confirmed that relationship after exact-quote, metric and named-scope "
+                        "validation. Study comparability and source interpretation still require "
+                        "manual inspection."
                     )
                     row["semantic_audit_status"] = "confirmed"
             else:
