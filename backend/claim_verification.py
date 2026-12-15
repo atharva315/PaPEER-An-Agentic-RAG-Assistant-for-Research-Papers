@@ -9,6 +9,7 @@ The module deliberately separates discovery from assessment:
 """
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Callable
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -2133,7 +2134,6 @@ def run_claim_verification(
     *,
     claim_extraction_llm: Any,
     assessment_llm: Any,
-    semantic_audit_llm: Any | None = None,
     tavily_client_factory: Callable,
     tavily_api_key: str,
     qdrant_search: Callable,
@@ -2142,6 +2142,7 @@ def run_claim_verification(
     document_manifest_builder: Callable,
     group_docs_for_citations: Callable,
     external_manifest_builder: Callable,
+    semantic_audit_llm: Any | None = None,
 ) -> dict:
     user_query = str(
         state.get("original_query")
@@ -2739,7 +2740,7 @@ def run_claim_verification(
                         "Return all_pairs_reviewed=true only when every unique pair_id has one "
                         "decision and no extra pair IDs are returned.\n\n"
                         "Audit candidates JSON:\n"
-                        + __import__("json").dumps(semantic_audit_candidates, ensure_ascii=False)
+                        + json.dumps(semantic_audit_candidates, ensure_ascii=False)
                     ),
                 }])
                 audit_payload = _model_dict(audit_result)
