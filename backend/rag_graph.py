@@ -225,60 +225,54 @@ def _requires_web_only_search(query: str) -> bool:
 
 
 def _is_non_factual_generation_request(query: str) -> bool:
-    """Allow the ungrounded generation route only for bounded creation or transformation."""
+    """Allow ungrounded generation only for user-supplied text transformations or fiction.
+
+    For transformation requests, classify the instruction rather than the text being
+    transformed. The payload may itself contain factual-looking language (for example,
+    a paragraph beginning with 'What is softmax?'); that does not turn translation or
+    proofreading into a request to research those facts.
+    """
     text = re.sub(r"\s+", " ", str(query or "")).strip().lower()
     if not text:
         return False
 
-    # A transformation verb must not bypass evidence retrieval when the same
-    # request also asks for factual research, verification, explanation,
-    # citations, comparisons, statistics or calculations.
-    factual_extension = re.search(
+    factual_intent_pattern = (
         r"\b(?:research|fact[- ]?check|verify|citation|citations|source|sources|evidence|"
         r"explain|explanation|define|definition|compare|comparison|calculate|calculation|"
         r"statistics|facts|historical|history|latest|current|what\s+is|why|"
-        r"how\s+(?:does|do|is|are)|add\s+(?:facts|data|context))\b",
+        r"how\s+(?:does|do|is|are)|add\s+(?:facts|data|context))\b"
+    )
+    # The first colon/newline separates a task instruction from its supplied
+    # payload. Only inspect the instruction when checking for mixed factual work.
+    instruction = re.split(r"[:\\n]", text, maxsplit=1)[0].strip()
+
+    transform_match = re.match(
+        r"^(?:please\\s+)?(?:rewrite|rephrase|paraphrase|translate|proofread|polish|"
+        r"copyedit|format)\\b",
         text,
     )
-    if factual_extension:
-        return False
+    summarize_match = re.match(
+        r"^(?:please\\s+)?(?:summari[sz]e|shorten|condense)\\s+"
+        r"(?:the\\s+following|this\\s+(?:text|passage|paragraph|message|document))\\b",
+        text,
+    )
+    email_match = re.match(
+        r"^(?:please\\s+)?(?:write|draft|compose)\\s+(?:a\\s+|an\\s+)?"
+        r"(?:email|letter|message|reply|dm)\\b",
+        text,
+    )
+    if transform_match or summarize_match or email_match:
+        # Explicitly mixed instructions remain evidence-grounded. Factual-looking
+        # words inside the payload after ':' or a newline are not task instructions.
+        return re.search(factual_intent_pattern, instruction) is None
 
-    # These operations transform user-supplied text rather than answer a
-    # knowledge question. The direct-answer prompt also forbids adding facts.
-    if re.match(
-        r"^(?:please\s+)?(?:rewrite|rephrase|paraphrase|translate|proofread|polish|"
-        r"copyedit|format)\b",
+    creative_match = re.match(
+        r"^(?:please\\s+)?(?:write|compose|create|generate)\\s+"
+        r"(?:a\\s+|an\\s+)?(?:fictional|creative|fiction|poem|story|joke|slogan|"
+        r"birthday\\s+greeting|congratulations\\s+message)\\b",
         text,
-    ):
-        return True
-    if re.match(
-        r"^(?:please\s+)?(?:summari[sz]e|shorten|condense)\s+"
-        r"(?:the\s+following|this\s+(?:text|passage|paragraph|message|document))\b",
-        text,
-    ):
-        return True
-    if re.match(
-        r"^(?:please\s+)?(?:write|draft|compose)\s+(?:a\s+|an\s+)?"
-        r"(?:email|letter|message|reply|dm)\b",
-        text,
-    ):
-        # A writing request that asks for research, analysis or explanation is
-        # factual work and must use evidence rather than the generation route.
-        factual_intent = re.search(
-            r"\b(?:research|report|analysis|overview|guide|tutorial|explain|define|"
-            r"compare|statistics|facts|history|latest|current|benefits|advantages|"
-            r"disadvantages|how\s+does|why\s+does|what\s+is)\b",
-            text,
-        )
-        return factual_intent is None
-    if re.match(
-        r"^(?:please\s+)?(?:write|compose|create|generate)\s+"
-        r"(?:a\s+|an\s+)?(?:fictional|creative|fiction|poem|story|joke|slogan|"
-        r"birthday\s+greeting|congratulations\s+message)\b",
-        text,
-    ):
-        return True
-    return False
+    )
+    return bool(creative_match)
 
 
 def router_node(state: RAGState) -> dict:
@@ -566,14 +560,16 @@ def web_search(
     tool_call_id: Annotated[str, InjectedToolCallId],
     entity_name: str | None = None,
 ) -> list:
-    """Search the live web for current or supplementary information using Tavily."""
+    """Search Tavily and retain bounded source-page text for answer verification."""
     client = TavilyClient(api_key=TAVILY_API_KEY)
-    # Keep the inexpensive default search mode. Quality improvements here are
-    # query targeting, metadata visibility and result hygiene—not extra searches.
+    # Keep Basic search for bounded cost/latency, but request extracted page text.
+    # This aligns ordinary RAG with the fuller evidence already used by /btw and
+    # claim verification, reducing false refusals caused by thin search snippets.
     results = client.search(
         optimized_query,
         max_results=max_results,
         search_depth="basic",
+        include_raw_content="markdown",
     )
     if not results.get("results"):
         return [ToolMessage(content="No web results found.", tool_call_id=tool_call_id)]
@@ -597,9 +593,18 @@ def web_search(
         if not canonical_url or canonical_url in seen_urls:
             continue
 
-        page_content = str(result.get("content") or result.get("snippet") or "").strip()
-        if not page_content:
+        summary_content = str(result.get("content") or result.get("snippet") or "").strip()
+        raw_content = str(result.get("raw_content") or "").strip()
+        if not summary_content and not raw_content:
             continue
+        if raw_content:
+            bounded_raw_content = raw_content[:MAX_TAVILY_RAW_CONTENT_CHARS]
+            page_content = (
+                f"{summary_content}\\n\\n[Extracted source-page content]\\n{bounded_raw_content}"
+                if summary_content else bounded_raw_content
+            )
+        else:
+            page_content = summary_content
 
         title = str(result.get("title") or "Web Result").strip()
         entity_match_method = (
@@ -662,6 +667,9 @@ def web_search(
             "element_type": "Web",
             "search_query": optimized_query,
             "search_depth": "basic",
+            "raw_content_available": bool(raw_content),
+            "raw_content_truncated": len(raw_content) > MAX_TAVILY_RAW_CONTENT_CHARS,
+            "raw_content_chars": min(len(raw_content), MAX_TAVILY_RAW_CONTENT_CHARS),
         }
         if entity_name:
             metadata["entity_name"] = entity_name
@@ -744,6 +752,8 @@ def web_search(
             "retrieved_docs": (current_docs or []) + web_docs + excluded_entity_docs
         }),
     ]
+
+MAX_TAVILY_RAW_CONTENT_CHARS = 12_000
 
 RETRIEVAL_TOOLS = [retrieve_from_vectorstore, web_search]
 RETRIEVAL_TOOL_CHOICE = "auto"
