@@ -8,7 +8,12 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from pydantic import BaseModel
 
 from backend import rag_graph, vector_store
-from backend.models import RelevancyDecision
+from backend.models import (
+    AnswerClaimAssessment,
+    EvidenceCoverageItem,
+    GroundedAnswerAssessment,
+    RelevancyDecision,
+)
 
 
 def _doc(content: str, *, title: str = "Policy Manual", page: int = 7, kind: str = "Text"):
@@ -135,7 +140,22 @@ def test_relevance_check_reviews_more_than_first_three_chunks_and_original_query
     class FakeRelevance:
         def invoke(self, messages):
             captured["prompt"] = messages[-1]["content"]
-            return RelevancyDecision(is_relevant=True, reason="The exact policy rows are present.")
+            return RelevancyDecision(
+                is_relevant=True,
+                reason="The exact policy rows are present.",
+                coverage=[
+                    EvidenceCoverageItem(
+                        requested_part="approval threshold",
+                        status="supported",
+                        reason="The requested amount appears in the table.",
+                    ),
+                    EvidenceCoverageItem(
+                        requested_part="exception conditions",
+                        status="missing",
+                        reason="No exception passage was retrieved.",
+                    ),
+                ],
+            )
 
     monkeypatch.setattr(rag_graph, "relevancy_llm", FakeRelevance())
     docs = [
@@ -152,6 +172,19 @@ def test_relevance_check_reviews_more_than_first_three_chunks_and_original_query
 
     assert result["is_relevant"] is True
     assert result["relevance_reason"] == "The exact policy rows are present."
+    assert result["evidence_coverage"] == [
+        {
+            "requested_part": "approval threshold",
+            "status": "supported",
+            "reason": "The requested amount appears in the table.",
+        },
+        {
+            "requested_part": "exception conditions",
+            "status": "missing",
+            "reason": "No exception passage was retrieved.",
+        },
+    ]
+    assert "one structured coverage item for each part" in rag_graph.RELEVANCY_CHECK_SYSTEM
     assert "What approval applies at exactly ₹50,00,000?" in captured["prompt"]
     assert "The exact requested approval threshold is ₹50,00,000." in captured["prompt"]
 
@@ -273,14 +306,40 @@ def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch)
             yield SimpleNamespace(content="The policy target is ")
             yield SimpleNamespace(content="10% [S1].")
 
+    class FakeGroundingLLM:
+        def invoke(self, messages):
+            captured["grounding_prompt"] = messages[-1]["content"]
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="The policy target is 10% [S1].",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=(
+                            "The L3 performance bonus target is 10% of CTC under the approved compensation policy."
+                        ),
+                    )
+                ],
+            )
+
     monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", FakeGroundingLLM())
     result = rag_graph.generate_answer_node({
         "route": "retrieve",
         "query": "rewritten retrieval phrase",
         "original_query": "What is the L3 bonus target?",
         "is_relevant": True,
+        "evidence_coverage": [
+            {"requested_part": "bonus target", "status": "supported", "reason": "Found in source."}
+        ],
         "rewrite_count": 0,
-        "retrieved_docs": [_doc("L3 performance bonus target: 10% of CTC.", page=6)],
+        "retrieved_docs": [
+            _doc(
+                "The L3 performance bonus target is 10% of CTC under the approved compensation policy.",
+                page=6,
+            )
+        ],
     })
 
     assert result["answer"].startswith("The policy target is 10% [S1].")
@@ -288,6 +347,10 @@ def test_final_answer_uses_original_question_and_source_page_labels(monkeypatch)
     assert "[S1] **Policy Manual**" in result["answer"]
     assert "page 6" in result["answer"]
     assert result["citation_manifest"][0]["citation_id"] == "S1"
+    assert result["answer_grounding_check"]["status"] == "passed"
+    assert result["turn_audit"][0]["answer_grounding_check"]["status"] == "passed"
+    assert "bonus target" in captured["prompt"]
+    assert "The L3 performance bonus target is 10%" in captured["grounding_prompt"]
     assert result["turn_audit"][0]["route"] == "retrieve"
     assert result["turn_audit"][0]["citation_ids_in_answer"] == ["S1"]
     assert result["turn_audit"][0]["missing_inline_citations"] is False
