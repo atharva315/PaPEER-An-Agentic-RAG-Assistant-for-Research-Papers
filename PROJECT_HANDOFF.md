@@ -831,3 +831,29 @@ No Task 3 work changes the ingestion pipeline, ordinary retrieval, Qdrant collec
 Exact quotation validation proves provenance, not semantic entailment. Gemini still proposes whether a passage supports, contradicts or qualifies a subclaim. Study comparability, population, methods, publication status and interpretation require manual source inspection for high-impact claims. Tavily discovery is not exhaustive; missing records or metadata must remain visible as uncertainty.
 
 Do not create a PR or merge to `main` until the owner accepts local and live results.
+
+
+## 18. Live UBE acceptance and fallback metric correction (15 December 2026)
+
+The owner ran the first live GPT-4 / Uniform Bar Examination acceptance question after local validation of the prior feature head. The output was **not fully correct**: the structured claim extractor failed with `GoogleAPIError`, and the local source-sentence fallback retained the original wording "top 10% of test takers" without a structured metric. Because the previous metric-family detector only recognized the literal term "percentile", a Katz et al. quotation reporting approximately 297 scaled points was incorrectly marked as verdict-eligible for C1. The overall verdict was Inconclusive only because the explicitly requested Martínez source had not received an accepted quote-verified assessment. The overall gate worked; the C1 evidence classification did not.
+
+The feature implementation has now been corrected:
+- Percentile/rank detection recognizes `top X%`, `top X percent`, `top decile`, `top tenth` and `top quintile` directly from the subclaim, even when structured claim extraction leaves the metric field empty or calls it a broader "score".
+- The existing evidence alignment gate rejects Katz's scaled-score quotation for a top-10% claim because the quotation does not state a percentile/rank. Equivalent explicit percentile evidence remains eligible when its value aligns.
+- The new regression suite covers both direct wording/metric alignment and the exact live structured-extraction-fallback path.
+
+**Latest code/test head:** `2619d92dd3f7a73adb650fc0a08bdfd930b02907`  
+**Latest automated validation:** GitHub Actions [run #242](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49484736460) passed **137 tests, 2 warnings**. Compile, parser and Qdrant SDK smoke checks also passed.  
+**Local validation boundary:** The owner reported 135 local tests passing on the previous synchronized head `ad39731400283bb22b576ab62b0a2b278f0780ee`. The two new regression tests and their implementation fix have not yet been run in the owner's Windows environment. Pull the current feature branch, then rerun the full local suite before repeating the live UBE question.
+
+### Required next acceptance
+
+1. Inspect `git status --short --branch` and confirm the working tree is clean before fast-forwarding the feature branch.
+2. Pull with `git pull --ff-only origin feature/claim-verification-redesign`; do not switch to or merge into `main`.
+3. Run `uv run --no-sync pytest -q tests/` and confirm all 137 tests pass locally.
+4. Repeat the same GPT-4 / UBE question in the existing chat that already has the GPT-4 Technical Report indexed. Do not create a new session or re-upload the paper.
+5. Confirm Katz's 297-point quotation is source-quote-verified but **not verdict-eligible** for the top-10%/percentile subclaim; C1 must not be Supported from that quotation.
+6. Confirm Martínez is assessed from a verbatim quote found in its actual extracted page text, or explicitly remains retrieved-but-not-assessed / not verdict-eligible. If the explicitly requested Martínez study remains incomplete, the overall verdict must remain Inconclusive with a visible limitation.
+7. Inspect the same Graph State/audit fields listed in Task 3, and manually review actual source URLs, cohort definitions, grading methods and comparability.
+
+This remains a feature-only correction. `main`, existing Qdrant collections/vectors/point IDs, SQLite sessions/checkpoints, credentials, ingestion and ordinary retrieval have not been modified. The feature branch has not been merged; keep it separate until local and live acceptance is complete and its divergence from `main` is reconciled safely. See `CLAIM_VERIFICATION_DESIGN.md` section 17 for the root-cause details and regression criteria.
