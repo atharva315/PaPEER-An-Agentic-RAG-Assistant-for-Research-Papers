@@ -856,6 +856,18 @@ def test_inconclusive_claim_answer_distinguishes_discovery_records_from_assessed
                 "Katz et al.: GPT-4 passes the bar exam",
                 "Martínez: Re-evaluating GPT-4's bar exam performance",
             ],
+            "requested_study_coverage": [
+                {
+                    "target": "Katz et al.: GPT-4 passes the bar exam",
+                    "status": "search_record_only_no_page_text",
+                    "matched_source_titles": ["GPT-4 Passes the Bar Exam - Google Books"],
+                },
+                {
+                    "target": "Martínez: Re-evaluating GPT-4's bar exam performance",
+                    "status": "assessed_and_verdict_eligible",
+                    "matched_source_titles": ["Re-evaluating GPT-4's bar exam performance"],
+                },
+            ],
         },
         "verification_results": [
             {
@@ -887,6 +899,9 @@ def test_inconclusive_claim_answer_distinguishes_discovery_records_from_assessed
     assert "Katz et al.: GPT-4 passes the bar exam" in result["answer"]
     assert "Martínez: Re-evaluating GPT-4's bar exam performance" in result["answer"]
     assert "not retrieval or assessment of every named work" in result["answer"]
+    assert "Katz et al.: GPT-4 passes the bar exam**: catalogue/search record found" in result["answer"]
+    assert "Martínez: Re-evaluating GPT-4's bar exam performance**: assessed with quote-verified, verdict-eligible evidence" in result["answer"]
+    assert "GPT-4 Passes the Bar Exam - Google Books" in result["answer"]
     assert "### Verification source map" in result["answer"]
     assert [item["citation_id"] for item in result["citation_manifest"]] == ["W1", "W2"]
     assert audit["route"] == "verify_claim"
