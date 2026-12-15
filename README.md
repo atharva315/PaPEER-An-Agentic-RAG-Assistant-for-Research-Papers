@@ -2,11 +2,13 @@
 
 **PaPEER** is a personal, multi-session research assistant for uploading papers, asking evidence-grounded questions, exploring current web sources and checking research claims against later evidence.
 
-**Technical documentation:** [Project handoff](PROJECT_HANDOFF.md) · [Hallucination controls and acceptance](HALLUCINATION_CONTROL.md) · [Prompt quality and validation](PROMPT_QUALITY.md) · [Document ingestion](DOCUMENT_INGESTION.md) · [Retrieval and answer quality](RETRIEVAL_ANSWER_QUALITY.md) · [Citation and graph-state traceability](CITATION_GRAPH_STATE_TRACEABILITY.md) · [Claim-verification design](CLAIM_VERIFICATION_DESIGN.md) · [Next-phase roadmap](NEXT_PHASE_ROADMAP.md) · [Docker guide](DOCKER_GUIDE.md)
+**Technical documentation:** [Project handoff](PROJECT_HANDOFF.md) · [Hallucination controls and acceptance](HALLUCINATION_CONTROL.md) · [Final RAG reliability pass](FINAL_RELIABILITY_FIX.md) · [Prompt quality and validation](PROMPT_QUALITY.md) · [Document ingestion](DOCUMENT_INGESTION.md) · [Retrieval and answer quality](RETRIEVAL_ANSWER_QUALITY.md) · [Citation and graph-state traceability](CITATION_GRAPH_STATE_TRACEABILITY.md) · [Claim-verification design](CLAIM_VERIFICATION_DESIGN.md) · [Next-phase roadmap](NEXT_PHASE_ROADMAP.md) · [Docker guide](DOCKER_GUIDE.md)
 
 ## Current project status — 15 December 2026
 
 All agreed implementation milestones through the hallucination-control improvement are merged into `main`.
+
+**Final reliability pass:** additional fixes are under review on `feature/final-rag-reliability` in [draft PR #17](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/17). These include bounded re-verification after a failed draft, richer bounded Tavily page context, adaptive source-scoped Qdrant candidates, and improved direct-transformation classification. The branch is **not merged**. Full CI and live acceptance for Qdrant retrieval, Tavily retrieval, claim verification and direct-answer transformations must pass before merge or deployment. See [FINAL_RELIABILITY_FIX.md](FINAL_RELIABILITY_FIX.md).
 
 | Milestone | Status | Merge |
 |---|---|---|
