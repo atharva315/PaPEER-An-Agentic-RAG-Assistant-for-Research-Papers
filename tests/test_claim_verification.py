@@ -7,6 +7,7 @@ from langchain_core.documents import Document
 from backend import rag_graph
 from backend.claim_verification import (
     _is_verifiable_evidence_excerpt,
+    _metric_evidence_alignment_reason,
     _normalise_search_batches,
     _canonical_identifier,
     _source_identity,
@@ -218,6 +219,8 @@ def _model_evidence(
     subclaim_ids=None,
     directness="direct",
     study_design="experimental",
+    population_excerpt="",
+    methodology_excerpt="",
 ):
     return {
         "evidence_id": evidence_id,
@@ -226,6 +229,8 @@ def _model_evidence(
         "subclaim_ids": ["C1", "C2"] if subclaim_ids is None else subclaim_ids,
         "evidence_excerpt": quote,
         "assessment": "This model-supplied explanation must never be displayed as verified evidence.",
+        "population_excerpt": population_excerpt,
+        "methodology_excerpt": methodology_excerpt,
         "study_design": study_design,
     }
 
@@ -1629,3 +1634,163 @@ def test_merged_study_prefers_a_url_that_supplied_quote_verifiable_page_text():
     assert results[0]["source_content_urls"] == [
         "https://repository.example.edu/full-text/study"
     ]
+
+
+
+def test_metric_alignment_rejects_scaled_score_as_percentile_evidence():
+    subclaim = (
+        "GPT-4 achieved approximately the 90th percentile on the Uniform Bar Examination."
+    )
+    scaled_score_quote = (
+        "GPT-4 scores approximately 297 points, significantly in excess of the passing "
+        "threshold for all UBE jurisdictions."
+    )
+    percentile_quote = (
+        "GPT-4 achieved approximately the 90th percentile on the Uniform Bar Examination."
+    )
+    top_decile_quote = (
+        "GPT-4 ranked in the top 10% of examinees on the Uniform Bar Examination."
+    )
+    different_percentile_quote = (
+        "GPT-4 achieved approximately the 80th percentile on the Uniform Bar Examination."
+    )
+
+    assert _metric_evidence_alignment_reason(
+        "percentile", subclaim, scaled_score_quote, "supports"
+    ) is not None
+    assert _metric_evidence_alignment_reason(
+        "percentile", subclaim, percentile_quote, "supports"
+    ) is None
+    assert _metric_evidence_alignment_reason(
+        "percentile", subclaim, top_decile_quote, "supports"
+    ) is None
+    assert _metric_evidence_alignment_reason(
+        "percentile", subclaim, different_percentile_quote, "supports"
+    ) is not None
+    # A separate subclaim about whether the exam was taken is not a percentile claim.
+    assert _metric_evidence_alignment_reason(
+        "percentile",
+        "GPT-4 was evaluated on the Uniform Bar Examination.",
+        scaled_score_quote,
+        "supports",
+    ) is None
+
+
+def test_bar_exam_verdict_cannot_be_supported_by_scaled_score_or_incomplete_named_study_comparison():
+    from langchain_core.documents import Document
+
+    claim = (
+        "GPT-4 achieved approximately the 90th percentile on the Uniform Bar Examination."
+    )
+    original_document = Document(
+        page_content=(
+            "GPT-4 Technical Report. arXiv:2303.08774. "
+            + claim
+        ),
+        metadata={
+            "title": "GPT-4 Technical Report",
+            "source": "gpt-4-technical-report.pdf",
+            "page_number": 1,
+            "section_title": "Abstract",
+            "element_type": "Text",
+            "chunk_index": 0,
+        },
+    )
+    scope = {
+        "claim_found": True,
+        "claim_text": claim,
+        "paper_title": "GPT-4 Technical Report",
+        "paper_identifiers": ["arXiv:2303.08774"],
+        "dataset": "Uniform Bar Examination",
+        "model_or_method": "GPT-4",
+        "metric": "percentile",
+        "baseline_or_comparator": None,
+        "conditions": None,
+        "time_scope": None,
+        "original_source_excerpt": claim,
+        "subclaims": [
+            {
+                "id": "C1",
+                "text": "GPT-4 was evaluated on the Uniform Bar Examination.",
+            },
+            {"id": "C2", "text": claim},
+        ],
+    }
+    score_quote = (
+        "GPT-4 scores approximately 297 points, significantly in excess of the passing "
+        "threshold for all UBE jurisdictions."
+    )
+    population_quote = (
+        "The comparison sample consisted of 2,000 examinees who completed the Uniform Bar "
+        "Examination in the same administration."
+    )
+    method_quote = (
+        "The examination was scored under the Uniform Bar Examination's scaled scoring system."
+    )
+    katz_content = " ".join([score_quote, population_quote, method_quote])
+    search_results = [
+        {
+            "title": (
+                "GPT-4 Passes the Bar Exam by Daniel Martin Katz, Michael James Bommarito, "
+                "Shang Gao, Pablo Arredondo :: SSRN"
+            ),
+            "url": "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4389233",
+            "content": "Primary study reporting a scaled UBE score.",
+            "raw_content": katz_content,
+            "published_date": "2023-03-29",
+        },
+        {
+            "title": "Re-Evaluating GPT-4's Bar Exam Performance",
+            "url": "https://law-ai.org/re-evaluating-gpt-4s-bar-exam-performance",
+            "content": "A reassessment of GPT-4's bar-exam percentile estimate.",
+            "raw_content": (
+                "This study re-evaluates the GPT-4 bar exam performance using a different "
+                "test-taker comparison population and discusses grading assumptions."
+            ),
+            "published_date": "2023-04-28",
+        },
+    ]
+    user_query = (
+        "Verify this claim from arXiv:2303.08774: GPT-4 achieved approximately the 90th "
+        "percentile on the Uniform Bar Examination. Compare the findings of independent "
+        'studies, particularly Katz et al., "GPT-4 passes the bar exam", and Martínez, '
+        '"Re-evaluating GPT-4\'s bar exam performance". Distinguish the reported scaled '
+        "score from percentile performance, compare test-taker populations and grading "
+        "methodologies, and determine whether the 90th-percentile claim is supported."
+    )
+    result, _ = _run(
+        scope=scope,
+        qdrant_docs=[original_document],
+        available_documents=["GPT-4 Technical Report"],
+        user_query=user_query,
+        search_results=search_results,
+        assessments=[
+            _model_evidence(
+                "W1",
+                relationship="supports",
+                quote=score_quote,
+                subclaim_ids=["C1", "C2"],
+                population_excerpt=population_quote,
+                methodology_excerpt=method_quote,
+            )
+        ],
+    )
+
+    katz_percentile = next(
+        item for item in result["claim_evidence_matrix"]
+        if item["evidence_id"] == "W1" and item.get("subclaim_ids") == ["C2"]
+    )
+    assert katz_percentile["quote_verified"] is True
+    assert katz_percentile["verdict_eligible"] is False
+    assert "scaled exam score is not" in katz_percentile["verdict_eligibility_reason"]
+    assert katz_percentile["population_excerpt"] == population_quote
+    assert katz_percentile["methodology_excerpt"] == method_quote
+
+    coverage = {
+        item["target"].split(":")[0]: item
+        for item in result["claim_coverage"]["requested_study_coverage"]
+    }
+    assert coverage["Katz et al."]["status"] == "quote_verified_but_not_verdict_eligible"
+    assert coverage["Martínez"]["status"] == "page_text_retrieved_but_no_quote_verified_assessment"
+    assert result["claim_verdict_code"] == "inconclusive"
+    assert result["claim_coverage"]["verdict_gating_reasons"]
