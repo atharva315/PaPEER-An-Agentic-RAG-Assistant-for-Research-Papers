@@ -546,7 +546,7 @@ def test_direct_answer_uses_original_question(monkeypatch):
     assert captured["messages"][0]["role"] == "system"
     assert "writing and text-transformation assistant" in captured["system_prompt"]
     assert "use only facts supplied in the conversation" in captured["system_prompt"]
-    assert "Do not claim to have searched the web" in captured["system_prompt"]
+    assert "Never claim to have searched the web" in captured["system_prompt"]
     audit = result["turn_audit"][0]
     assert audit["route"] == "direct_answer"
     assert audit["citation_manifest"] == []
