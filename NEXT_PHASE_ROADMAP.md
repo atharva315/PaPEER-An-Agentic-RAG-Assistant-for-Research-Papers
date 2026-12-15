@@ -95,7 +95,7 @@ The fix has automated coverage and post-merge CI is green (**181 passed, 2 warni
 10. Use existing sessions and Qdrant data for live tests. Do not re-upload already-indexed papers just to test retrieval.
 11. Update relevant documentation, review the diff, open a PR, wait for CI and merge only after owner acceptance.
 
-## 7. Protected local and remote state
+## 8. Protected local and remote state
 
 Never overwrite/delete these as part of branch synchronization or routine feature work:
 
