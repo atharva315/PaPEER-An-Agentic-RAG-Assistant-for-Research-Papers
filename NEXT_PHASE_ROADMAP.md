@@ -11,7 +11,7 @@ This file is the handoff for the next PaPEER improvement cycle. It records what 
 
 ## 2. Current merged baseline
 
-All work through Task 3 is merged into main:
+All work through the prompt-quality improvement is merged into main:
 
 | Workstream | Status | Reference |
 |---|---|---|
