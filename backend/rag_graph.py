@@ -1937,6 +1937,22 @@ def generate_answer_node(state: RAGState) -> dict:
                 + "; ".join(requested_study_targets)
                 + ". This confirms search targeting only, not retrieval or assessment of every named work."
             )
+        requested_study_status_labels = {
+            "not_found": "not found in the returned search results",
+            "search_record_only_no_page_text": "catalogue/search record found, but no source-page text was retrieved",
+            "page_text_retrieved_but_no_quote_verified_assessment": "page text retrieved, but no exact quote-verified assessment was accepted",
+            "quote_verified_but_not_verdict_eligible": "quotation verified, but the source was not eligible to determine the verdict",
+            "assessed_and_verdict_eligible": "assessed with quote-verified, verdict-eligible evidence",
+        }
+        for item in (coverage.get("requested_study_coverage") or [])[:6]:
+            target = str(item.get("target") or "Unnamed study")
+            status = requested_study_status_labels.get(
+                str(item.get("status") or ""),
+                str(item.get("status") or "status not recorded").replace("_", " "),
+            )
+            source_titles = list(item.get("matched_source_titles") or [])
+            detail = f"; matched record(s): {', '.join(source_titles[:2])}" if source_titles else ""
+            answer_parts.append(f"- Named study coverage — **{target}**: {status}{detail}.")
         for limitation in (state.get("claim_model_limitations") or [])[:4]:
             answer_parts.append(f"- Assessment limitation: {limitation}")
 
