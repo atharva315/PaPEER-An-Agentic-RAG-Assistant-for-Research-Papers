@@ -1,6 +1,6 @@
 # PaPEER — Claim Verification Redesign (Task 3)
 
-**Status:** Task 3 redesign plus the general source-selection, source-grounded extraction fallback and Tavily retrieval refinement are implemented on this feature branch. Latest-head GitHub Actions run [#192](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49384198159) passed **121 tests, 2 warnings** at `578c313073ca66c0e6677b33f3dcd62e1b6f9810`. This supersedes run #181 (116 tests). The added tests cover retrieval of the relevant paper from mixed uploaded documents, conservative extraction when Gemini structured extraction fails, ambiguous-source refusal, publisher/repository mirror filtering and accurate retrieval trace labels. Owner local/live validation is pending.  
+**Status:** Task 3 now includes general source selection, source-grounded extraction fallback, named-study discovery and duplicate-source consolidation. Latest-head GitHub Actions run [#205](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49471673706) passed **126 tests, 2 warnings** at code/test head `0a0b09bd246437f8b2ab67b6a530a5607c01a198`. Owner local/live acceptance remains pending.  
 **Branch:** \`feature/claim-verification-redesign\`  
 **Base:** Task 2 merge commit \`28d7c7006bd1c588cad143c1a75cad101abd98a9\`  
 **Scope:** Claim-verification route only. This design does not replace ordinary RAG retrieval, ingestion, main-chat streaming or persistence.
@@ -307,3 +307,28 @@ The same outputs still identified two general failure modes worth addressing:
 GitHub Actions run [#192](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49384198159) passed **121 tests, 2 warnings**. The latest test cases verify source ranking with several uploaded documents, rejection of ambiguous matches, fallback after a mocked extraction-provider failure, preservation of the verbatim source sentence, broad interrogative fallback, publisher/university mirror removal and retrieval trace semantics.
 
 This remains mocked CI. Live acceptance against the owner's Gemini, Tavily and Qdrant accounts is still required. The local Windows checkout has not yet been safely synchronized because the screenshot showed unresolved merge conflicts in three documentation files. Do not run `git pull`, `git reset` or `git clean` until those conflicts have been backed up and the current merge/rebase state has been identified.
+
+## 14. Named-study discovery and duplicate-source consolidation (15 December 2026)
+
+### Observed problem
+
+The GPT-4 test showed ten separate evidence-matrix rows for different chunks/pages of the same uploaded technical report. These are useful locations, but not ten independent sources. The answer retrieved a Martínez repository record but did not retrieve/assess the explicitly named Katz et al. study. Different URLs for the same Martínez study (MIT DSpace, Institute for Law & AI, SSRN) also risked being counted separately.
+
+### Changes implemented
+
+1. One uploaded paper is now one claim-verification source record. Evidence from its retrieved pages/chunks is consolidated by stable identity (DOI/arXiv, canonical source URL, or file identity). All original citation IDs, page/section locations and chunk indexes are retained in source_locations, source_pages, source_sections and source_citation_ids. The source map displays the paper once while preserving its page provenance.
+2. External copies of the same named study are consolidated. Canonical DOI/arXiv identities take priority; otherwise sufficiently distinctive exact normalized titles are used across different URLs. Known repository, publisher and SSRN author-byline suffixes are normalized. This is exact matching, not fuzzy title similarity. Contributing URLs remain attached to the consolidated record.
+3. Quoted study titles and preceding author names are extracted from the question and carried into the claim scope, assessment prompt and coverage. The prompt asks the assessment model to consider named works separately, not to treat repository copies as independent studies, and to say when a named work was not retrieved/assessed.
+4. The four existing Tavily Basic calls are retained. When several named studies are provided, separate targets are assigned to the independent-reproduction and critical/qualifying searches; the subsequent-work search contains all targets. No additional call or provider is introduced.
+5. The final answer distinguishes named studies included in the search plan from studies actually retrieved or assessed. Being named in a query is not evidence that the study was inspected.
+6. Source-level deduplication does not collapse distinct source/subclaim relationships. One study may support C1 and contradict C2. Identical duplicate assessments for the same source/subclaim are deduplicated; conflicting classifications for the same pair remain ambiguous and excluded.
+
+### Automated validation
+
+GitHub Actions run [#205](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49471673706) passed **126 tests, 2 warnings** at 0a0b09bd246437f8b2ab67b6a530a5607c01a198. Mocked tests cover named-study extraction, separate search slots, assessment/coverage wiring, cross-URL copies of one study, one source record for multiple uploaded pages, and preservation of page locations in the source map.
+
+CI does not guarantee Tavily will return every named paper in a live run. Live acceptance must confirm whether Katz and Martínez are retrieved, whether their quotations are verifiable against source-page content, and whether each is assessed independently. Never count a search target as a retrieved source.
+
+### Local acceptance boundary
+
+The Windows checkout previously showed an unfinished merge with three documentation files marked UU, and its HEAD was older than the remote feature branch. Back up those files and safely abort the unfinished merge before pulling. Preserve .env, session/checkpoint/ingestion SQLite files and WAL/SHM, caches, assets, session/thread IDs and all Qdrant collections. Do not use git reset --hard or git clean. Run the full local suite and repeat the same GPT-4 bar-exam question. Merge Task 3 only after local behavior and evidence are accepted.
