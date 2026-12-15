@@ -244,21 +244,21 @@ def _is_non_factual_generation_request(query: str) -> bool:
     )
     # The first colon/newline separates a task instruction from its supplied
     # payload. Only inspect the instruction when checking for mixed factual work.
-    instruction = re.split(r"[:\\n]", text, maxsplit=1)[0].strip()
+    instruction = re.split(r"[:\n]", text, maxsplit=1)[0].strip()
 
     transform_match = re.match(
-        r"^(?:please\\s+)?(?:rewrite|rephrase|paraphrase|translate|proofread|polish|"
-        r"copyedit|format)\\b",
+        r"^(?:please\s+)?(?:rewrite|rephrase|paraphrase|translate|proofread|polish|"
+        r"copyedit|format)\b",
         text,
     )
     summarize_match = re.match(
-        r"^(?:please\\s+)?(?:summari[sz]e|shorten|condense)\\s+"
-        r"(?:the\\s+following|this\\s+(?:text|passage|paragraph|message|document))\\b",
+        r"^(?:please\s+)?(?:summari[sz]e|shorten|condense)\s+"
+        r"(?:the\s+following|this\s+(?:text|passage|paragraph|message|document))\b",
         text,
     )
     email_match = re.match(
-        r"^(?:please\\s+)?(?:write|draft|compose)\\s+(?:a\\s+|an\\s+)?"
-        r"(?:email|letter|message|reply|dm)\\b",
+        r"^(?:please\s+)?(?:write|draft|compose)\s+(?:a\s+|an\s+)?"
+        r"(?:email|letter|message|reply|dm)\b",
         text,
     )
     if transform_match or summarize_match or email_match:
@@ -267,9 +267,9 @@ def _is_non_factual_generation_request(query: str) -> bool:
         return re.search(factual_intent_pattern, instruction) is None
 
     creative_match = re.match(
-        r"^(?:please\\s+)?(?:write|compose|create|generate)\\s+"
-        r"(?:a\\s+|an\\s+)?(?:fictional|creative|fiction|poem|story|joke|slogan|"
-        r"birthday\\s+greeting|congratulations\\s+message)\\b",
+        r"^(?:please\s+)?(?:write|compose|create|generate)\s+"
+        r"(?:a\s+|an\s+)?(?:fictional|creative|fiction|poem|story|joke|slogan|"
+        r"birthday\s+greeting|congratulations\s+message)\b",
         text,
     )
     return bool(creative_match)
