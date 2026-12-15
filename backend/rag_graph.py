@@ -2702,6 +2702,9 @@ def generate_answer_node(state: RAGState) -> dict:
                 if not check.get("passed") and check.get("status") != "verifier_unavailable":
                     initial_failure_reasons = list(check.get("failure_reasons") or [])
                     repair_attempted = True
+                    _emit_chat_status(
+                        "Refining the answer against the retrieved evidence before showing it…"
+                    )
                     repair_prompt = (
                         f"Original user question:\n{query}\n\n"
                         f"Pre-answer evidence coverage:\n{json.dumps(coverage, ensure_ascii=False)}\n\n"
