@@ -5,7 +5,7 @@
 **Feature branch (historical):** `feature/hallucination-reduction` (merged; do not restart this branch).  
 **Checkpoint date:** 15 December 2026.  
 **Post-merge CI:** [GitHub Actions run #49568406577](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49568406577) passed **181 tests, 2 warnings** in 3.68 seconds.  
-**Local synchronization:** The owner supplied terminal output showing local `main` at the merge commit above, tracking `origin/main`, with a clean `git status --short --branch`. This confirms Git synchronization; a separate local full-suite run on this post-merge SHA has not been reported.
+**Local synchronization at code merge:** The owner supplied terminal output showing local `main` at the merge commit above, tracking `origin/main`, with a clean `git status --short --branch`. Documentation-only commits were later added directly to remote `main`; the local folder needs a safe fast-forward pull to receive those docs. A separate local full-suite run on the code merge SHA has not been reported.
 
 This document records the current implementation, its safety boundaries, the observed false-refusal issue and the next live-acceptance step. It does not claim that hallucinations are eliminated.
 
@@ -222,7 +222,7 @@ Never use `git clean`, `git reset --hard`, force-pushes, destructive local clean
 
 Read `README.md`, `PROJECT_HANDOFF.md`, `NEXT_PHASE_ROADMAP.md`, `HALLUCINATION_CONTROL.md`, `PROMPT_QUALITY.md`, `CITATION_GRAPH_STATE_TRACEABILITY.md`, `CLAIM_VERIFICATION_DESIGN.md`, `RETRIEVAL_ANSWER_QUALITY.md`, `DOCUMENT_INGESTION.md` and `DOCKER_GUIDE.md`.
 
-Start from verified `main` commit `465579160a862d892c38acb0cb54e9520cecd161`. The owner confirmed the local Windows folder `C:\\PaPEER\\rag-papeer-project-main` is on `main`, clean and synchronized with `origin/main` at that commit. Post-merge CI passed 181 tests with 2 warnings.
+The code merge commit is `465579160a862d892c38acb0cb54e9520cecd161`; documentation-only commits have since advanced remote `main`. First fetch and inspect the local tree, then fast-forward a clean local `main` to the latest `origin/main`. The owner previously confirmed the local Windows folder was clean and synchronized at the code merge commit. Post-merge CI passed 181 tests with 2 warnings.
 
 **The immediate unfinished item is not another implementation feature:** rerun the four live acceptance questions in Section 7 against the citation-assignment fix now on main. Examine the full answer, source map, Latest Graph State failure reasons and latency. Do not re-upload existing documents, reset sessions or recreate Qdrant collections. After those results are reviewed, the owner will choose the next improvement scope. Do not independently invent or start a new feature.
 
