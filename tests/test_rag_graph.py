@@ -1427,6 +1427,19 @@ def test_numeric_fact_tokens_cover_integers_units_currencies_and_dates():
     assert ("NUMBER", "2025") in tokens
 
 
+def test_date_fact_tokens_preserve_date_order_and_normalize_month_names():
+    iso_date = rag_graph._numeric_fact_tokens("The event occurred on 2026-12-15.")
+    named_date = rag_graph._numeric_fact_tokens("The event occurred on 15 Dec 2026.")
+    ambiguous_date = rag_graph._numeric_fact_tokens("The event occurred on 03/04/2026.")
+    unambiguous_numeric_date = rag_graph._numeric_fact_tokens("The event occurred on 04/15/2026.")
+
+    assert ("DATE", "2026-12-15") in iso_date
+    assert ("DATE", "2026-12-15") in named_date
+    assert ("DATE_AMBIGUOUS", "03/04/2026") in ambiguous_date
+    assert ("DATE", "2026-04-15") in unambiguous_numeric_date
+    assert not ({"DATE", "2026-03-04"} & {token for unit, token in ambiguous_date if unit == "DATE"})
+
+
 def test_grounded_answer_validation_accepts_source_backed_arithmetic(monkeypatch):
     quote = "Total revenue was ₹500 across 4 regions during the quarter."
     document = _doc(quote, title="Quarterly Report")
