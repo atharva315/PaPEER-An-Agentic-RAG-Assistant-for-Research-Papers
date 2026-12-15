@@ -24,7 +24,6 @@ COPY backend/ backend/
 COPY documents/ documents/
 COPY app.py .
 COPY evaluate.py .
-COPY main.py .
 COPY goldens.json .
 
 EXPOSE 8501

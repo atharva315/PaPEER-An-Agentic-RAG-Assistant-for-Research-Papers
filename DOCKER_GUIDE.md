@@ -2,6 +2,10 @@
 
 Replace placeholders with your own image name and Docker Hub account before running commands.
 
+## Host prerequisites
+
+Install Docker Engine on the build host and on the Ubuntu EC2 host before running the commands below. Use the official installation instructions for the host's operating system: [Docker Engine installation](https://docs.docker.com/engine/install/). Verify the daemon is available with \`docker version\` and test the installation with \`sudo docker run hello-world\` on a Linux host.
+
 ## 1. Build the image
 
     docker build -t papeer .
