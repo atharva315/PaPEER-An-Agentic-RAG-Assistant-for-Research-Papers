@@ -39,7 +39,8 @@ def test_relevance_prompt_accepts_partial_support_but_names_unanswered_parts():
     prompt = rag_graph.RELEVANCY_CHECK_SYSTEM
 
     assert "at least one material part" in prompt
-    assert "state which requested parts are supported" in prompt
+    assert "Identify each material fact or sub-question requested" in prompt
+    assert "one coverage item for each" in prompt
     assert "Do not mark the entire question fully answered" in prompt
     assert "retrieval score" in prompt
 
