@@ -166,7 +166,7 @@ def _metric_evidence_alignment_reason(
         if family == "percentile":
             return (
                 "The exact quotation reports a score or point total but does not state a percentile/rank. "
-                "A scaled exam score is not, by itself, evidence of a 90th-percentile result."
+                "A scaled exam score is not, by itself, evidence of the percentile asserted by this subclaim."
             )
         return (
             f"The exact quotation does not report the '{family}' metric asserted by this subclaim."
@@ -1747,7 +1747,11 @@ def _assessment_prompt(scope: dict, evidence_records: list[dict]) -> str:
         "CRITICAL QUOTE RULE: evidence_excerpt must be a verbatim, contiguous quotation copied "
         "from that source's supplied passage. Use a short 8-35 word excerpt. If no exact passage "
         "supports your assessment, leave evidence_excerpt empty and do not make a direct claim.\n"
-        "For each source, optionally provide population_excerpt and methodology_excerpt. Each must "
+        "For percentile/rank subclaims, a scaled score or raw point total alone is not a percentile. "
+         "The exact evidence_excerpt must state the percentile/rank or an explicit top/bottom proportion "
+         "against examinees. Do not infer percentile standing from a passing threshold or a scaled score. "
+         "Apply the same rule to comparisons across different test-taker populations.\n"
+         "For each source, optionally provide population_excerpt and methodology_excerpt. Each must "
         "be an exact contiguous 8-60 word quotation from the same supplied passage. Use population_excerpt "
         "for the tested cohort, test-taker population, sample size or participant selection. Use "
         "methodology_excerpt for the exam/version, scoring or grading rubric, standard-setting, "
