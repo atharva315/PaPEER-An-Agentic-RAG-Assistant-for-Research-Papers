@@ -525,6 +525,8 @@ if prompt := st.chat_input("Ask about your papers, verify a claim, or search the
             "original_query": prompt,
             "query": prompt,
             "route": None,
+            "web_only_mode": False,
+            "web_grounding_mode": False,
             "retrieved_docs": [],
             "retrieval_attempts": 0,
             "claim_verdict": None,
