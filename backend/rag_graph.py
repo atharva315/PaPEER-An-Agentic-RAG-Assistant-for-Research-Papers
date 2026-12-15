@@ -1861,38 +1861,116 @@ def generate_answer_node(state: RAGState) -> dict:
         evidence_matrix = state.get("claim_evidence_matrix") or []
         answer_parts.extend(["", "**Evidence matrix**", ""])
         if evidence_matrix:
-            for item in evidence_matrix[:12]:
-                evidence_id = str(item.get("evidence_id") or "")
+            # One external work can be assessed against several subclaims. Render
+            # one source entry, with its separate subclaim decisions nested below,
+            # instead of making one study look like several independent sources.
+            grouped_evidence: dict[str, list[dict]] = {}
+            for index, item in enumerate(evidence_matrix[:12]):
+                evidence_id = str(item.get("evidence_id") or f"unmapped-{index}")
+                grouped_evidence.setdefault(evidence_id, []).append(item)
+
+            for evidence_id, source_rows in grouped_evidence.items():
+                first = source_rows[0]
                 citation = f" [{evidence_id}]" if evidence_id else ""
-                title = item.get("title") or "Untitled source"
-                relation = str(item.get("relationship") or "not_assessed").replace("_", " ")
-                directness = str(item.get("directness") or "unknown")
-                study_design = str(item.get("study_design") or "unknown").replace("_", " ")
-                source_type = item.get("publication_source_type") or item.get("source_kind") or "source type unknown"
-                date = item.get("published_date")
+                title = first.get("title") or "Untitled source"
+                relations = list(dict.fromkeys(
+                    str(item.get("relationship") or "not_assessed").replace("_", " ")
+                    for item in source_rows
+                ))
+                if len(relations) == 1:
+                    relation_text = relations[0]
+                else:
+                    relation_text = "; ".join(
+                        f"{', '.join(item.get('subclaim_ids') or ['unmapped'])}: "
+                        f"{str(item.get('relationship') or 'not_assessed').replace('_', ' ')}"
+                        for item in source_rows
+                    )
+                directness_values = list(dict.fromkeys(
+                    str(item.get("directness") or "unknown") for item in source_rows
+                ))
+                directness = directness_values[0] if len(directness_values) == 1 else "varies by subclaim"
+                study_design_values = list(dict.fromkeys(
+                    str(item.get("study_design") or "unknown").replace("_", " ")
+                    for item in source_rows
+                ))
+                study_design = study_design_values[0] if len(study_design_values) == 1 else "varies by subclaim"
+                source_type = first.get("publication_source_type") or first.get("source_kind") or "source type unknown"
+                date = first.get("published_date")
                 date_text = f"; Tavily-reported date: {date}" if date else ""
-                subclaims = ", ".join(item.get("subclaim_ids") or [])
-                scope_text = f"; subclaims: {subclaims}" if subclaims else ""
-                if item.get("verdict_eligible") is True:
+                all_subclaims = list(dict.fromkeys(
+                    subclaim_id
+                    for item in source_rows
+                    for subclaim_id in (item.get("subclaim_ids") or [])
+                ))
+                scope_text = f"; subclaims: {', '.join(all_subclaims)}" if all_subclaims else ""
+
+                eligibility_details = []
+                for item in source_rows:
+                    ids = ", ".join(item.get("subclaim_ids") or []) or "unmapped"
+                    if item.get("verdict_eligible") is True:
+                        eligibility_details.append(f"{ids} counted in verdict")
+                    else:
+                        reason = str(item.get("verdict_eligibility_reason") or "not eligible")
+                        eligibility_details.append(f"{ids} excluded: {reason}")
+                if all(item.get("verdict_eligible") is True for item in source_rows):
                     eligibility_text = "; counted in verdict"
-                elif item.get("quote_verified"):
-                    eligibility_text = "; context only, not counted in verdict"
+                elif any(item.get("verdict_eligible") is True for item in source_rows):
+                    eligibility_text = "; some subclaim assessments counted in verdict"
                 else:
                     eligibility_text = "; not verdict-eligible"
+
                 answer_parts.append(
-                    f"- **{title}**{citation} — **model-assessed relationship: {relation}** "
+                    f"- **{title}**{citation} — **model-assessed relationship: {relation_text}** "
                     f"(model-assessed directness: {directness}; model-assessed study design: "
                     f"{study_design}; {source_type}{date_text}{scope_text}{eligibility_text})."
                 )
-                excerpt = item.get("evidence_excerpt")
-                if item.get("quote_verified") and excerpt:
-                    answer_parts.append(f'  > "{excerpt}"')
-                elif item.get("relationship") == "unverified":
-                    answer_parts.append("  > No verifiable verbatim passage was returned for this assessment.")
-                if item.get("assessment"):
-                    answer_parts.append(f"  {item['assessment']}")
-                if item.get("url"):
-                    answer_parts.append(f"  URL: {item['url']}")
+
+                # Keep one copy of each exact quote per source, labelled with the
+                # subclaim mapping(s) to which the model applied it.
+                quote_groups: dict[str, list[str]] = {}
+                for item in source_rows:
+                    excerpt = str(item.get("evidence_excerpt") or "").strip()
+                    if item.get("quote_verified") and excerpt:
+                        quote_groups.setdefault(excerpt, [])
+                        quote_groups[excerpt].extend(item.get("subclaim_ids") or [])
+                    elif item.get("relationship") == "unverified":
+                        answer_parts.append(
+                            "  > No verifiable verbatim passage was returned for this assessment."
+                        )
+                for excerpt, subclaim_ids in quote_groups.items():
+                    subclaim_label = ", ".join(dict.fromkeys(subclaim_ids))
+                    prefix = f"  > Exact quotation ({subclaim_label}): " if subclaim_label else "  > Exact quotation: "
+                    answer_parts.append(f'{prefix}"{excerpt}"')
+
+                for detail in dict.fromkeys(eligibility_details):
+                    if "excluded:" in detail:
+                        answer_parts.append(f"  Evidence eligibility — {detail}")
+                for item in source_rows:
+                    if item.get("assessment"):
+                        ids = ", ".join(item.get("subclaim_ids") or [])
+                        label = f"Assessment ({ids}): " if ids else "Assessment: "
+                        answer_parts.append(f"  {label}{item['assessment']}")
+
+                population_excerpt = next(
+                    (str(item.get("population_excerpt") or "").strip()
+                     for item in source_rows if item.get("population_excerpt")),
+                    "",
+                )
+                methodology_excerpt = next(
+                    (str(item.get("methodology_excerpt") or "").strip()
+                     for item in source_rows if item.get("methodology_excerpt")),
+                    "",
+                )
+                if population_excerpt:
+                    answer_parts.append(
+                        f'  Population/test-taker group (source quote): "{population_excerpt}"'
+                    )
+                if methodology_excerpt:
+                    answer_parts.append(
+                        f'  Evaluation/grading method (source quote): "{methodology_excerpt}"'
+                    )
+                if first.get("url"):
+                    answer_parts.append(f"  URL: {first['url']}")
         elif external_manifest:
             answer_parts.append(
                 "No source record received a quote-verified assessment. The following are discovery records only:"
@@ -1953,6 +2031,8 @@ def generate_answer_node(state: RAGState) -> dict:
             source_titles = list(item.get("matched_source_titles") or [])
             detail = f"; matched record(s): {', '.join(source_titles[:2])}" if source_titles else ""
             answer_parts.append(f"- Named study coverage — **{target}**: {status}{detail}.")
+        for reason in (coverage.get("verdict_gating_reasons") or [])[:3]:
+            answer_parts.append(f"- **Verdict limitation:** {reason}")
         for limitation in (state.get("claim_model_limitations") or [])[:4]:
             answer_parts.append(f"- Assessment limitation: {limitation}")
 
