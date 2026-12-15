@@ -979,6 +979,11 @@ def relevancy_check_node(state: RAGState) -> dict:
         return {
             "is_relevant": False,
             "relevance_reason": "No document or web evidence was retrieved.",
+            "evidence_coverage": [{
+                "requested_part": query,
+                "status": "missing",
+                "reason": "No retrieved passages were available to assess.",
+            }],
             "retrieved_docs": [],
         }
 
@@ -1003,9 +1008,22 @@ def relevancy_check_node(state: RAGState) -> dict:
         {"role": "system", "content": RELEVANCY_CHECK_SYSTEM},
         {"role": "user", "content": prompt},
     ])
+    coverage = [
+        item.model_dump() if hasattr(item, "model_dump") else dict(item)
+        for item in (decision.coverage or [])
+    ]
+    if coverage:
+        is_relevant = any(
+            item.get("status") in {"supported", "partially_supported", "conflicting"}
+            for item in coverage
+        )
+    else:
+        is_relevant = decision.is_relevant
+
     return {
-        "is_relevant": decision.is_relevant,
+        "is_relevant": is_relevant,
         "relevance_reason": decision.reason,
+        "evidence_coverage": coverage,
         "retrieved_docs": docs,
     }
 
@@ -1047,6 +1065,7 @@ def query_rewrite_node(state: RAGState) -> dict:
         "rewrite_count": rewrite_count + 1,
         "is_relevant": None,
         "relevance_reason": None,
+        "evidence_coverage": [],
     }
 
 def _session_collection_exists(session_id: str) -> bool:
