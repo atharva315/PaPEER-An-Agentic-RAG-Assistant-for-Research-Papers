@@ -574,9 +574,13 @@ def _requested_study_title(target: str) -> str:
     return title.strip() if separator else str(target or "").strip()
 
 
-def _requested_study_match_score(source_title: str, target: str) -> int:
+def _requested_study_match_score(
+    source_title: str,
+    target: str,
+    source_url: str = "",
+) -> int:
     """Use exact normalized title phrases, not fuzzy matching, to match named studies."""
-    source = _normalise_paper_title(source_title)
+    source = _normalise_search_result_title(source_url, source_title)
     requested = _normalise_paper_title(_requested_study_title(target))
     if not source or not requested:
         return 0
@@ -594,7 +598,7 @@ def _requested_study_match_score(source_title: str, target: str) -> int:
 def _named_study_priority(item: dict, targets: list[str]) -> tuple[int, int, int, float]:
     """Prioritize exact named-study hits and quote-capable pages before the source cap."""
     match_score = max(
-        (_requested_study_match_score(item.get("title") or "", target) for target in targets),
+        (_requested_study_match_score(item.get("title") or "", target, str(item.get("url") or "")) for target in targets),
         default=0,
     )
     has_page_text = bool(str(item.get("raw_content") or "").strip())
@@ -621,7 +625,7 @@ def _build_requested_study_coverage(
     for target in targets:
         matches = [
             item for item in search_results
-            if _requested_study_match_score(str(item.get("title") or ""), target) > 0
+            if _requested_study_match_score(str(item.get("title") or ""), target, str(item.get("url") or "")) > 0
         ]
         evidence_ids = []
         for item in matches:
