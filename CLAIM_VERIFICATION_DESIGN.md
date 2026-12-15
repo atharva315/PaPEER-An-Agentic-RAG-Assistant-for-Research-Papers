@@ -361,7 +361,7 @@ GitHub Actions run [#218](https://github.com/atharva315/PaPEER-Personalised-Mult
 
 This is still discovery with Tavily Basic, not a guarantee that every named paper will be returned. If a named work is not found or only a catalogue record is returned, the answer must state that explicitly and must not pretend to have assessed it. Live acceptance must repeat the same GPT-4 question against the current feature head and verify that Katz and Martínez each receive an honest status, that page text and exact quotations are present where claimed, that the same study appears once, and that source-map URLs open the content-bearing version.
 
-No changes were made to ordinary retrieval, document ingestion, main-chat streaming, Qdrant collections/vectors, SQLite sessions/checkpoints, or user credentials. This feature branch has not been merged into `main`; local and live acceptance remains the final gate.
+No changes were made to ordinary retrieval, document ingestion, main-chat streaming, Qdrant collections/vectors, SQLite sessions/checkpoints, or user credentials. At this point in the dated branch history, the feature had not yet merged. That historical gate was later completed through PR #10; see Section 19.
 
 
 
@@ -417,7 +417,7 @@ This CI validates deterministic code paths and mocked integrations; it does **no
 
 **Limitations:** The percentile guard intentionally prefers an inconclusive result over deriving a percentile from a scaled score without an explicit rank/proportion statement. It does not estimate a percentile from a score alone. Deriving a percentile from a full score distribution would require a separately validated calculation with a comparable test-taker cohort and compatible grading assumptions.
 
-No changes were made to `main`, the document-ingestion pipeline, ordinary retrieval, Qdrant collections/vectors, SQLite session/checkpoint data, caches, or user credentials. This work remains isolated on `feature/claim-verification-redesign` and has not been merged.
+No changes were made to `main`, the document-ingestion pipeline, ordinary retrieval, Qdrant collections/vectors, SQLite session/checkpoint data, caches, or user credentials. This describes the feature-branch state at the time of this dated section; the work was subsequently merged through PR #10, as recorded in Section 19.
 
 
 ### Final core-metric verdict aggregation refinement
