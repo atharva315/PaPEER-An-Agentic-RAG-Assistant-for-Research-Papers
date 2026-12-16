@@ -347,16 +347,18 @@ Automated tests validate code contracts with mocks/fakes where appropriate. They
 
 - Feature branch: `feature/final-rag-reliability`.
 - Draft PR: [#17 — Final RAG reliability fixes before evaluation](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/17).
-- Base remains `main` at `1220bdd992997fdf33c8638ae670266748279fd8`; do not merge before owner acceptance.
-- Read `FINAL_RELIABILITY_FIX.md` for the diagnosis, implementation details, regression coverage and live test matrix.
+- Base remains `main` at `1220bdd992997fdf33c8638ae670266748279fd8`; main has not been changed by the current reliability work.
+- The live Japan-capital false refusal was traced to PR #15's exact-substring requirement between Gemini's structured `claim` and the draft sentence. PR #17 now supports only unique, role-aware equivalent sentence structures while preserving subject/object roles, negation, exact same-source quote checks, citation integrity, assertion coverage and numeric/date/unit safeguards. The previous answer-repair attempt reused the brittle validator and therefore did not resolve this underlying bug.
+- The feature head [`4d01886`](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/commit/4d0188650576842b0b78211b557e24dec88cd706) passed GitHub Actions run [#49726867771](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49726867771): **202 passed, 2 warnings**. This includes a graph-node regression test for the reordered capital-of-Japan claim. Local full-suite execution and live Gemini/Tavily acceptance remain pending; passing mocked tests is not live acceptance.
+- Read `FINAL_RELIABILITY_FIX.md` for root-cause details, implementation boundaries, regression coverage and the live acceptance matrix. General factual questions remain Tavily-grounded; Qdrant retrieval, claim-verification orchestration and bounded direct-answer transformations are preserved.
 
 Safe local continuation:
 1. Stop Streamlit and inspect `git status --short --branch`; protect any local changes before switching.
 2. Fetch origin and switch to `feature/final-rag-reliability` only when the working tree is clean. Use `git pull --ff-only origin feature/final-rag-reliability`; never reset or clean the folder.
 3. Verify `git branch --show-current`, `git rev-parse HEAD`, `git rev-parse origin/feature/final-rag-reliability` and `git status --short --branch`.
 4. Run `uv run --no-sync pytest -q tests/` locally.
-5. Complete the live route acceptance matrix in `FINAL_RELIABILITY_FIX.md` with existing sessions, documents and Qdrant records. Inspect Latest Graph State and record both successful answers and false refusals.
-6. Update the PR/documentation with actual CI and live results. Merge only after the owner accepts all required routes.
+5. Complete the live route acceptance matrix in `FINAL_RELIABILITY_FIX.md` with existing sessions, documents and Qdrant records. Start with "What is the capital of Japan?" and inspect `answer_grounding_check.claim_match_modes`, exact quote/source mapping and citation assignment. Then test Qdrant retrieval/source scoping, mixed retrieval, claim verification and direct-answer transformations/creative tasks.
+6. Record actual local and live results in the PR/documentation. Merge only after the owner accepts all required routes; PR #17 remains draft and unmerged.
 
 Never delete .env, session/checkpoint SQLite files or WAL/SHM, ingestion-job SQLite files or WAL/SHM, caches, extracted assets, session/thread IDs or Qdrant data. Do not use `git clean`, `git reset --hard` or manual Qdrant collection recreation.
 
