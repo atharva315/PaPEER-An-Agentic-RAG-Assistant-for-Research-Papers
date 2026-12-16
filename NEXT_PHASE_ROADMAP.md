@@ -1,9 +1,9 @@
 # PaPEER — Current Baseline and Next-Phase Roadmap
 
-**Checkpoint date:** 15 December 2026  
+**Checkpoint date:** 16 December 2026  
 **Repository:** https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers  
-**Current remote main checkpoint:** 3296d2bbef5be6133baa2d0e5edf471c664f4866  
-**Owner-reported local validation:** main synchronized; full test suite 150 passed.
+**Current remote main checkpoint:** `e38333e3bb11a117157fbd961cd26a9f950eff2c`  
+**Current baseline CI:** 150 tests passed, 2 warnings in [run #49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197).
 
 ## 1. Purpose
 
@@ -23,7 +23,7 @@ All work through the prompt-quality improvement is merged into main:
 | Task 3 — evidence-led claim verification | Complete/merged | [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10) |
 | Prompt quality — retrieval, relevance, rewriting, grounded/direct answers, claim assessment and `/btw` | Complete/merged | [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13) |
 
-Task 3 merge commit: 0f47ceab97cdf75952b336cba38e5bb7f3fe97b1. Its original PR and post-merge CI runs (#250 and #251) each passed 138 tests (2 warnings). Prompt-quality PR #13 is now merged; post-merge main CI [#49534703162](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49534703162) passed 150 tests (2 warnings), and the owner confirmed 150 tests passed locally after syncing main.
+Task 3 was merged through PR #10 as `0f47ceab97cdf75952b336cba38e5bb7f3fe97b1`. Prompt-quality PR #13 is merged. The current `main` baseline at `e38333e3bb11a117157fbd961cd26a9f950eff2c` passed 150 tests with 2 warnings in GitHub Actions [run #49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197).
 
 ## 3. Current architecture at a glance
 
@@ -59,11 +59,11 @@ This is a personal-use application without login or per-user access control. Pre
 
 ## 5. Merged prompt-quality improvement
 
-Prompt-quality improvement is complete and merged into `main` through [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13), included in main commit `3296d2bbef5be6133baa2d0e5edf471c664f4866`.
+Prompt-quality improvement is complete and merged into `main` through [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13), merge commit `3296d2bbef5be6133baa2d0e5edf471c664f4866`; it is included in the current main checkpoint `e38333e3bb11a117157fbd961cd26a9f950eff2c`.
 
 The merged work refined retrieval evidence selection, partial-coverage relevance assessment, meaning-preserving query rewriting, grounded-answer instructions, a dedicated direct-answer system prompt, claim evidence directness/independence criteria, and the `/btw` prompts. Existing strong router, strict web-only tool boundary, claim-scope extraction, citation-only repair, visual-analysis and session-naming prompts were retained. Structured schemas, retrieval architecture, providers, model count, embedding configuration and Qdrant schema/data were not changed. Full details are in PROMPT_QUALITY.md.
 
-The changes added 12 prompt-contract tests. PR CI run #262 and post-merge main CI run #49534703162 each passed 150 tests with 2 warnings (the post-merge run is the current main validation). The owner also confirmed 150 tests passed locally after syncing main.
+The changes added 12 prompt-contract tests. Prompt-quality PR CI run #262 and the current baseline CI [#49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197) each passed 150 tests with 2 warnings. A live sanity check of “What is the capital of Japan?” also returned the expected answer on the current baseline.
 
 Four targeted live checks were run in the owner's existing session: (1) policy gift-limit amendment precedence; (2) travel hotel cap and unchanged meal per diem; (3) the GPT-4 report's bar-exam result and limitation of smaller-model prediction; and (4) conservative verification of the DKGE Figure 9 claim. The first three returned answers consistent with the requested source details. The DKGE verifier remained Inconclusive because no independent later source supplied accepted direct, quote-verified evidence. These checks demonstrate intended behaviour on selected examples; they are not a controlled statistical before/after benchmark and do not establish a general accuracy, latency or token-cost improvement.
 
@@ -100,7 +100,7 @@ Local runtime artifacts are not Git source files. A clean Git working tree does 
 
 > Continue my PaPEER project from the latest main. First read README.md, PROJECT_HANDOFF.md, NEXT_PHASE_ROADMAP.md, DOCUMENT_INGESTION.md, RETRIEVAL_ANSWER_QUALITY.md, CITATION_GRAPH_STATE_TRACEABILITY.md, CLAIM_VERIFICATION_DESIGN.md and DOCKER_GUIDE.md.
 >
-> All milestones through the prompt-quality improvement (PR #13) are merged. Do not recreate or reapply old Task 2, Task 3 or prompt-quality feature branches. The owner has confirmed 150 local tests passing on synchronized main. The live DKGE claim-verification check remained Inconclusive because no independent later source supplied accepted direct, quote-verified evidence.
+> All milestones through the prompt-quality improvement (PR #13) are merged. Do not recreate or reapply old Task 2, Task 3 or prompt-quality feature branches. The current main baseline passed 150 automated tests in GitHub Actions, and a live sanity check of “What is the capital of Japan?” returned the expected answer. The live DKGE claim-verification check remained Inconclusive because no independent later source supplied accepted direct, quote-verified evidence.
 >
 > Local project: C:\PaPEER\rag-papeer-project-main. Preserve .env, sessions.json, checkpoints.db and WAL/SHM, ingestion_jobs.sqlite3 and WAL/SHM, embedding_cache, document_assets, visual_cache, all session/thread IDs and all Qdrant Cloud collections/data. Never use git clean or git reset --hard; never recreate collections or reupload already-indexed papers merely for testing.
 >
