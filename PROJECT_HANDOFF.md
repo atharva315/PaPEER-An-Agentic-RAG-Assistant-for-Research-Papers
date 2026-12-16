@@ -8,7 +8,7 @@
 **Usage model:** Personal-use, single-user workflow; not a public multi-user service  
 **Runtime:** Python 3.12+, Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
 **Documentation checkpoint:** 16 December 2026  
-**Current remote main checkpoint:** `e38333e3bb11a117157fbd961cd26a9f950eff2c` (all implementation work through prompt-quality PR #13)  
+**Current application-code baseline on main:** `e38333e3bb11a117157fbd961cd26a9f950eff2c` (all implementation work through prompt-quality PR #13)  
 **Current baseline CI:** 150 tests passed, 2 warnings in [run #49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197).
 
 ## 1. Current project status
