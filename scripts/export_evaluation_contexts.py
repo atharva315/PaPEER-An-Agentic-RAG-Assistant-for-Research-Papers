@@ -27,8 +27,6 @@ if str(PROJECT_ROOT) not in sys.path:
     # Direct execution places scripts/ on sys.path, not the repository root.
     sys.path.insert(0, str(PROJECT_ROOT))
 
-DEFAULT_THREAD_ID = "965e82e3-4a4d-4400-80e5-b77b49c6d143"
-
 
 def _normalise_query(value: Any) -> str:
     return " ".join(str(value or "").split()).casefold()
@@ -230,7 +228,7 @@ def main() -> int:
         description="Safely export per-turn PaPEER answers and exact generation contexts."
     )
     parser.add_argument("--checkpoint-db", default="checkpoints.db")
-    parser.add_argument("--thread-id", default=DEFAULT_THREAD_ID)
+    parser.add_argument("--thread-id", required=True)
     parser.add_argument("--expected-turns", type=int, default=10)
     parser.add_argument(
         "--output",
