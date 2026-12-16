@@ -86,3 +86,24 @@ Added `scripts/export_evaluation_contexts.py` and its unit tests. The utility:
 This is an extraction utility, not a production graph change. It does not write to the original `checkpoints.db`, `checkpoints.db-wal`, or `checkpoints.db-shm`. The export defaults to the system temporary folder and should be reviewed before sharing.
 
 The abbreviated actual-answer summaries file was removed because the actual answer text must be recovered from the full checkpoint `answer` value, not approximated from the chat-state serialization, which truncates message content for display.
+
+
+## Latest local handoff and exporter correction
+
+The local folder screenshot confirms the project root contains `.venv/`, `scripts/`, `evaluation/`, `checkpoints.db`, `checkpoints.db-wal`, and `checkpoints.db-shm`. It also shows an existing `eval_results.json`; do not overwrite or delete that file during this preparation phase. Inspect it separately before deciding whether it belongs to this evaluation.
+
+The initial local execution failed because Python was launched from the scripts folder without the repository root on its import path. The exporter was corrected to add its repository root to `sys.path` before importing `backend.rag_graph`.
+
+The exporter now also calls PaPEER's own `_dedupe_docs` and `_prepare_answer_context` functions against each historical completed checkpoint. This is intended to export both:
+- Full deduplicated retrieved document contents and metadata.
+- The exact formatted evidence context (including PaPEER's per-document character limit and 12-document selection) assembled for answer generation.
+
+After pulling the latest feature branch, run the exporter using the project virtual environment from the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe .\scripts\export_evaluation_contexts.py --checkpoint-db .\checkpoints.db --thread-id "965e82e3-4a4d-4400-80e5-b77b49c6d143" --expected-turns 10 --output "$env:TEMP\papeer_eval_retrieval_contexts.json"
+```
+
+The export should be reviewed for 10 unique completed turns, each having the expected question and a complete saved answer. Q1 should have route `direct_answer` and no retrieval context. Q2-Q10 should have route `retrieve` and their saved generation context, including an empty context only if the original execution genuinely had no usable evidence. Do not evaluate from partial manifest previews.
+
+CI run for the corrected exporter and tests: https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49780144541 (success).
