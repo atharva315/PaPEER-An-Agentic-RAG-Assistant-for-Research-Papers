@@ -1,7 +1,7 @@
 # PaPEER — Evidence-Led Claim Verification
 
 **Status:** Implemented in `main` through [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10), merged as `0f47ceab97cdf75952b336cba38e5bb7f3fe97b1`.
-**Current main baseline:** `e38333e3bb11a117157fbd961cd26a9f950eff2c`.
+**Current application-code baseline on main:** `e38333e3bb11a117157fbd961cd26a9f950eff2c`.
 **Current full-suite validation:** GitHub Actions [run #49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197) passed **150 tests, 2 warnings**.
 
 This guide describes the claim-verification implementation present in the current `main` branch: its data flow, evidence requirements, source-selection safeguards, deterministic verdict rules, audit output and known limitations.
