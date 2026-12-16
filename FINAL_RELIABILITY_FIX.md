@@ -4,7 +4,7 @@
 **Branch:** feature/final-rag-reliability  
 **Review PR:** [#17 — Final RAG reliability fixes before evaluation](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/17)  
 **Baseline:** main at 1220bdd992997fdf33c8638ae670266748279fd8  
-**Status:** Full GitHub Actions CI passed on 16 December 2026: run [#49641539138](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49641539138), **196 passed, 2 warnings** on the current PR head. Local full-suite execution and live application acceptance remain pending. This work is not merged or deployment-approved.
+**Status:** The previously validated PR head [#7d57fe4](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/commit/7d57fe403f3506029d01cdc81c2c9fba1c479f6e) passed GitHub Actions run [#49642018562](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49642018562), **196 passed, 2 warnings**. A follow-up verifier-retry/diagnostics change is now committed at [80d8c1c](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/commit/80d8c1c0f0975ec122fcad7b8c0dd3f70ac429e2); CI for that new head, local full-suite execution and live application acceptance are pending. This work is not merged or deployment-approved.
 
 ## 1. Why this work exists
 
@@ -16,11 +16,11 @@ The route itself is intentional: general factual questions must not rely on unve
 
 ### 2.1 Grounded-answer false-refusal recovery
 
-When the first grounded draft fails its verification, PaPEER now makes **one** additional buffered generation attempt using the same original question, evidence, coverage assessment and first-pass failure reasons. The repair prompt asks for a concise answer containing only claims directly supported by the retrieved passages.
+A structured grounding-verifier execution exception (for example, a transient provider or structured-response error) now receives **one bounded verifier retry** against the same draft and evidence. This retry occurs only when verification throws; a completed negative evidence assessment is not retried. If the second execution also fails, PaPEER remains fail-closed and does not attempt to generate or display an unverified answer.
 
-The repaired draft passes through the **same complete validator again**: exact same-source quotation provenance, claim coverage, mapped citation assignment, numeric/date/unit checks and citation integrity. The retry is not a bypass. If the second check fails, the answer is still withheld. If the grounding verifier itself is unavailable, PaPEER does not make a repair attempt and does not show an unverified answer.
+When a verifier execution returns a completed assessment but the grounded draft fails its checks, PaPEER makes **one** additional buffered, evidence-only generation attempt using the same original question, evidence, coverage assessment and first-pass failure reasons. The repaired draft passes through the **same complete validator again**: exact same-source quotation provenance, claim coverage, mapped citation assignment, numeric/date/unit checks and citation integrity. The verifier-execution retry remains bounded to one exception retry within this second validation as well; it does not bypass any evidence check.
 
-Latest Graph State records repair_attempted, repair_succeeded, initial_failure_reasons and repair_failure_reasons. A successful recovery is marked recovered_after_repair. The UI receives a progress status while the retry is running; neither draft is progressively exposed before validation.
+Latest Graph State records verifier_execution_attempts, verifier_transport_retry_attempted, verifier_transport_retry_completed, verifier_error_types, repair_attempted, repair_succeeded, initial_failure_reasons and repair_failure_reasons. A successful draft correction is marked recovered_after_repair. When verification still fails, the user-facing refusal now includes concise diagnostic failure codes and points to Latest Graph State → answer_grounding_check. Neither unverified draft is progressively exposed.
 
 ### 2.2 Ordinary Tavily retrieval receives extracted page content
 
@@ -65,7 +65,8 @@ The grounded-answer prompt now asks for a single concise sentence for a simple s
 
 Tests added/updated cover:
 - A failed overbroad grounded draft being corrected and then re-verified successfully.
-- A verifier/provider failure never triggering an unverified repair.
+- One transient verifier execution exception recovering on a single retry, with the answer still passing the full validator.
+- Persistent verifier execution failure remaining fail-closed after the bounded retry, without generating an unverified repair, and surfacing diagnostic error types.
 - Continued withholding when the repaired draft still fails numeric or grounding validation.
 - Ordinary Tavily raw Markdown request, bounded retention and truncation metadata.
 - Larger bounded context for extracted Tavily page text, while preserving the Qdrant chunk context limit.
