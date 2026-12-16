@@ -1990,8 +1990,60 @@ def test_generated_answer_repairs_an_overbroad_draft_then_reverifies_before_disp
     assert emitted and emitted[0] == result["answer"]
 
 
+def test_grounded_verifier_retries_one_transient_execution_error(monkeypatch):
+    generation_calls = {"count": 0}
+    verification_calls = {"count": 0}
+    source_text = "Tokyo is the capital of Japan and serves as the seat of Japan's national government."
+    source = _doc(source_text, title="Reference Source")
+
+    class FakeLLM:
+        def stream(self, messages):
+            generation_calls["count"] += 1
+            yield SimpleNamespace(content="Tokyo is the capital of Japan.")
+
+    class IntermittentGroundingLLM:
+        def invoke(self, messages):
+            verification_calls["count"] += 1
+            if verification_calls["count"] == 1:
+                raise TimeoutError("temporary verification timeout")
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="Tokyo is the capital of Japan.",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=source_text,
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", IntermittentGroundingLLM())
+    result = rag_graph.generate_answer_node({
+        "route": "retrieve",
+        "query": "What is the capital of Japan?",
+        "original_query": "What is the capital of Japan?",
+        "is_relevant": True,
+        "rewrite_count": 0,
+        "retrieved_docs": [source],
+        "messages": [HumanMessage(content="What is the capital of Japan?")],
+    })
+
+    assert generation_calls["count"] == 1
+    assert verification_calls["count"] == 2
+    assert result["answer"].startswith("Tokyo is the capital of Japan [S1].")
+    check = result["answer_grounding_check"]
+    assert check["status"] == "passed"
+    assert check["verifier_execution_attempts"] == 2
+    assert check["verifier_transport_retry_attempted"] is True
+    assert check["verifier_transport_retry_completed"] is True
+    assert check["verifier_error_types"] == ["TimeoutError"]
+
+
 def test_grounding_verifier_unavailable_does_not_trigger_unverified_repair(monkeypatch):
     generation_calls = {"count": 0}
+    verification_calls = {"count": 0}
     source = _doc(
         "Tokyo is the capital of Japan.",
         title="Reference Source",
@@ -2004,6 +2056,7 @@ def test_grounding_verifier_unavailable_does_not_trigger_unverified_repair(monke
 
     class UnavailableGroundingLLM:
         def invoke(self, messages):
+            verification_calls["count"] += 1
             raise RuntimeError("verification provider unavailable")
 
     monkeypatch.setattr(rag_graph, "llm", FakeLLM())
@@ -2019,10 +2072,17 @@ def test_grounding_verifier_unavailable_does_not_trigger_unverified_repair(monke
     })
 
     assert generation_calls["count"] == 1
+    assert verification_calls["count"] == 2
     assert result["answer"].startswith("PaPEER could not verify every factual statement")
+    assert "one bounded retry" in result["answer"]
+    assert "RuntimeError" in result["answer"]
     assert result["answer_grounding_check"]["status"] == "verifier_unavailable"
     assert result["answer_grounding_check"]["repair_attempted"] is False
     assert result["answer_grounding_check"]["repair_succeeded"] is None
+    assert result["answer_grounding_check"]["verifier_execution_attempts"] == 2
+    assert result["answer_grounding_check"]["verifier_transport_retry_attempted"] is True
+    assert result["answer_grounding_check"]["verifier_transport_retry_completed"] is False
+    assert result["answer_grounding_check"]["verifier_error_types"] == ["RuntimeError", "RuntimeError"]
 
 
 def test_generated_answer_is_withheld_when_grounding_or_numeric_check_fails(monkeypatch):
