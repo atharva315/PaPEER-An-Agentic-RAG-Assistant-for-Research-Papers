@@ -2005,22 +2005,68 @@ _ANSWER_GROUNDING_STOPWORDS = frozenset({
 
 
 def _answer_grounding_tokens(value: str) -> tuple[str, ...]:
-    """Return a conservative order-independent signature for a draft assertion.
-
-    Function words and punctuation may differ when Gemini restates a claim,
-    but factual terms, negation, identifiers and numeric tokens remain present.
-    Possessives such as "Japan's" normalize to "Japan".
-    """
+    """Return ordered meaningful tokens, preserving negation and factual terms."""
     text = unicodedata.normalize(
         "NFKC",
         _normalise_answer_without_citations(str(value or "")),
     ).casefold()
     text = re.sub(r"\b([a-z0-9]+)['’]s\b", r"\1", text)
     tokens = re.findall(r"[a-z0-9]+(?:\.[0-9]+)*", text)
-    return tuple(sorted(
+    return tuple(
         token for token in tokens
         if token not in _ANSWER_GROUNDING_STOPWORDS
-    ))
+    )
+
+
+def _answer_grounding_signature(value: str) -> tuple:
+    """Build a role-aware signature for narrowly equivalent assertion syntax.
+
+    Supports equivalent forms such as "Tokyo is the capital of Japan",
+    "The capital of Japan is Tokyo", and "Tokyo is Japan's capital".
+    Subject, relation, object and negation remain separate, so reversing
+    "Tokyo" and "Japan" cannot accidentally match.
+    """
+    text = unicodedata.normalize(
+        "NFKC",
+        _normalise_answer_without_citations(str(value or "")),
+    ).casefold()
+    text = re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"[.!?]+$", "", text).strip()
+
+    patterns = (
+        # Tokyo is (not) the capital of Japan.
+        re.compile(
+            r"^(?P<subject>.+?)\s+is\s+(?P<negation>not\s+)?"
+            r"(?:the|a|an)\s+(?P<relation>.+?)\s+of\s+(?P<object>.+)$"
+        ),
+        # The capital of Japan is (not) Tokyo.
+        re.compile(
+            r"^(?:the|a|an)\s+(?P<relation>.+?)\s+of\s+(?P<object>.+?)"
+            r"\s+is\s+(?P<negation>not\s+)?(?P<subject>.+)$"
+        ),
+        # Tokyo is (not) Japan's capital.
+        re.compile(
+            r"^(?P<subject>.+?)\s+is\s+(?P<negation>not\s+)?"
+            r"(?P<object>.+?)[’']s\s+(?P<relation>.+)$"
+        ),
+        # Japan's capital is (not) Tokyo.
+        re.compile(
+            r"^(?P<object>.+?)[’']s\s+(?P<relation>.+?)"
+            r"\s+is\s+(?P<negation>not\s+)?(?P<subject>.+)$"
+        ),
+    )
+    for pattern in patterns:
+        match = pattern.match(text)
+        if not match:
+            continue
+        subject = _answer_grounding_tokens(match.group("subject") or "")
+        relation = _answer_grounding_tokens(match.group("relation") or "")
+        object_value = _answer_grounding_tokens(match.group("object") or "")
+        negation = _answer_grounding_tokens(match.groupdict().get("negation") or "")
+        if subject and relation and object_value:
+            return ("relation", subject, relation, object_value, negation)
+
+    return ("ordered_tokens", _answer_grounding_tokens(text))
 
 
 def _answer_assertion_records(answer: str) -> list[dict]:
@@ -2060,6 +2106,7 @@ def _answer_assertion_records(answer: str) -> list[dict]:
             records.append({
                 "text": text,
                 "tokens": tokens,
+                "signature": _answer_grounding_signature(text),
                 "citation_ids": _extract_citation_ids(sentence),
             })
     return records
@@ -2076,10 +2123,10 @@ def _match_grounding_claim_to_draft(
 ) -> tuple[str | None, dict | None, str]:
     """Resolve a verifier claim to one unique draft assertion.
 
-    Exact excerpts remain preferred. If Gemini only changes word order,
-    possessive form or function words, an identical meaningful-token signature
-    can map the assessment back to the original draft wording. No approximate,
-    subset, synonym or multi-sentence matching is allowed.
+    Exact excerpts remain preferred. A fallback accepts only a small set of
+    role-aware equivalent sentence constructions or an identical ordered token
+    sequence. It never uses unordered bag-of-words matching, subsets, synonyms
+    or multi-sentence matching.
     """
     normalised_claim = _normalise_answer_without_citations(str(claim or ""))
     if not normalised_claim:
@@ -2094,17 +2141,22 @@ def _match_grounding_claim_to_draft(
     if len(exact_matches) > 1:
         return None, None, "ambiguous_exact_excerpt"
 
-    claim_tokens = _answer_grounding_tokens(normalised_claim)
-    if not claim_tokens:
+    claim_signature = _answer_grounding_signature(normalised_claim)
+    if not claim_signature or not claim_signature[-1]:
         return None, None, "no_meaningful_claim_tokens"
 
     signature_matches = [
         record for record in assertion_records
-        if record["tokens"] == claim_tokens
+        if record.get("signature") == claim_signature
     ]
     if len(signature_matches) == 1:
         record = signature_matches[0]
-        return record["text"], record, "normalised_token_signature"
+        match_mode = (
+            "normalised_relation_signature"
+            if claim_signature[0] == "relation"
+            else "normalised_ordered_token_signature"
+        )
+        return record["text"], record, match_mode
     if len(signature_matches) > 1:
         return None, None, "ambiguous_token_signature"
     return None, None, "not_found"
