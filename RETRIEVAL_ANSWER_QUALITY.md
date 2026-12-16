@@ -1,10 +1,9 @@
 # PaPEER — Retrieval and Answer Quality
 
-**Status:** Merged into `main` through [PR #4](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/4).  
+**Status:** Part 2 is merged into `main` through [PR #4](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/4).  
 **Merge commit:** `f7b78e52ff5d5e5cfb10f1ca1141389e11f2dfbe`  
-**Feature head:** `84857a10bf89db1205abc6518ce64b47cddbdb94`  
-**Original baseline:** `ed8e8fe1633acc6b9aee6e5b15ba417eb1f0b62c`  
-**Scope:** Part 2 of the PaPEER improvement roadmap. This document describes the merged implementation and its observed limitations, not a live-service accuracy guarantee.
+**Current main baseline:** `e38333e3bb11a117157fbd961cd26a9f950eff2c`  
+**Scope:** This document describes the merged retrieval implementation and its observed limitations, not a live-service accuracy guarantee.
 
 ## 1. Problem being addressed
 
@@ -155,7 +154,7 @@ Task 2 is merged into main through [PR #9](https://github.com/atharva315/PaPEER-
 
 Task 3 claim verification is a separate, later milestone merged through [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10). It is described in CLAIM_VERIFICATION_DESIGN.md; it must not be confused with ordinary retrieve routing or treated as an unmerged future feature.
 
-The owner confirmed 138 local tests passed after synchronizing main. Task 3 reconciled PR CI #250 and post-merge main CI #251 also passed 138 tests (2 warnings).
+The current main baseline at `e38333e3bb11a117157fbd961cd26a9f950eff2c` passed **150 tests with 2 warnings** in GitHub Actions [run #49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197). Task 3's original PR and post-merge checks #250 and #251 each passed 138 tests (2 warnings) at that milestone.
 
 Important limitations:
 - Dense/BM25/RRF improves lexical and semantic candidate retrieval but does not guarantee that every returned passage is relevant or that the generated answer is factually complete.
