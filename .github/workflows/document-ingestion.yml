@@ -1,11 +1,9 @@
-name: PaPEER tests
+name: PaPEER CI
 
 on:
   push:
     branches:
       - main
-      - "feature/**"
-      - "chore/**"
     paths:
       - "backend/**"
       - "app.py"
@@ -16,30 +14,37 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - ".python-version"
+      - "packages.txt"
       - "README.md"
+      - "EVALUATION.md"
+      - "STREAMLIT_DEPLOYMENT.md"
       - "DOCUMENT_INGESTION.md"
       - "RETRIEVAL_ARCHITECTURE.md"
       - "CITATION_GRAPH_STATE_TRACEABILITY.md"
       - "CLAIM_VERIFICATION_DESIGN.md"
-      - "DOCKER_GUIDE.md"
       - ".env.example"
       - ".github/workflows/document-ingestion.yml"
   pull_request:
+    branches:
+      - main
     paths:
       - "backend/**"
       - "app.py"
       - "tests/**"
       - "scripts/**"
+      - "evaluation/**"
       - "requirements*.txt"
       - "pyproject.toml"
       - "uv.lock"
       - ".python-version"
+      - "packages.txt"
       - "README.md"
+      - "EVALUATION.md"
+      - "STREAMLIT_DEPLOYMENT.md"
       - "DOCUMENT_INGESTION.md"
       - "RETRIEVAL_ARCHITECTURE.md"
       - "CITATION_GRAPH_STATE_TRACEABILITY.md"
       - "CLAIM_VERIFICATION_DESIGN.md"
-      - "DOCKER_GUIDE.md"
       - ".env.example"
       - ".github/workflows/document-ingestion.yml"
   workflow_dispatch:
