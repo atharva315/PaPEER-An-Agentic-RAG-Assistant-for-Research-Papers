@@ -2053,6 +2053,58 @@ def test_grounded_answer_validation_rejects_quote_from_wrong_or_unmapped_source(
     assert "unmapped_evidence_id" in result["failure_reasons"]
 
 
+def test_generated_answer_accepts_role_equivalent_claim_and_assigns_verified_citation(monkeypatch):
+    generation_calls = {"count": 0}
+    emitted = []
+    source_quote = (
+        "Tokyo is the capital of Japan and serves as the seat of Japan's national government."
+    )
+    document = _doc(source_quote, title="Japan Reference")
+
+    class FakeLLM:
+        def stream(self, messages):
+            generation_calls["count"] += 1
+            yield SimpleNamespace(content="The capital of Japan is Tokyo.")
+
+    class ParaphrasingGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="Tokyo is Japan's capital.",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=source_quote,
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "llm", FakeLLM())
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", ParaphrasingGroundingLLM())
+    monkeypatch.setattr(rag_graph, "_emit_static_answer", emitted.append)
+    result = rag_graph.generate_answer_node({
+        "route": "retrieve",
+        "query": "What is the capital of Japan?",
+        "original_query": "What is the capital of Japan?",
+        "is_relevant": True,
+        "rewrite_count": 0,
+        "retrieved_docs": [document],
+        "messages": [HumanMessage(content="What is the capital of Japan?")],
+    })
+
+    assert generation_calls["count"] == 1
+    assert result["answer"].startswith("The capital of Japan is Tokyo [S1].")
+    assert result["answer_grounding_check"]["status"] == "passed"
+    assert result["answer_grounding_check"]["failure_reasons"] == []
+    assert result["answer_grounding_check"]["claim_match_modes"] == [
+        "normalised_relation_signature"
+    ]
+    assert result["answer_grounding_check"]["repair_attempted"] is False
+    assert result["answer_grounding_check"]["citation_assignment_attempted"] is True
+    assert emitted and emitted[0] == result["answer"]
+
+
 def test_generated_answer_repairs_an_overbroad_draft_then_reverifies_before_display(monkeypatch):
     emitted = []
     generation_calls = {"count": 0}
