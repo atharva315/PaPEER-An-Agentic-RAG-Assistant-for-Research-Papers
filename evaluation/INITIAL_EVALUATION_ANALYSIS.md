@@ -72,3 +72,17 @@ Before metric execution, the next evaluation implementation should preserve exac
 - Q1: answer correctness/relevance only.
 - Q2–Q10: answer and retrieval metrics, after exact contexts are available.
 - Q8: a known retrieval/coverage failure case that should remain in the regression set.
+
+
+## Read-only checkpoint recovery utility
+
+Added `scripts/export_evaluation_contexts.py` and its unit tests. The utility:
+- Opens the original `checkpoints.db` in SQLite read-only mode.
+- Uses SQLite's online backup API to create a temporary consistent copy (including committed WAL state).
+- Opens the temporary copy through the existing `build_graph` implementation.
+- Iterates LangGraph checkpoint history for the evaluation thread and selects one completed snapshot per `turn_audit.turn_id`, matching the snapshot's `original_query` to that audit record so the next turn's reset state is not mistaken for the prior turn.
+- Exports the full saved answer, retrieved document content/metadata, citation manifest and turn audit for each recovered turn.
+
+This is an extraction utility, not a production graph change. It does not write to the original `checkpoints.db`, `checkpoints.db-wal`, or `checkpoints.db-shm`. The export defaults to the system temporary folder and should be reviewed before sharing.
+
+The abbreviated actual-answer summaries file was removed because the actual answer text must be recovered from the full checkpoint `answer` value, not approximated from the chat-state serialization, which truncates message content for display.
