@@ -1996,41 +1996,119 @@ def _calculation_covers_numeric_claim(
     return derived
 
 
-def _answer_assertion_units(answer: str) -> list[str]:
-    """Split prose/table rows into reviewable units, excluding decorative headings."""
-    units: list[str] = []
+_ANSWER_GROUNDING_STOPWORDS = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "been", "being",
+    "but", "by", "for", "from", "had", "has", "have", "in", "into",
+    "is", "it", "its", "of", "on", "or", "that", "the", "their",
+    "this", "to", "was", "were", "with", "which", "when", "where",
+})
+
+
+def _answer_grounding_tokens(value: str) -> tuple[str, ...]:
+    """Return a conservative order-independent signature for a draft assertion.
+
+    Function words and punctuation may differ when Gemini restates a claim,
+    but factual terms, negation, identifiers and numeric tokens remain present.
+    Possessives such as "Japan's" normalize to "Japan".
+    """
+    text = unicodedata.normalize(
+        "NFKC",
+        _normalise_answer_without_citations(str(value or "")),
+    ).casefold()
+    text = re.sub(r"\b([a-z0-9]+)['’]s\b", r"\1", text)
+    tokens = re.findall(r"[a-z0-9]+(?:\.[0-9]+)*", text)
+    return tuple(sorted(
+        token for token in tokens
+        if token not in _ANSWER_GROUNDING_STOPWORDS
+    ))
+
+
+def _answer_assertion_records(answer: str) -> list[dict]:
+    """Split an answer into assertion records, retaining each row's citations."""
+    records: list[dict] = []
     for raw_line in str(answer or "").splitlines():
         line = raw_line.strip()
-        if not line or line.startswith("```") or line.startswith("|---"):
+        if not line or line.startswith(chr(96) * 3) or line.startswith("|---"):
             continue
         if line.startswith("#"):
             continue
         if line.startswith("**") and line.endswith("**") and "." not in line:
             continue
+
         line = re.sub(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|>\s*)", "", line)
-        line = re.sub(r"[*_`]", "", line).strip()
+        line = line.replace(chr(96), "").replace("*", "").replace("_", "").strip()
         if not line:
             continue
-        # Treat a markdown table row as one assertion unit after removing
-        # cell separators; table headers are naturally ignored as too short.
-        if "|" in line:
+
+        is_table_row = "|" in line
+        if is_table_row:
             line = " ".join(
                 cell.strip() for cell in line.strip("|").split("|") if cell.strip()
             )
-        for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", line):
-            sentence = sentence.strip()
-            content_tokens = {
-                token for token in re.findall(r"[a-z0-9]+", sentence.casefold())
-                if token not in {
-                    "a", "an", "and", "are", "as", "at", "be", "been", "being",
-                    "but", "by", "for", "from", "had", "has", "have", "in", "into",
-                    "is", "it", "its", "of", "on", "or", "that", "the", "their",
-                    "this", "to", "was", "were", "with", "which", "when", "where",
-                }
-            }
-            if len(content_tokens) >= 4:
-                units.append(sentence)
-    return units
+
+        for raw_sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", line):
+            sentence = raw_sentence.strip()
+            if not sentence:
+                continue
+            text = _normalise_answer_without_citations(sentence)
+            tokens = _answer_grounding_tokens(text)
+            # Table headers are not assertions. Prose, including concise answers
+            # such as "Tokyo.", must still receive a grounding assessment.
+            minimum_tokens = 4 if is_table_row else 1
+            if len(tokens) < minimum_tokens:
+                continue
+            records.append({
+                "text": text,
+                "tokens": tokens,
+                "citation_ids": _extract_citation_ids(sentence),
+            })
+    return records
+
+
+def _answer_assertion_units(answer: str) -> list[str]:
+    """Backward-compatible assertion text view used by tests and diagnostics."""
+    return [record["text"] for record in _answer_assertion_records(answer)]
+
+
+def _match_grounding_claim_to_draft(
+    claim: str,
+    assertion_records: list[dict],
+) -> tuple[str | None, dict | None, str]:
+    """Resolve a verifier claim to one unique draft assertion.
+
+    Exact excerpts remain preferred. If Gemini only changes word order,
+    possessive form or function words, an identical meaningful-token signature
+    can map the assessment back to the original draft wording. No approximate,
+    subset, synonym or multi-sentence matching is allowed.
+    """
+    normalised_claim = _normalise_answer_without_citations(str(claim or ""))
+    if not normalised_claim:
+        return None, None, "empty"
+
+    exact_matches = [
+        record for record in assertion_records
+        if normalised_claim.casefold() in record["text"].casefold()
+    ]
+    if len(exact_matches) == 1:
+        return normalised_claim, exact_matches[0], "exact_excerpt"
+    if len(exact_matches) > 1:
+        return None, None, "ambiguous_exact_excerpt"
+
+    claim_tokens = _answer_grounding_tokens(normalised_claim)
+    if not claim_tokens:
+        return None, None, "no_meaningful_claim_tokens"
+
+    signature_matches = [
+        record for record in assertion_records
+        if record["tokens"] == claim_tokens
+    ]
+    if len(signature_matches) == 1:
+        record = signature_matches[0]
+        return record["text"], record, "normalised_token_signature"
+    if len(signature_matches) > 1:
+        return None, None, "ambiguous_token_signature"
+    return None, None, "not_found"
+
 
 
 def _build_answer_evidence_lookup(
@@ -2100,11 +2178,13 @@ def _validate_grounded_answer(
 
     allowed_ids = set(evidence_lookup)
     draft_without_citations = _normalise_answer_without_citations(answer)
+    draft_assertion_records = _answer_assertion_records(answer)
     verified_numeric_tokens: set[tuple[str, str]] = set()
     reviewed_claims: list[str] = []
     required_citations_by_claim: dict[str, set[str]] = {}
     verified_sources_by_claim: dict[str, set[str]] = {}
     citation_claim_texts: dict[str, str] = {}
+    claim_match_modes: list[str] = []
     for item in assessments:
         if not isinstance(item, dict):
             failures.append("invalid_assessment_record")
@@ -2118,12 +2198,25 @@ def _validate_grounded_answer(
         if not claim:
             failures.append("empty_claim")
             continue
-        claim_without_citations = _normalise_answer_without_citations(claim)
-        if not claim_without_citations or claim_without_citations not in draft_without_citations:
+        matched_claim, draft_record, match_mode = _match_grounding_claim_to_draft(
+            claim,
+            draft_assertion_records,
+        )
+        if matched_claim is None or draft_record is None:
             failures.append("assessment_claim_not_found_in_draft")
+            if match_mode.startswith("ambiguous"):
+                failures.append("assessment_claim_match_ambiguous")
             continue
-        reviewed_claims.append(claim_without_citations)
-        citation_claim_texts[claim_without_citations] = claim
+
+        claim_key = _normalise_answer_without_citations(matched_claim)
+        reviewed_claims.append(matched_claim)
+        claim_match_modes.append(match_mode)
+        # Citation insertion must target the user's exact draft wording, not a
+        # Gemini paraphrase. Strip terminal punctuation so an existing marker
+        # placed immediately before punctuation remains locatable.
+        citation_claim_texts[claim_key] = re.sub(
+            r"[.!?]+$", "", matched_claim
+        ).strip()
         if status != "supported":
             failures.append(f"claim_{status or 'unclassified'}")
             continue
@@ -2140,25 +2233,29 @@ def _validate_grounded_answer(
             failures.append("quote_word_count_out_of_range")
             continue
 
+        # Validate every citation already attached to this draft assertion,
+        # even when Gemini omits citation syntax from its claim field.
         claim_citations = set(_extract_citation_ids(claim))
-        if claim_citations and evidence_id not in claim_citations:
+        draft_citations = set(draft_record.get("citation_ids") or [])
+        attached_citations = claim_citations | draft_citations
+        if attached_citations and evidence_id not in attached_citations:
             failures.append("claim_cites_different_source")
             continue
 
         # The verifier's selected evidence_id is the authoritative citation
-        # assignment when the answer model omitted an inline label. The exact
-        # quote and deterministic checks below still have to pass first.
-        required_citations_by_claim.setdefault(
-            claim_without_citations, set()
-        ).update(claim_citations or {evidence_id})
+        # assignment when the answer model omitted an inline label. Every
+        # existing label on this assertion must independently pass as well.
+        required_citations_by_claim.setdefault(claim_key, set()).update(
+            attached_citations or {evidence_id}
+        )
         item_failure_count = len(failures)
 
-        claim_numbers = _numeric_fact_tokens(claim)
+        claim_numbers = _numeric_fact_tokens(matched_claim)
         quote_numbers = _numeric_fact_tokens(quote)
         missing_numbers = claim_numbers - quote_numbers
         if missing_numbers:
             derived_numbers = _calculation_covers_numeric_claim(
-                claim,
+                matched_claim,
                 quote,
                 calculation_expression,
             )
@@ -2170,7 +2267,7 @@ def _validate_grounded_answer(
             # Do not accept arbitrary arithmetic annotations that were not needed
             # to support a value in this claim.
             derived_numbers = _calculation_covers_numeric_claim(
-                claim,
+                matched_claim,
                 quote,
                 calculation_expression,
             )
@@ -2180,7 +2277,7 @@ def _validate_grounded_answer(
         verified_numeric_tokens.update(quote_numbers)
         if len(failures) == item_failure_count:
             verified_sources_by_claim.setdefault(
-                claim_without_citations, set()
+                claim_key, set()
             ).add(evidence_id)
 
     # Every inline source ID attached to a claim must have its own passing
@@ -2194,25 +2291,9 @@ def _validate_grounded_answer(
     # returning a review for only one phrase in that sentence.
     reviewed_tokens = set()
     for claim in reviewed_claims:
-        reviewed_tokens.update(
-            token for token in re.findall(r"[a-z0-9]+", claim.casefold())
-            if token not in {
-                "a", "an", "and", "are", "as", "at", "be", "been", "being",
-                "but", "by", "for", "from", "had", "has", "have", "in", "into",
-                "is", "it", "its", "of", "on", "or", "that", "the", "their",
-                "this", "to", "was", "were", "with", "which", "when", "where",
-            }
-        )
-    for unit in _answer_assertion_units(draft_without_citations):
-        unit_tokens = {
-            token for token in re.findall(r"[a-z0-9]+", unit.casefold())
-            if token not in {
-                "a", "an", "and", "are", "as", "at", "be", "been", "being",
-                "but", "by", "for", "from", "had", "has", "have", "in", "into",
-                "is", "it", "its", "of", "on", "or", "that", "the", "their",
-                "this", "to", "was", "were", "with", "which", "when", "where",
-            }
-        }
+        reviewed_tokens.update(_answer_grounding_tokens(claim))
+    for record in draft_assertion_records:
+        unit_tokens = set(record.get("tokens") or ())
         coverage_ratio = len(unit_tokens & reviewed_tokens) / max(len(unit_tokens), 1)
         if coverage_ratio < 0.78:
             failures.append("answer_statement_not_fully_covered_by_claim_review")
@@ -2253,6 +2334,7 @@ def _validate_grounded_answer(
         "verified_answer": verified_answer if not failed else None,
         "citation_assignment_attempted": citations_assigned,
         "citation_assignment_succeeded": not failed,
+        "claim_match_modes": list(claim_match_modes),
     }
 
 
@@ -2340,7 +2422,7 @@ def _insert_verified_inline_citations(
                 return None, False
             continue
 
-        claim_text = re.sub(r"\\s+([.,;:!?])", r"\\1", raw_claim)
+        claim_text = re.sub(r"\s+([.,;:!?])", r"\1", raw_claim)
         positions = []
         search_from = 0
         while True:
@@ -2862,6 +2944,7 @@ def generate_answer_node(state: RAGState) -> dict:
                     "failure_reasons": check["failure_reasons"],
                     "citation_assignment_attempted": check.get("citation_assignment_attempted", False),
                     "citation_assignment_succeeded": check.get("citation_assignment_succeeded"),
+                    "claim_match_modes": check.get("claim_match_modes", []),
                     "repair_attempted": check.get("repair_attempted", False),
                     "repair_succeeded": check.get("repair_succeeded"),
                     "initial_failure_reasons": check.get("initial_failure_reasons", []),
