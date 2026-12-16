@@ -1904,10 +1904,46 @@ def test_grounded_answer_validation_maps_order_changed_claim_to_unique_draft_sen
 
     assert result["passed"] is True
     assert result["failure_reasons"] == []
-    assert result["claim_match_modes"] == ["normalised_token_signature"]
+    assert result["claim_match_modes"] == ["normalised_relation_signature"]
     assert result["verified_answer"] == answer
     assert result["citation_assignment_attempted"] is True
     assert result["citation_assignment_succeeded"] is True
+
+
+def test_grounded_answer_validation_does_not_match_reversed_subject_and_object(monkeypatch):
+    source_quote = (
+        "Japan is the capital of Tokyo and the source explicitly states this relation."
+    )
+    document = _doc(source_quote, title="Role Reversal Trap")
+    context, manifest = rag_graph._prepare_answer_context([document])
+
+    class ReversedRoleGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        # Same words as the draft, but subject and object are reversed.
+                        claim="Tokyo is the capital of Japan.",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=source_quote,
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", ReversedRoleGroundingLLM())
+    result = rag_graph._validate_grounded_answer(
+        "Japan is the capital of Tokyo [S1].",
+        "What does the source state?",
+        context,
+        manifest,
+        [document],
+    )
+
+    assert result["passed"] is False
+    assert "assessment_claim_not_found_in_draft" in result["failure_reasons"]
+    assert "answer_contains_citation_without_verified_claim" in result["failure_reasons"]
 
 
 def test_grounded_answer_validation_does_not_normalise_away_negation_or_changed_entities(monkeypatch):
