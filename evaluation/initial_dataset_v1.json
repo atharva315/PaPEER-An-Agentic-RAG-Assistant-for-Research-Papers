@@ -1,0 +1,231 @@
+{
+  "dataset_name": "PaPEER Initial Document-QA Evaluation Dataset",
+  "version": "1.0.0-preliminary",
+  "baseline_commit": "b746b4e2cd35a2bf8182df2052a8b9541c41589f",
+  "working_branch": "feature/initial-rag-evaluation-dataset",
+  "status": "prepared_not_scored",
+  "test_count": 10,
+  "document_count": 5,
+  "source_of_actual_outputs": "Complete answers supplied by the user in the conversation; compact actual_output_summary fields preserve their evaluated content.",
+  "reference_policy": "Expected answers and evidence are manually grounded in the five source papers. Do not use PaPEER's actual answer as its own reference.",
+  "notes": [
+    "Q1 followed the direct_answer route intentionally. Score answer correctness/relevance; retrieval and context metrics are not applicable.",
+    "The Graph State export contains complete retrieved_docs only for Q10. Q2-Q9 have bounded tool previews and citation-manifest snippets only. Those are not equivalent to complete generation contexts; full-context retrieval metrics must wait until exact per-turn contexts are captured.",
+    "Q8 is a genuine retrieval/coverage failure. The survey abstract explicitly lists relevance, accuracy and faithfulness, but the retrieved snippets did not include that passage and PaPEER abstained.",
+    "The raw messages array repeats some user prompt entries, but turn_audit contains ten distinct completed turns. One turn_audit record is one evaluation case.",
+    "This is a small diagnostic sample, not a statistically representative benchmark."
+  ],
+  "deepeval_metric_families": [
+    "Answer Relevancy",
+    "Faithfulness where full retrieved context is available",
+    "Contextual Precision/Recall/Relevancy only when complete retrieved and reference contexts are supplied"
+  ],
+  "ragas_metric_families": [
+    "Response Relevancy",
+    "Answer Correctness",
+    "Faithfulness where full retrieved context is available",
+    "Context Precision/Recall only when complete retrieved and reference contexts are supplied"
+  ],
+  "cases": [
+    {
+      "case_id": "PAP-EVAL-001",
+      "document": "Attention Is All You Need",
+      "ingestion_method": "manual_pdf_upload",
+      "route": "direct_answer",
+      "input": "What is the main idea behind the Transformer architecture, and how does it differ from traditional recurrent neural network-based models?",
+      "actual_output_summary": "Transformer uses self-attention to relate tokens across a sequence; unlike RNNs it avoids recurrence and allows parallel computation. The supplied answer also discusses long-range dependencies, positional encodings, gradient issues in RNNs, and analogies.",
+      "expected_output": "The Transformer is based solely on attention mechanisms, dispensing with recurrence and convolutions. Recurrent models factor computation sequentially across token positions; the Transformer enables greater parallelization.",
+      "retrieval_context_previews": [],
+      "retrieval_context_status": "not_applicable_direct_answer",
+      "retrieval_attempts": 0,
+      "rewrite_count": 0,
+      "is_relevant": null,
+      "citation_ids": [],
+      "question_level_failure": false
+    },
+    {
+      "case_id": "PAP-EVAL-002",
+      "document": "Attention Is All You Need",
+      "ingestion_method": "manual_pdf_upload",
+      "route": "retrieve",
+      "input": "How many encoder layers and decoder layers does the Transformer base architecture contain, and what are the main sub-layers in each?",
+      "actual_output_summary": "Six encoder and six decoder layers. Encoder: multi-head self-attention and position-wise feed-forward. Decoder: masked multi-head self-attention, encoder-decoder attention, and position-wise feed-forward. Cited [S1, S2].",
+      "expected_output": "Both stacks have N=6. Encoder sub-layers are multi-head self-attention and position-wise feed-forward. Decoder adds multi-head attention over encoder outputs and masks subsequent positions.",
+      "retrieval_context_previews": [
+        "S1 figure/page 3: architecture figure with nearby section 3.1 context",
+        "S2 text/page 3/section 3.1: two encoder sub-layers; manifest records two chunks including decoder description"
+      ],
+      "retrieval_context_status": "partial_manifest_snippets_only",
+      "retrieval_attempts": 2,
+      "rewrite_count": 0,
+      "is_relevant": true,
+      "citation_ids": [
+        "S1",
+        "S2"
+      ],
+      "question_level_failure": false
+    },
+    {
+      "case_id": "PAP-EVAL-003",
+      "document": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+      "ingestion_method": "arxiv_import",
+      "route": "retrieve",
+      "input": "What are the two main pretraining tasks used in BERT?",
+      "actual_output_summary": "Masked Language Model (MLM) and Next Sentence Prediction (NSP). Cited [S1, S2].",
+      "expected_output": "The BERT paper identifies masked language modelling and next sentence prediction as its two pretraining tasks.",
+      "retrieval_context_previews": [
+        "S1 page 8 section 5.1: comparison of MLM and NSP",
+        "S2 page 2: passage explicitly identifies masked LM and next sentence prediction"
+      ],
+      "retrieval_context_status": "partial_manifest_snippets_only",
+      "retrieval_attempts": 1,
+      "rewrite_count": 0,
+      "is_relevant": true,
+      "citation_ids": [
+        "S1",
+        "S2"
+      ],
+      "question_level_failure": false
+    },
+    {
+      "case_id": "PAP-EVAL-004",
+      "document": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+      "ingestion_method": "arxiv_import",
+      "route": "retrieve",
+      "input": "What percentage of WordPiece tokens are randomly selected for prediction during BERT's Masked Language Model pretraining?",
+      "actual_output_summary": "15% of the tokens are selected for prediction. Cited [S2].",
+      "expected_output": "The paper states that 15% of all WordPiece tokens in each sequence are selected at random for prediction.",
+      "retrieval_context_previews": [
+        "S1 page 1 introduction",
+        "S2 page 12 Appendix A.1: masked-token selection procedure"
+      ],
+      "retrieval_context_status": "partial_manifest_snippets_only",
+      "retrieval_attempts": 1,
+      "rewrite_count": 0,
+      "is_relevant": true,
+      "citation_ids": [
+        "S2"
+      ],
+      "question_level_failure": false
+    },
+    {
+      "case_id": "PAP-EVAL-005",
+      "document": "RAGAS: Automated Evaluation of Retrieval Augmented Generation",
+      "ingestion_method": "webpage_import",
+      "route": "retrieve",
+      "input": "What is the main purpose of the RAGAS framework?",
+      "actual_output_summary": "RAGAS provides reference-free, automated evaluation of RAG pipelines, including retrieval-context quality, faithfulness, answer relevance and context relevance. Cited [S1].",
+      "expected_output": "RAGAS is a reference-free automated framework for evaluating RAG pipelines and their retrieval and generation components.",
+      "retrieval_context_previews": [
+        "S1 ar5iv full-text composite element: abstract/introduction/conclusion excerpts; 4 evidence chunks"
+      ],
+      "retrieval_context_status": "partial_manifest_snippets_only",
+      "retrieval_attempts": 1,
+      "rewrite_count": 0,
+      "is_relevant": true,
+      "citation_ids": [
+        "S1"
+      ],
+      "question_level_failure": false
+    },
+    {
+      "case_id": "PAP-EVAL-006",
+      "document": "RAGAS: Automated Evaluation of Retrieval Augmented Generation",
+      "ingestion_method": "webpage_import",
+      "route": "retrieve",
+      "input": "What are the three important aspects of RAG systems that RAGAS aims to evaluate?",
+      "actual_output_summary": "Faithfulness, answer relevance and context relevance. Cited [S1].",
+      "expected_output": "The RAGAS conclusion explicitly names faithfulness, answer relevance and context relevance.",
+      "retrieval_context_previews": [
+        "S1 ar5iv full-text composite element: conclusion names all three aspects; 6 evidence chunks"
+      ],
+      "retrieval_context_status": "partial_manifest_snippets_only",
+      "retrieval_attempts": 2,
+      "rewrite_count": 0,
+      "is_relevant": true,
+      "citation_ids": [
+        "S1"
+      ],
+      "question_level_failure": false
+    },
+    {
+      "case_id": "PAP-EVAL-007",
+      "document": "Evaluation of Retrieval-Augmented Generation: A Survey",
+      "ingestion_method": "webpage_import",
+      "route": "retrieve",
+      "input": "What are the two main components of a Retrieval-Augmented Generation system discussed in the survey?",
+      "actual_output_summary": "Retrieval and Generation. The answer expands retrieval into indexing/searching and generation into prompting/inferencing. Cited [S1].",
+      "expected_output": "The survey states that a RAG system comprises two primary components: Retrieval and Generation.",
+      "retrieval_context_previews": [
+        "S1 ar5iv full-text composite element: first section explicitly names Retrieval and Generation; 4 evidence chunks"
+      ],
+      "retrieval_context_status": "partial_manifest_snippets_only",
+      "retrieval_attempts": 1,
+      "rewrite_count": 0,
+      "is_relevant": true,
+      "citation_ids": [
+        "S1"
+      ],
+      "question_level_failure": false
+    },
+    {
+      "case_id": "PAP-EVAL-008",
+      "document": "Evaluation of Retrieval-Augmented Generation: A Survey",
+      "ingestion_method": "webpage_import",
+      "route": "retrieve",
+      "input": "Which three evaluation qualities are specifically discussed for assessing RAG systems in the survey?",
+      "actual_output_summary": "PaPEER abstained, saying it could not find sufficient supporting evidence. It noted that results discussed the Auepora process and broad concepts, but it did not emit inline citations.",
+      "expected_output": "The survey abstract lists relevance, accuracy and faithfulness as example quantifiable metrics for the Retrieval and Generation components.",
+      "retrieval_context_previews": [
+        "S1 survey manifest snippets focused on Auepora modules/Target-Dataset-Metrics, not the abstract metric triad",
+        "S2 was the separate RAGAS article and described a different triad: faithfulness, answer relevance, context relevance"
+      ],
+      "retrieval_context_status": "partial_manifest_snippets_only_wrong_or_incomplete",
+      "retrieval_attempts": 3,
+      "rewrite_count": 1,
+      "is_relevant": false,
+      "citation_ids": [],
+      "question_level_failure": true
+    },
+    {
+      "case_id": "PAP-EVAL-009",
+      "document": "Active Retrieval Augmented Generation",
+      "ingestion_method": "webpage_import",
+      "route": "retrieve",
+      "input": "What does FLARE stand for?",
+      "actual_output_summary": "Forward-Looking Active REtrieval Augmented Generation. Cited [S1].",
+      "expected_output": "FLARE stands for Forward-Looking Active REtrieval augmented generation.",
+      "retrieval_context_previews": [
+        "S1 ar5iv section 3 heading explicitly expands FLARE; 4 evidence chunks"
+      ],
+      "retrieval_context_status": "partial_manifest_snippets_only",
+      "retrieval_attempts": 1,
+      "rewrite_count": 0,
+      "is_relevant": true,
+      "citation_ids": [
+        "S1"
+      ],
+      "question_level_failure": false
+    },
+    {
+      "case_id": "PAP-EVAL-010",
+      "document": "Active Retrieval Augmented Generation",
+      "ingestion_method": "webpage_import",
+      "route": "retrieve",
+      "input": "How does the FLARE approach decide when it needs to retrieve additional information?",
+      "actual_output_summary": "FLARE generates a temporary next sentence, checks for low-probability tokens, and retrieves if a token falls below threshold theta. It then regenerates conditioned on retrieved evidence; the answer also describes FLARE-instruct. Cited [S1].",
+      "expected_output": "FLARE predicts a temporary next sentence and triggers retrieval when it contains a token whose probability is below threshold theta; retrieved evidence is then used to regenerate the sentence.",
+      "retrieval_context_previews": [
+        "Full current-turn retrieved_docs: temporary next sentence; low-probability tokens; retrieval threshold; regenerate based on retrieved evidence; FLARE-instruct/direct variants"
+      ],
+      "retrieval_context_status": "full_current_turn_retrieved_docs_available",
+      "retrieval_attempts": 2,
+      "rewrite_count": 0,
+      "is_relevant": true,
+      "citation_ids": [
+        "S1"
+      ],
+      "question_level_failure": false
+    }
+  ]
+}
