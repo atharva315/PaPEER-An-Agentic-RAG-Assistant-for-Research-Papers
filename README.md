@@ -58,7 +58,9 @@ Each chat session has its own UUID and LangGraph thread ID. Document collections
 
 SQLite databases may also have WAL/SHM companion files. Preserve these files together with their databases. Preserve the local assets and caches used by Qdrant payload metadata. Qdrant is the persistent store for searchable document points; the original uploaded PDF is parsed during ingestion and is not stored as a PDF object in the collection.
 
-The application is designed as a personal-use, single-user workflow. It does not implement user authentication or per-user authorization.
+On Streamlit Community Cloud, local filesystem files are not guaranteed to survive a restart or redeployment. Qdrant Cloud retains indexed chunks and vectors separately, but the local session UUID/checkpoint files may be lost, which can make an old Qdrant collection undiscoverable from the app. See [STREAMLIT_DEPLOYMENT.md](STREAMLIT_DEPLOYMENT.md) before relying on hosted session history.
+
+The application is designed as a personal-use, single-operator workflow and does not implement in-app login or per-user authorization. For the Streamlit Community Cloud demo, restrict access using the platform setting **Only specific people can view this app**. Everyone admitted to the app uses the same session workspace; this is not a multi-user deployment.
 
 ## Document ingestion
 
@@ -194,6 +196,10 @@ Create a private **.env** file from **.env.example**. Do not commit real credent
 | **PAPEER_INDEX_RETRY_BASE_SECONDS** | Base delay for retry backoff |
 | **PAPEER_INDEX_RETRY_MAX_SECONDS** | Maximum automatic retry delay |
 
+## Deployment
+
+The supported hosted demo target is Streamlit Community Cloud. The repository includes the locked Python environment, Python version pin and Linux system dependency required by the app. See [STREAMLIT_DEPLOYMENT.md](STREAMLIT_DEPLOYMENT.md) for deployment, secrets, privacy, persistence limitations and the live acceptance checklist.
+
 ## Local setup
 
 Requirements: Python 3.12 or newer, uv, and credentials for Gemini, Qdrant Cloud and Tavily.
@@ -205,7 +211,6 @@ git clone https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic
 cd PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers
 
 uv sync --locked
-uv pip install --python .venv\Scripts\python.exe -r requirements-ingestion.txt
 
 Copy-Item .env.example .env
 # Edit .env and add your credentials.
@@ -220,7 +225,6 @@ git clone https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic
 cd PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers
 
 uv sync --locked
-uv pip install -r requirements-ingestion.txt
 
 cp .env.example .env
 # Edit .env and add your credentials.
@@ -240,48 +244,27 @@ Run the suite from the project root:
 uv run --no-sync pytest -q tests/
 ~~~
 
-## Docker
-
-The repository includes a Dockerfile and [DOCKER_GUIDE.md](DOCKER_GUIDE.md) with image build, environment configuration and container run instructions.
-
 ## Repository layout
 
 ~~~text
 .
 ├── app.py
 ├── backend/
-│   ├── btw_handler.py
-│   ├── claim_verification.py
-│   ├── config.py
-│   ├── llm_utils.py
-│   ├── models.py
-│   ├── paper_loader.py
-│   ├── pdf_processor.py
-│   ├── rag_graph.py
-│   ├── streaming.py
-│   ├── vector_store.py
-│   └── vision_processor.py
 ├── tests/
-│   ├── conftest.py
-│   ├── fixtures/
-│   ├── test_claim_verification.py
-│   ├── test_document_ingestion.py
-│   ├── test_main_chat_streaming.py
-│   ├── test_prompt_quality.py
-│   ├── test_rag_graph.py
-│   ├── test_task2_retrieval.py
-│   └── test_vector_store_indexing.py
 ├── scripts/
-│   └── diagnose_pdf_ingestion.py
+├── evaluation/
 ├── .env.example
+├── .python-version
+├── packages.txt
+├── pyproject.toml
+├── uv.lock
+├── requirements.txt
+├── requirements-ingestion.txt
+├── README.md
+├── STREAMLIT_DEPLOYMENT.md
 ├── DOCUMENT_INGESTION.md
 ├── RETRIEVAL_ARCHITECTURE.md
 ├── CITATION_GRAPH_STATE_TRACEABILITY.md
 ├── CLAIM_VERIFICATION_DESIGN.md
-├── DOCKER_GUIDE.md
-├── Dockerfile
-├── pyproject.toml
-├── requirements.txt
-├── requirements-ingestion.txt
-└── uv.lock
+└── EVALUATION.md
 ~~~
