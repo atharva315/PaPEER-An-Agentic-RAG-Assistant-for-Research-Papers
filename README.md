@@ -146,6 +146,21 @@ The implementation:
 
 The evidence relationships include support, contradiction, qualification, reproduction, failure to reproduce, original source and unrelated material. The final result distinguishes original-source passages from later evidence. The detailed data model and processing rules are documented in [CLAIM_VERIFICATION_DESIGN.md](CLAIM_VERIFICATION_DESIGN.md).
 
+## Initial document-QA evaluation
+
+PaPEER's initial fixed-dataset diagnostic compares DeepEval 4.3.7 and Ragas 0.4.4 on 10 previously saved answers over five research papers. The captured answers and generation contexts were evaluated without rerunning PaPEER retrieval or answer generation. Both frameworks completed all **56 applicable metric calculations** (Q1 has two answer metrics only; Q2–Q10 have six metrics each).
+
+| Metric | DeepEval mean (n) | Ragas mean (n) |
+|---|---:|---:|
+| Answer correctness | 0.900 (10) | 0.740 (10) |
+| Answer relevance | 0.905 (10) | 0.865 (10) |
+| Faithfulness | 1.000 (9) | 0.944 (9) |
+| Context precision | 0.757 (9) | 0.819 (9) |
+| Context recall | 0.889 (9) | 0.778 (9) |
+| Context relevance | 0.586 (9) | 1.000 (9) |
+
+PAP-EVAL-008 is retained as a known retrieval/context-coverage failure. Metric completeness is not a quality pass or production certification; this 10-question, one-session pilot is diagnostic, and the framework scores are not interchangeable. See [EVALUATION.md](EVALUATION.md) for methodology, per-case results and limitations.
+
 ## Streaming and side-channel questions
 
 The main chat streams explicitly authored status and answer events. Internal model messages, tool arguments and reasoning are not sent to the UI. When graph execution completes, the UI reads the final answer from the same session checkpoint and displays that saved response.
