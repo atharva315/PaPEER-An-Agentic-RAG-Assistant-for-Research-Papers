@@ -2142,7 +2142,17 @@ def _match_grounding_claim_to_draft(
         return None, None, "ambiguous_exact_excerpt"
 
     claim_signature = _answer_grounding_signature(normalised_claim)
-    if not claim_signature or not claim_signature[-1]:
+    if (
+        not claim_signature
+        or (
+            claim_signature[0] == "relation"
+            and not any(claim_signature[1:4])
+        )
+        or (
+            claim_signature[0] == "ordered_tokens"
+            and not claim_signature[1]
+        )
+    ):
         return None, None, "no_meaningful_claim_tokens"
 
     signature_matches = [
