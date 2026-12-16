@@ -4,24 +4,24 @@ on:
   push:
     branches:
       - main
-      - feature/high-accuracy-document-ingestion
-      - feature/retrieval-answer-quality
-      - feature/citation-graph-state-traceability
-      - feature/main-chat-streaming
-      - feature/task-2-retrieval-quality
-      - feature/claim-verification-redesign
+      - "feature/**"
     paths:
       - "backend/**"
       - "app.py"
       - "tests/**"
       - "scripts/**"
-      - "requirements-ingestion.txt"
+      - "requirements*.txt"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".python-version"
       - "README.md"
-      - "DOCUMENT_INGESTION.md"
       - "PROJECT_HANDOFF.md"
+      - "NEXT_PHASE_ROADMAP.md"
+      - "DOCUMENT_INGESTION.md"
       - "RETRIEVAL_ANSWER_QUALITY.md"
       - "CITATION_GRAPH_STATE_TRACEABILITY.md"
-      - "RAG_EVALUATION.md"
+      - "CLAIM_VERIFICATION_DESIGN.md"
+      - "PROMPT_QUALITY.md"
       - "DOCKER_GUIDE.md"
       - ".env.example"
       - ".github/workflows/document-ingestion.yml"
@@ -31,12 +31,18 @@ on:
       - "app.py"
       - "tests/**"
       - "scripts/**"
-      - "requirements-ingestion.txt"
+      - "requirements*.txt"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".python-version"
       - "README.md"
-      - "DOCUMENT_INGESTION.md"
       - "PROJECT_HANDOFF.md"
+      - "NEXT_PHASE_ROADMAP.md"
+      - "DOCUMENT_INGESTION.md"
       - "RETRIEVAL_ANSWER_QUALITY.md"
       - "CITATION_GRAPH_STATE_TRACEABILITY.md"
+      - "CLAIM_VERIFICATION_DESIGN.md"
+      - "PROMPT_QUALITY.md"
       - "DOCKER_GUIDE.md"
       - ".env.example"
       - ".github/workflows/document-ingestion.yml"
