@@ -110,14 +110,20 @@ After each first deployment or change of the deployed branch, verify:
 
 The free Community Cloud service can hibernate an app after 12 hours without traffic and has shared resource limits. Open the app before a planned interview or recording; a sleeping app needs to wake before it can be used.
 
-## Updating the deployment
+## Updating the deployment after merging the feature branch
 
-After the deployment PR is merged:
+Streamlit identifies an app by its GitHub owner, repository, branch and entrypoint. Its documented procedure for changing those GitHub coordinates is to delete the existing Community Cloud app and redeploy it with the new coordinates. Therefore, moving the tested deployment from `feature/streamlit-community-cloud` to `main` requires a delete-and-redeploy step; do not expect an in-place branch edit.
 
-1. Change the existing Streamlit app's connected branch to `main`.
-2. Confirm its entrypoint remains `app.py`, Python remains 3.12, secrets are still configured, and visibility remains private.
-3. Wait for the main-branch build to finish and run the live acceptance checks above.
-4. Keep the Streamlit secrets private. GitHub is the source of application code; Streamlit settings hold runtime credentials.
+1. Before deleting the current app, record its custom subdomain and confirm that the runtime secrets are available in your private local environment. Never paste them into GitHub or chat.
+2. In the Streamlit Community Cloud workspace, delete only the PaPEER app. Do not delete the GitHub repository or the Qdrant Cloud cluster.
+3. Create the app again using this repository, branch `main`, and entrypoint `app.py`.
+4. Set Python to 3.12, re-enter the same secrets in Advanced settings, and use the previous custom subdomain if it is available.
+5. Deploy, then set **Settings → Sharing → Only specific people can view this app** again. Verify the app is private.
+6. Run the live acceptance checklist above against the main-branch deployment.
+
+Redeployment starts a fresh application runtime. Local session metadata, LangGraph checkpoints, the ingestion ledger and local caches/assets should be treated as reset. Qdrant Cloud data is external and is not deleted by deleting the Streamlit app, but its old per-session collections may no longer be linked to the new local session list. Start a new chat and upload/index the demonstration paper again after redeployment.
+
+Keep the Streamlit secrets private. GitHub is the source of application code; Streamlit settings hold runtime credentials.
 
 ## Official references
 
