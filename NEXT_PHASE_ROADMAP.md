@@ -2,7 +2,7 @@
 
 **Checkpoint date:** 16 December 2026  
 **Repository:** https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers  
-**Current remote main checkpoint:** `e38333e3bb11a117157fbd961cd26a9f950eff2c`  
+**Current application-code baseline on main:** `e38333e3bb11a117157fbd961cd26a9f950eff2c`  
 **Current baseline CI:** 150 tests passed, 2 warnings in [run #49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197).
 
 ## 1. Purpose
