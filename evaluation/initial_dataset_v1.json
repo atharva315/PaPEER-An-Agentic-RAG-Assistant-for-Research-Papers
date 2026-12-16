@@ -14,8 +14,8 @@
     "Q8 is a genuine retrieval/coverage failure. The survey abstract explicitly lists relevance, accuracy and faithfulness, but the retrieved snippets did not include that passage and PaPEER abstained.",
     "The raw messages array repeats some user prompt entries, but turn_audit contains ten distinct completed turns. One turn_audit record is one evaluation case.",
     "This is a small diagnostic sample, not a statistically representative benchmark.",
-    "Full answer bodies are stored by case_id in evaluation/initial_actual_outputs_v1.json; the summaries in this file are quick diagnostic summaries.",
-    "Reference_contexts in each case are concise, human-verified paraphrases of the source evidence, not generated model answers or verbatim paper passages."
+    "Reference_contexts in each case are concise, human-verified paraphrases of the source evidence, not generated model answers or verbatim paper passages.",
+    "The full answer body for each case must be populated from the per-turn checkpoint export (turns[].answer). The actual_output_summary here is for manual browsing only and must not be passed as the metric's actual output."
   ],
   "deepeval_metric_families": [
     "Answer Relevancy",
@@ -44,8 +44,6 @@
       "is_relevant": null,
       "citation_ids": [],
       "question_level_failure": false,
-      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-001",
       "gold_source": "Attention Is All You Need, Sections 1–2",
       "gold_location": "PDF pages 2–3",
       "reference_contexts": [
@@ -62,7 +60,8 @@
         "context_precision",
         "context_recall",
         "context_relevancy"
-      ]
+      ],
+      "actual_output_source": "recovered checkpoint export: turns[].answer (pending local export)"
     },
     {
       "case_id": "PAP-EVAL-002",
@@ -85,8 +84,6 @@
         "S2"
       ],
       "question_level_failure": false,
-      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-002",
       "gold_source": "Attention Is All You Need, Section 3.1",
       "gold_location": "PDF page 3",
       "reference_contexts": [
@@ -103,7 +100,8 @@
         "context_relevancy",
         "citation_source_mapping"
       ],
-      "metrics_not_applicable": []
+      "metrics_not_applicable": [],
+      "actual_output_source": "recovered checkpoint export: turns[].answer (pending local export)"
     },
     {
       "case_id": "PAP-EVAL-003",
@@ -126,8 +124,6 @@
         "S2"
       ],
       "question_level_failure": false,
-      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-003",
       "gold_source": "BERT, Section 1 and Section 5.1",
       "gold_location": "PDF pages 2 and 8",
       "reference_contexts": [
@@ -144,7 +140,8 @@
         "context_relevancy",
         "citation_source_mapping"
       ],
-      "metrics_not_applicable": []
+      "metrics_not_applicable": [],
+      "actual_output_source": "recovered checkpoint export: turns[].answer (pending local export)"
     },
     {
       "case_id": "PAP-EVAL-004",
@@ -166,8 +163,6 @@
         "S2"
       ],
       "question_level_failure": false,
-      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-004",
       "gold_source": "BERT, Appendix A.1",
       "gold_location": "PDF page 12",
       "reference_contexts": [
@@ -183,7 +178,8 @@
         "context_relevancy",
         "citation_source_mapping"
       ],
-      "metrics_not_applicable": []
+      "metrics_not_applicable": [],
+      "actual_output_source": "recovered checkpoint export: turns[].answer (pending local export)"
     },
     {
       "case_id": "PAP-EVAL-005",
@@ -204,8 +200,6 @@
         "S1"
       ],
       "question_level_failure": false,
-      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-005",
       "gold_source": "RAGAS paper abstract and conclusion",
       "gold_location": "HTML full text",
       "reference_contexts": [
@@ -221,7 +215,8 @@
         "context_relevancy",
         "citation_source_mapping"
       ],
-      "metrics_not_applicable": []
+      "metrics_not_applicable": [],
+      "actual_output_source": "recovered checkpoint export: turns[].answer (pending local export)"
     },
     {
       "case_id": "PAP-EVAL-006",
@@ -242,8 +237,6 @@
         "S1"
       ],
       "question_level_failure": false,
-      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-006",
       "gold_source": "RAGAS paper conclusion",
       "gold_location": "HTML full text, Section 6",
       "reference_contexts": [
@@ -259,7 +252,8 @@
         "context_relevancy",
         "citation_source_mapping"
       ],
-      "metrics_not_applicable": []
+      "metrics_not_applicable": [],
+      "actual_output_source": "recovered checkpoint export: turns[].answer (pending local export)"
     },
     {
       "case_id": "PAP-EVAL-007",
@@ -280,8 +274,6 @@
         "S1"
       ],
       "question_level_failure": false,
-      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-007",
       "gold_source": "Evaluation of Retrieval-Augmented Generation: A Survey, RAG overview",
       "gold_location": "HTML full text",
       "reference_contexts": [
@@ -297,7 +289,8 @@
         "context_relevancy",
         "citation_source_mapping"
       ],
-      "metrics_not_applicable": []
+      "metrics_not_applicable": [],
+      "actual_output_source": "recovered checkpoint export: turns[].answer (pending local export)"
     },
     {
       "case_id": "PAP-EVAL-008",
@@ -317,8 +310,6 @@
       "is_relevant": false,
       "citation_ids": [],
       "question_level_failure": true,
-      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-008",
       "gold_source": "Evaluation of Retrieval-Augmented Generation: A Survey, abstract",
       "gold_location": "arXiv abstract",
       "reference_contexts": [
@@ -334,7 +325,8 @@
         "context_relevancy",
         "citation_source_mapping"
       ],
-      "metrics_not_applicable": []
+      "metrics_not_applicable": [],
+      "actual_output_source": "recovered checkpoint export: turns[].answer (pending local export)"
     },
     {
       "case_id": "PAP-EVAL-009",
@@ -355,8 +347,6 @@
         "S1"
       ],
       "question_level_failure": false,
-      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-009",
       "gold_source": "Active Retrieval Augmented Generation, Section 3 heading",
       "gold_location": "HTML full text, Section 3",
       "reference_contexts": [
@@ -372,7 +362,8 @@
         "context_relevancy",
         "citation_source_mapping"
       ],
-      "metrics_not_applicable": []
+      "metrics_not_applicable": [],
+      "actual_output_source": "recovered checkpoint export: turns[].answer (pending local export)"
     },
     {
       "case_id": "PAP-EVAL-010",
@@ -393,8 +384,6 @@
         "S1"
       ],
       "question_level_failure": false,
-      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-010",
       "gold_source": "Active Retrieval Augmented Generation, Section 3.2",
       "gold_location": "HTML full text, Sections 3–3.2",
       "reference_contexts": [
@@ -417,7 +406,8 @@
         "context_relevancy",
         "citation_source_mapping"
       ],
-      "metrics_not_applicable": []
+      "metrics_not_applicable": [],
+      "actual_output_source": "recovered checkpoint export: turns[].answer (pending local export)"
     }
   ]
 }
