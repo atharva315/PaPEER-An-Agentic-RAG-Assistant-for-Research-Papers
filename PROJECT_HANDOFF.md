@@ -7,9 +7,9 @@
 **Local project path:** C:\PaPEER\rag-papeer-project-main  
 **Usage model:** Personal-use, single-user workflow; not a public multi-user service  
 **Runtime:** Python 3.12+, Streamlit, LangGraph, LangChain, Gemini, Qdrant Cloud, Tavily, SQLite, uv  
-**Documentation checkpoint:** 15 December 2026  
-**Current remote main checkpoint:** 3296d2bbef5be6133baa2d0e5edf471c664f4866 (prompt-quality PR #13 merged)  
-**Owner-reported local validation:** synchronized main; full suite 150 passed.
+**Documentation checkpoint:** 16 December 2026  
+**Current remote main checkpoint:** `e38333e3bb11a117157fbd961cd26a9f950eff2c` (all implementation work through prompt-quality PR #13)  
+**Current baseline CI:** 150 tests passed, 2 warnings in [run #49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197).
 
 ## 1. Current project status
 
@@ -25,7 +25,7 @@ All implementation milestones through the prompt-quality improvement are merged 
 | Task 3 — evidence-led claim-verification redesign | Merged | [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10) |
 | Prompt quality — retrieval, relevance, rewriting, grounded/direct answers, claim assessment and `/btw` prompts | Merged | [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13) |
 
-Task 3 was squash-merged as 0f47ceab97cdf75952b336cba38e5bb7f3fe97b1. Its reconciled PR and post-merge checks (#250 and #251) each passed 138 tests with 2 warnings. Prompt-quality improvements were subsequently merged through [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13) as part of main commit `3296d2bbef5be6133baa2d0e5edf471c664f4866`. Post-merge main CI [run #49534703162](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49534703162) passed 150 tests with 2 warnings, and the owner confirmed 150 tests passed locally after syncing main.
+Task 3 was merged through PR #10 as `0f47ceab97cdf75952b336cba38e5bb7f3fe97b1`. Prompt-quality improvements were merged through PR #13. The current `main` checkpoint is `e38333e3bb11a117157fbd961cd26a9f950eff2c`; its GitHub Actions run [#49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197) passed **150 tests with 2 warnings**.
 
 The live GPT-4 Uniform Bar Examination (UBE) acceptance result remained **Inconclusive**. The merged safeguards prevented a scaled-score quotation from proving a percentile claim and excluded institutional news/press pages from primary-study verdict evidence. However, the requested Katz/Martínez quotation assessments and exact original-passage verification were incomplete in that live result. Treat this as an evidence-eligibility and conservative-verdict improvement, not a conclusive research comparison.
 
@@ -305,15 +305,14 @@ uv run --no-sync pytest -q tests/
 uv run streamlit run app.py
 ~~~
 
-The full test command most recently reported by the owner is 150 passed on synchronized main. Post-merge main CI run #49534703162 also passed 150 tests with 2 warnings. Re-run tests after code changes; documentation-only updates should also retain green CI.
+The current baseline's GitHub Actions run [#49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197) passed **150 tests with 2 warnings**. A live sanity check of “What is the capital of Japan?” returned the expected answer. Re-run the full suite after code changes; documentation-only updates should also retain green CI.
 
 ## 10. Validation and known limitations
 
 ### Automated validation
 
-- Owner-confirmed local test run on synchronized main after PR #13: 150 passed (15 December 2026).
-- Prompt-quality PR CI #262: 150 passed, 2 warnings.
-- Post-merge main CI #49534703162: 150 passed, 2 warnings.
+- Current `main` baseline CI [#49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197): 150 passed, 2 warnings.
+- Prompt-quality PR #13 CI [#262](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49534703162): 150 passed, 2 warnings.
 - Earlier Task 3 CI runs #250 and #251 each passed 138 tests with 2 warnings; those counts are historical for that milestone.
 - Test coverage is distributed across claim verification, ingestion parsing, main-chat streaming, graph routing/retrieval, Task 2 retrieval and vector-store indexing.
 
