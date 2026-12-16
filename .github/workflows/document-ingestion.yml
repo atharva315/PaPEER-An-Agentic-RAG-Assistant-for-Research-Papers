@@ -11,6 +11,7 @@ on:
       - "app.py"
       - "tests/**"
       - "scripts/**"
+      - "evaluation/**"
       - "requirements*.txt"
       - "pyproject.toml"
       - "uv.lock"
@@ -91,7 +92,7 @@ jobs:
           python -c "from unstructured.chunking.title import chunk_by_title; from unstructured.partition.md import partition_md; from unstructured.partition.html import partition_html; print('Unstructured Markdown/HTML partitioners: OK')"
 
       - name: Compile application and tests
-        run: python -m compileall -q backend app.py tests scripts
+        run: python -m compileall -q backend app.py tests scripts evaluation
 
       - name: Run automated tests
         run: pytest -q tests/
