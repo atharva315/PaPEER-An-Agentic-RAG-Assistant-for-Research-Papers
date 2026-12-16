@@ -1893,7 +1893,7 @@ def test_grounded_answer_validation_maps_order_changed_claim_to_unique_draft_sen
             )
 
     monkeypatch.setattr(rag_graph, "grounded_answer_llm", ParaphrasingGroundingLLM())
-    answer = "The capital of Japan is Tokyo [S1]."
+    answer = "The capital of Japan is Tokyo."
     result = rag_graph._validate_grounded_answer(
         answer,
         "What is the capital of Japan?",
@@ -1905,7 +1905,7 @@ def test_grounded_answer_validation_maps_order_changed_claim_to_unique_draft_sen
     assert result["passed"] is True
     assert result["failure_reasons"] == []
     assert result["claim_match_modes"] == ["normalised_relation_signature"]
-    assert result["verified_answer"] == answer
+    assert result["verified_answer"] == "The capital of Japan is Tokyo [S1]."
     assert result["citation_assignment_attempted"] is True
     assert result["citation_assignment_succeeded"] is True
 
