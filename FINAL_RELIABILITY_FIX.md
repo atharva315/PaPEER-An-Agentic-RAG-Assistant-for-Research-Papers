@@ -4,7 +4,7 @@
 **Branch:** feature/final-rag-reliability  
 **Review PR:** [#17 — Final RAG reliability fixes before evaluation](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/17)  
 **Baseline:** main at 1220bdd992997fdf33c8638ae670266748279fd8  
-**Status:** The previously validated PR head [#7d57fe4](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/commit/7d57fe403f3506029d01cdc81c2c9fba1c479f6e) passed GitHub Actions run [#49642018562](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49642018562), **196 passed, 2 warnings**. A follow-up verifier-retry/diagnostics change is now committed at [80d8c1c](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/commit/80d8c1c0f0975ec122fcad7b8c0dd3f70ac429e2); CI for that new head, local full-suite execution and live application acceptance are pending. This work is not merged or deployment-approved.
+**Status:** The current feature head [#886ebfc](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/commit/886ebfc8285d2eab77f82bf93a600f5930d2150d) passed GitHub Actions run [#49723731189](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49723731189), **197 passed, 2 warnings**. The code/test change at [#80d8c1c](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/commit/80d8c1c0f0975ec122fcad7b8c0dd3f70ac429e2) also passed run [#49723673468](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49723673468), **197 passed, 2 warnings**. The separate local full-suite run and live application acceptance remain pending. This work is not merged or deployment-approved.
 
 ## 1. Why this work exists
 
@@ -74,7 +74,7 @@ Tests added/updated cover:
 - Qdrant title-scoped candidate expansion for an absent or insufficient target source, including no unnecessary retry when the first pool is unsaturated or already sufficient.
 - /btw raw source text capping and transformation classification.
 
-GitHub Actions run [#49641539138](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49641539138) passed the full suite on the current PR head: **196 passed, 2 warnings**. The local full suite and live provider acceptance are still required. Passing mocked tests is not a substitute for live provider acceptance.
+GitHub Actions run [#49723731189](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49723731189) passed the current feature head's full suite: **197 passed, 2 warnings**. The local full suite and live provider acceptance are still required. Passing mocked tests is not a substitute for live provider acceptance.
 
 ## 5. Required live acceptance before merge
 
@@ -100,7 +100,7 @@ Preserve .env, sessions.json, checkpoints.db and its WAL/SHM files, ingestion_jo
 ## 7. Acceptance decision
 
 Do not merge PR #17 or begin deployment solely because automated tests pass. First require:
-1. Green full-suite GitHub Actions CI — completed on the current PR head: run [#49641539138](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49641539138), 196 passed, 2 warnings.
+1. Green full-suite GitHub Actions CI — completed on the current PR head: run [#49723731189](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49723731189), 197 passed, 2 warnings.
 2. Green local full-suite test run on the checked-out feature branch.
 3. Owner-reviewed live acceptance for Qdrant retrieval, Tavily retrieval, claim verification and direct-answer transformations using the existing data.
 4. Review of failures, latency and repair frequency in Latest Graph State.
