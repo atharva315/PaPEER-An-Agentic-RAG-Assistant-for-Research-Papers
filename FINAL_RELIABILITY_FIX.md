@@ -4,13 +4,21 @@
 **Branch:** feature/final-rag-reliability  
 **Review PR:** [#17 — Final RAG reliability fixes before evaluation](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/17)  
 **Baseline:** main at 1220bdd992997fdf33c8638ae670266748279fd8  
-**Status:** The current feature head [#886ebfc](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/commit/886ebfc8285d2eab77f82bf93a600f5930d2150d) passed GitHub Actions run [#49723731189](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49723731189), **197 passed, 2 warnings**. The code/test change at [#80d8c1c](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/commit/80d8c1c0f0975ec122fcad7b8c0dd3f70ac429e2) also passed run [#49723673468](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49723673468), **197 passed, 2 warnings**. The separate local full-suite run and live application acceptance remain pending. This work is not merged or deployment-approved.
+**Status:** Feature head [#4d01886](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/commit/4d0188650576842b0b78211b557e24dec88cd706) passed GitHub Actions run [#49726867771](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49726867771), **202 passed, 2 warnings**. This head includes the final claim-matching validator fix and an end-to-end answer-generation regression. The separate local full-suite run and live provider acceptance remain pending. This work is not merged or deployment-approved.
 
 ## 1. Why this work exists
 
-A live general-knowledge question ("What is the capital of Japan?") retrieved three Tavily records but PaPEER withheld its generated draft because the grounded-answer validator did not accept every factual statement. The screenshot proves retrieval ran and the final verification gate rejected the draft. It does **not** expose the exact answer_grounding_check.failure_reasons; that must be read from Latest Graph State during the live retest.
+A live general-knowledge question ("What is the capital of Japan?") retrieved three Tavily records but PaPEER withheld its generated draft. The subsequent live Graph State exposed these failures:
 
-The route itself is intentional: general factual questions must not rely on unverified model memory. The router promotes a factual request proposed as direct_answer into retrieve with web_grounding_mode=true, which exposes Tavily only. The direct-answer branch remains for bounded transformations of user-supplied text and explicitly creative/fictional output.
+- `assessment_claim_not_found_in_draft`
+- `answer_statement_not_fully_covered_by_claim_review`
+- `answer_contains_citation_without_verified_claim`
+
+The first failure is the root cause; the latter two can follow because an unmatched verifier assessment is not counted as a reviewed draft assertion or a verified source for that sentence. The generic "No inline source IDs were emitted" source-map note is downstream of draft rejection; it is not proof that retrieval omitted sources.
+
+**Regression isolated in PR #15:** `_validate_grounded_answer` originally required Gemini's structured `claim` field to be an exact substring of the generated draft. A semantically equivalent restatement (for example, different subject/object ordering or possessive phrasing) failed this text-identity comparison even when the exact same-source quotation, source ID and factual proposition were valid. The prior feature fix added another answer-generation attempt but reused this validator, so the corrected draft could hit the same failure. This is a claim-to-draft alignment bug, not a Tavily/Qdrant retrieval failure.
+
+The route change itself is intentional: general factual questions do not rely on unverified model memory. The router promotes a factual request proposed as `direct_answer` into `retrieve` with `web_grounding_mode=true`, which exposes Tavily only. `direct_answer` remains for bounded transformations of user-supplied text and explicitly creative/fictional output. This task preserves that safety boundary rather than restoring ungrounded factual generation.
 
 ## 2. Changes in this branch
 
@@ -50,6 +58,20 @@ The /btw path shares this classifier. Its factual route continues to require ext
 
 The grounded-answer prompt now asks for a single concise sentence for a simple single-fact question and discourages unrelated background claims. The same evidence and verification requirements still apply.
 
+### 2.6 Grounded claim-to-draft alignment
+
+The validator now maps each structured verifier claim back to one unique assertion from the original answer draft:
+
+- Exact draft excerpts remain the preferred match.
+- When Gemini restates the same claim, a narrow role-aware signature recognises only equivalent constructions such as "Tokyo is the capital of Japan", "The capital of Japan is Tokyo", and "Tokyo is Japan's capital".
+- Subject, relationship, object and negation remain distinct. A subject/object reversal, a missing negation, changed entities, changed numbers or other materially different wording cannot pass merely because it uses similar words.
+- If the role-aware form does not apply, an identical ordered meaningful-token sequence is required. No fuzzy similarity, synonym matching, subset matching, unordered bag-of-words matching or multi-sentence matching is used.
+- Once matched, citation assignment targets the original draft wording. Existing inline IDs are collected from that exact sentence and each must pass the same mapped-source and same-source quotation checks. IDs are never inherited from a different sentence or from the source map alone.
+- Short factual prose such as "Tokyo." is included in assertion coverage rather than skipped for being shorter than four content tokens. Table-header filtering remains separate.
+
+The validator still requires a mapped evidence ID, an exact 5–60-word quote from that same source, complete assertion coverage, and the existing deterministic numeric/date/unit/calculation and citation-integrity checks. A failed or ambiguous match remains fail-closed. Latest Graph State records `claim_match_modes` for diagnosis.
+
+
 ## 3. Preserved architecture and boundaries
 
 - General factual questions continue through Tavily evidence retrieval and grounded verification; they are **not** moved to ungrounded direct_answer.
@@ -67,14 +89,18 @@ Tests added/updated cover:
 - A failed overbroad grounded draft being corrected and then re-verified successfully.
 - One transient verifier execution exception recovering on a single retry, with the answer still passing the full validator.
 - Persistent verifier execution failure remaining fail-closed after the bounded retry, without generating an unverified repair, and surfacing diagnostic error types.
-- Continued withholding when the repaired draft still fails numeric or grounding validation.
+- Unique role-aware matching for a reordered/possessive verifier claim, with citation assignment to the original draft wording.
+- Rejection when subject and object are reversed or when the verifier drops a negation.
+- One-word factual answer coverage and verified citation assignment.
+- End-to-end answer-node acceptance when the draft and verifier express the same capital-of-Japan proposition using different equivalent sentence structures.
+- Continued withholding when a claim match is ambiguous or a repaired draft still fails numeric or grounding validation.
 - Ordinary Tavily raw Markdown request, bounded retention and truncation metadata.
 - Larger bounded context for extracted Tavily page text, while preserving the Qdrant chunk context limit.
 - Direct text transformations whose payload contains factual-looking language, router misclassification of an allow-listed transformation, uploaded-document requests misclassified as direct answers, exact uploaded-document title routing, web-only priority, and mixed transformation + fact-check instructions.
 - Qdrant title-scoped candidate expansion for an absent or insufficient target source, including no unnecessary retry when the first pool is unsaturated or already sufficient.
 - /btw raw source text capping and transformation classification.
 
-GitHub Actions run [#49723731189](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49723731189) passed the current feature head's full suite: **197 passed, 2 warnings**. The local full suite and live provider acceptance are still required. Passing mocked tests is not a substitute for live provider acceptance.
+GitHub Actions run [#49726867771](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49726867771) passed the current feature head's full suite: **202 passed, 2 warnings**. The local full suite and live provider acceptance are still required. Passing mocked tests is not a substitute for live provider acceptance.
 
 ## 5. Required live acceptance before merge
 
@@ -100,7 +126,7 @@ Preserve .env, sessions.json, checkpoints.db and its WAL/SHM files, ingestion_jo
 ## 7. Acceptance decision
 
 Do not merge PR #17 or begin deployment solely because automated tests pass. First require:
-1. Green full-suite GitHub Actions CI — completed on the current PR head: run [#49723731189](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49723731189), 197 passed, 2 warnings.
+1. Green full-suite GitHub Actions CI — completed on the current PR head: run [#49726867771](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49726867771), 202 passed, 2 warnings.
 2. Green local full-suite test run on the checked-out feature branch.
 3. Owner-reviewed live acceptance for Qdrant retrieval, Tavily retrieval, claim verification and direct-answer transformations using the existing data.
 4. Review of failures, latency and repair frequency in Latest Graph State.
