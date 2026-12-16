@@ -2545,7 +2545,7 @@ def _insert_verified_inline_citations(
         )
         result = result[:end] + " [" + ", ".join(ordered_ids) + "]" + result[cursor:]
 
-    return result, bool(spans)
+    return result, result != answer
 
 
 def _repair_missing_inline_citations(
