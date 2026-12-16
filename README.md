@@ -1,4 +1,4 @@
-# PaPEER — Personalised Multi-session Agentic RAG for Research Papers
+# PaPEER: An Agentic RAG Assistant for Research Papers
 
 PaPEER is a document-aware research assistant built with Streamlit, LangGraph, Gemini, Qdrant Cloud and Tavily. It supports separate chat sessions, document ingestion, hybrid retrieval, evidence-grounded answers, claim verification, citation traceability and progressive chat output.
 
