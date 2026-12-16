@@ -22,6 +22,7 @@ dependencies = [
     "pymupdf4llm==1.27.2.3",
     "lxml>=6.1.0",
     "pydantic>=2.13.4",
+    "python-magic-bin==0.4.14; sys_platform == 'win32'",
     "pymupdf>=1.27.2.3",
     "pypdf>=6.10.2",
     "python-dotenv>=1.2.2",
