@@ -1,0 +1,6 @@
+# Isolated evaluation-only environment; does not modify the production .venv.
+# Versions verified against official framework documentation/PyPI on 2026-12-16.
+deepeval==4.3.7
+ragas==0.4.4
+google-genai==3.9.0
+python-dotenv==1.2.2
