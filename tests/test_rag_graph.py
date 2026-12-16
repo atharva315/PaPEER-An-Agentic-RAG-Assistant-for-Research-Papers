@@ -1870,6 +1870,117 @@ def test_grounded_answer_validation_normalises_unicode_quote_punctuation(monkeyp
     assert result["passed"] is True
 
 
+def test_grounded_answer_validation_maps_order_changed_claim_to_unique_draft_sentence(monkeypatch):
+    source_quote = (
+        "Tokyo is the capital of Japan and serves as the seat of Japan's national government."
+    )
+    document = _doc(source_quote, title="Japan Reference")
+    context, manifest = rag_graph._prepare_answer_context([document])
+
+    class ParaphrasingGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        # Same factual terms, different word order and possessive form.
+                        claim="Tokyo is Japan's capital.",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=source_quote,
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", ParaphrasingGroundingLLM())
+    answer = "The capital of Japan is Tokyo [S1]."
+    result = rag_graph._validate_grounded_answer(
+        answer,
+        "What is the capital of Japan?",
+        context,
+        manifest,
+        [document],
+    )
+
+    assert result["passed"] is True
+    assert result["failure_reasons"] == []
+    assert result["claim_match_modes"] == ["normalised_token_signature"]
+    assert result["verified_answer"] == answer
+    assert result["citation_assignment_attempted"] is True
+    assert result["citation_assignment_succeeded"] is True
+
+
+def test_grounded_answer_validation_does_not_normalise_away_negation_or_changed_entities(monkeypatch):
+    source_quote = (
+        "Tokyo is not the capital of Japan; the source explicitly identifies another city."
+    )
+    document = _doc(source_quote, title="Japan Reference")
+    context, manifest = rag_graph._prepare_answer_context([document])
+
+    class IncorrectClaimGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        # The draft contains "not"; the verifier omitted it.
+                        claim="Tokyo is the capital of Japan.",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=source_quote,
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", IncorrectClaimGroundingLLM())
+    result = rag_graph._validate_grounded_answer(
+        "Tokyo is not the capital of Japan [S1].",
+        "What does the source say about Tokyo?",
+        context,
+        manifest,
+        [document],
+    )
+
+    assert result["passed"] is False
+    assert "assessment_claim_not_found_in_draft" in result["failure_reasons"]
+    assert "answer_contains_citation_without_verified_claim" in result["failure_reasons"]
+
+
+def test_grounded_answer_validation_reviews_a_one_word_factual_answer(monkeypatch):
+    source_quote = (
+        "Tokyo is the capital of Japan and serves as the seat of Japan's national government."
+    )
+    document = _doc(source_quote, title="Japan Reference")
+    context, manifest = rag_graph._prepare_answer_context([document])
+
+    class OneWordGroundingLLM:
+        def invoke(self, messages):
+            return GroundedAnswerAssessment(
+                all_claims_reviewed=True,
+                assessments=[
+                    AnswerClaimAssessment(
+                        claim="Tokyo.",
+                        status="supported",
+                        evidence_id="S1",
+                        evidence_excerpt=source_quote,
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(rag_graph, "grounded_answer_llm", OneWordGroundingLLM())
+    assert rag_graph._answer_assertion_units("Tokyo.") == ["Tokyo."]
+    result = rag_graph._validate_grounded_answer(
+        "Tokyo.",
+        "What is the capital of Japan?",
+        context,
+        manifest,
+        [document],
+    )
+
+    assert result["passed"] is True
+    assert result["verified_answer"] == "Tokyo [S1]."
+
+
 def test_grounded_answer_validation_rejects_quote_from_wrong_or_unmapped_source(monkeypatch):
     document = _doc(
         "The model achieved 92.5% accuracy on the held-out test set in the benchmark.",
