@@ -154,7 +154,7 @@ Task 2 is merged into main through [PR #9](https://github.com/atharva315/PaPEER-
 
 Task 3 claim verification is a separate, later milestone merged through [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10). It is described in CLAIM_VERIFICATION_DESIGN.md; it must not be confused with ordinary retrieve routing or treated as an unmerged future feature.
 
-The current main baseline at `e38333e3bb11a117157fbd961cd26a9f950eff2c` passed **150 tests with 2 warnings** in GitHub Actions [run #49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197). Task 3's original PR and post-merge checks #250 and #251 each passed 138 tests (2 warnings) at that milestone.
+The application-code baseline at `e38333e3bb11a117157fbd961cd26a9f950eff2c` passed **150 tests with 2 warnings** in GitHub Actions [run #49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197). Task 3's original PR and post-merge checks #250 and #251 each passed 138 tests (2 warnings) at that milestone.
 
 Important limitations:
 - Dense/BM25/RRF improves lexical and semantic candidate retrieval but does not guarantee that every returned passage is relevant or that the generated answer is factually complete.
