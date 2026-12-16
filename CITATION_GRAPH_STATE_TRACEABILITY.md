@@ -141,7 +141,7 @@ The owner tested five genuine questions in the existing Streamlit session and at
 Task 1 is merged into main. The final PR and post-merge main CI runs each passed 48 tests. The first five-question review above is historical test evidence; the final mixed retest and current remaining limitations are recorded in Section 9.
 
 
-## 9. Final status and current main baseline (15 December 2026)
+## 9. Final status and current main baseline (16 December 2026)
 
 Task 1 is complete and merged through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7). It added deterministic source maps, guarded citation repair and a bounded per-turn Graph State audit, including correct parsing of grouped citation IDs such as [S1, S3].
 
@@ -149,9 +149,12 @@ Subsequent milestones extended the same graph without removing Task 1's traceabi
 - Milestone S main-chat streaming merged through [PR #8](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/8).
 - Task 2 Qdrant Dense + native BM25 + RRF and ordinary Tavily improvements merged through [PR #9](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/9).
 - Task 3 evidence-led claim verification merged through [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10).
+- Prompt-quality improvements merged through [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13).
 
-Task 3 reconciled PR CI #250 and post-merge main CI #251 passed 138 tests (2 warnings); the owner also confirmed 138 local tests passing on synchronized main. The source-map/audit behaviour remains a traceability feature, not semantic entailment verification. Citation labels prove that a result maps to retrieved evidence; they do not prove that the evidence supports every adjacent sentence.
+**Current main checkpoint:** `e38333e3bb11a117157fbd961cd26a9f950eff2c`. GitHub Actions [run #49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197) passed 150 tests with 2 warnings on this baseline.
 
-The current live claim-verification boundary remains the UBE result described in CLAIM_VERIFICATION_DESIGN.md: it was Inconclusive because original-passage traceability and requested-study quotation assessment were incomplete. Do not treat source-map completeness or quote provenance as proof of scientific correctness.
+The source-map/audit behaviour provides traceability, not semantic entailment verification. Citation labels prove that a label points to a retrieved record; they do not prove that the evidence supports every adjacent sentence.
 
-Continue future improvements from the latest main on a focused feature branch. No next improvement scope is preselected; the owner will specify it. Preserve existing sessions, checkpoints, caches, extracted assets and all Qdrant data.
+The current live claim-verification boundary is the UBE result described in CLAIM_VERIFICATION_DESIGN.md: it remained Inconclusive because exact original-passage traceability and requested-study quotation assessment were incomplete. Do not treat source-map completeness or quote provenance as proof of scientific correctness.
+
+Continue future improvements from the current `main` on a focused feature branch after the owner selects a scope. Preserve existing sessions, checkpoints, caches, extracted assets and all Qdrant data.
