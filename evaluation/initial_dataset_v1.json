@@ -13,7 +13,8 @@
     "The Graph State export contains complete retrieved_docs only for Q10. Q2-Q9 have bounded tool previews and citation-manifest snippets only. Those are not equivalent to complete generation contexts; full-context retrieval metrics must wait until exact per-turn contexts are captured.",
     "Q8 is a genuine retrieval/coverage failure. The survey abstract explicitly lists relevance, accuracy and faithfulness, but the retrieved snippets did not include that passage and PaPEER abstained.",
     "The raw messages array repeats some user prompt entries, but turn_audit contains ten distinct completed turns. One turn_audit record is one evaluation case.",
-    "This is a small diagnostic sample, not a statistically representative benchmark."
+    "This is a small diagnostic sample, not a statistically representative benchmark.",
+    "Full answer bodies are stored by case_id in evaluation/initial_actual_outputs_v1.json; the summaries in this file are quick diagnostic summaries."
   ],
   "deepeval_metric_families": [
     "Answer Relevancy",
@@ -41,7 +42,9 @@
       "rewrite_count": 0,
       "is_relevant": null,
       "citation_ids": [],
-      "question_level_failure": false
+      "question_level_failure": false,
+      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
+      "actual_output_key": "PAP-EVAL-001"
     },
     {
       "case_id": "PAP-EVAL-002",
@@ -63,7 +66,9 @@
         "S1",
         "S2"
       ],
-      "question_level_failure": false
+      "question_level_failure": false,
+      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
+      "actual_output_key": "PAP-EVAL-002"
     },
     {
       "case_id": "PAP-EVAL-003",
@@ -85,7 +90,9 @@
         "S1",
         "S2"
       ],
-      "question_level_failure": false
+      "question_level_failure": false,
+      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
+      "actual_output_key": "PAP-EVAL-003"
     },
     {
       "case_id": "PAP-EVAL-004",
@@ -106,7 +113,9 @@
       "citation_ids": [
         "S2"
       ],
-      "question_level_failure": false
+      "question_level_failure": false,
+      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
+      "actual_output_key": "PAP-EVAL-004"
     },
     {
       "case_id": "PAP-EVAL-005",
@@ -126,7 +135,9 @@
       "citation_ids": [
         "S1"
       ],
-      "question_level_failure": false
+      "question_level_failure": false,
+      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
+      "actual_output_key": "PAP-EVAL-005"
     },
     {
       "case_id": "PAP-EVAL-006",
@@ -146,7 +157,9 @@
       "citation_ids": [
         "S1"
       ],
-      "question_level_failure": false
+      "question_level_failure": false,
+      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
+      "actual_output_key": "PAP-EVAL-006"
     },
     {
       "case_id": "PAP-EVAL-007",
@@ -166,7 +179,9 @@
       "citation_ids": [
         "S1"
       ],
-      "question_level_failure": false
+      "question_level_failure": false,
+      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
+      "actual_output_key": "PAP-EVAL-007"
     },
     {
       "case_id": "PAP-EVAL-008",
@@ -185,7 +200,9 @@
       "rewrite_count": 1,
       "is_relevant": false,
       "citation_ids": [],
-      "question_level_failure": true
+      "question_level_failure": true,
+      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
+      "actual_output_key": "PAP-EVAL-008"
     },
     {
       "case_id": "PAP-EVAL-009",
@@ -205,7 +222,9 @@
       "citation_ids": [
         "S1"
       ],
-      "question_level_failure": false
+      "question_level_failure": false,
+      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
+      "actual_output_key": "PAP-EVAL-009"
     },
     {
       "case_id": "PAP-EVAL-010",
@@ -225,7 +244,9 @@
       "citation_ids": [
         "S1"
       ],
-      "question_level_failure": false
+      "question_level_failure": false,
+      "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
+      "actual_output_key": "PAP-EVAL-010"
     }
   ]
 }
