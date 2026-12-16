@@ -4,7 +4,7 @@
 
 **Technical documentation:** [Project handoff](PROJECT_HANDOFF.md) · [Prompt quality and validation](PROMPT_QUALITY.md) · [Document ingestion](DOCUMENT_INGESTION.md) · [Retrieval and answer quality](RETRIEVAL_ANSWER_QUALITY.md) · [Citation and graph-state traceability](CITATION_GRAPH_STATE_TRACEABILITY.md) · [Claim-verification design](CLAIM_VERIFICATION_DESIGN.md) · [Next-phase roadmap](NEXT_PHASE_ROADMAP.md) · [Docker guide](DOCKER_GUIDE.md)
 
-## Current project status — 15 December 2026
+## Current project status — 16 December 2026
 
 All agreed implementation milestones through the prompt-quality improvement are merged into \`main\`.
 
@@ -18,7 +18,7 @@ All agreed implementation milestones through the prompt-quality improvement are 
 | Task 3 — evidence-led claim verification | Merged | [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10) |
 | Prompt quality — retrieval, relevance, rewriting, grounded/direct answers, claim assessment and `/btw` prompts | Merged | [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13) |
 
-**Current repository checkpoint:** `main` at `3296d2bbef5be6133baa2d0e5edf471c664f4866`, including the prompt-quality merge (PR #13). Post-merge main CI [run #49534703162](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49534703162) passed **150 tests with 2 warnings**. The owner also confirmed **150 tests passed locally** after synchronizing the local `main` branch. Earlier Task 3 validation (138 tests) is retained in the historical milestone records.
+**Current repository checkpoint:** `main` at `e38333e3bb11a117157fbd961cd26a9f950eff2c`. This baseline includes document ingestion, session-aware RAG, citation/Graph State traceability, main-chat streaming, Qdrant hybrid retrieval, Tavily retrieval, evidence-led claim verification and prompt-quality improvements through PR #13. GitHub Actions [run #49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197) passed **150 tests with 2 warnings** on this baseline.
 
 The latest live GPT-4 Uniform Bar Examination (UBE) claim-verification acceptance result remained **Inconclusive**. The verifier rejected a scaled-score quotation as proof of a percentile and excluded an institutional news page from primary-study verdict evidence. However, exact original-passage traceability and accepted quotation assessments for the requested Katz/Martínez studies were incomplete. This is an improvement in evidence eligibility and conservative handling, **not a conclusive research comparison**.
 
@@ -164,7 +164,7 @@ Open the local URL printed by Streamlit, normally \`http://localhost:8501\`. The
 uv run --no-sync pytest -q tests/
 \`\`\`
 
-The owner confirmed **150 tests passed locally** on synchronized `main` after PR #13 was merged (15 December 2026). Post-merge GitHub Actions run #49534703162 also passed 150 tests with 2 warnings. Automated tests use mocks/fakes for external services where appropriate; this is not a full live-service accuracy benchmark.
+GitHub Actions run [#49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197) passed **150 tests with 2 warnings** on the current `main` baseline. A live sanity check of “What is the capital of Japan?” returned the expected answer. Automated tests use mocks/fakes for external services where appropriate; this is not a full live-service accuracy benchmark.
 
 ## Repository layout
 
