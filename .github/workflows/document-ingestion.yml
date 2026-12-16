@@ -1,10 +1,11 @@
-name: Document ingestion tests
+name: PaPEER tests
 
 on:
   push:
     branches:
       - main
       - "feature/**"
+      - "chore/**"
     paths:
       - "backend/**"
       - "app.py"
@@ -15,13 +16,10 @@ on:
       - "uv.lock"
       - ".python-version"
       - "README.md"
-      - "PROJECT_HANDOFF.md"
-      - "NEXT_PHASE_ROADMAP.md"
       - "DOCUMENT_INGESTION.md"
-      - "RETRIEVAL_ANSWER_QUALITY.md"
+      - "RETRIEVAL_ARCHITECTURE.md"
       - "CITATION_GRAPH_STATE_TRACEABILITY.md"
       - "CLAIM_VERIFICATION_DESIGN.md"
-      - "PROMPT_QUALITY.md"
       - "DOCKER_GUIDE.md"
       - ".env.example"
       - ".github/workflows/document-ingestion.yml"
@@ -36,13 +34,10 @@ on:
       - "uv.lock"
       - ".python-version"
       - "README.md"
-      - "PROJECT_HANDOFF.md"
-      - "NEXT_PHASE_ROADMAP.md"
       - "DOCUMENT_INGESTION.md"
-      - "RETRIEVAL_ANSWER_QUALITY.md"
+      - "RETRIEVAL_ARCHITECTURE.md"
       - "CITATION_GRAPH_STATE_TRACEABILITY.md"
       - "CLAIM_VERIFICATION_DESIGN.md"
-      - "PROMPT_QUALITY.md"
       - "DOCKER_GUIDE.md"
       - ".env.example"
       - ".github/workflows/document-ingestion.yml"
@@ -70,7 +65,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libmagic1
 
-      - name: Install project and ingestion test dependencies
+      - name: Install project and ingestion dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install pytest python-dotenv beautifulsoup4 markdown langchain-core langchain-community langchain-text-splitters langchain-classic langchain-qdrant qdrant-client==1.20.0 langchain-google-genai langgraph langgraph-checkpoint-sqlite tavily-python -r requirements-ingestion.txt
@@ -95,8 +90,8 @@ jobs:
           python -c "import pymupdf, pymupdf4llm; assert callable(pymupdf4llm.to_markdown); print('PyMuPDF', pymupdf.__version__, 'PyMuPDF4LLM to_markdown: OK')"
           python -c "from unstructured.chunking.title import chunk_by_title; from unstructured.partition.md import partition_md; from unstructured.partition.html import partition_html; print('Unstructured Markdown/HTML partitioners: OK')"
 
-      - name: Compile application, tests and diagnostic script
+      - name: Compile application and tests
         run: python -m compileall -q backend app.py tests scripts
 
-      - name: Run ingestion and retrieval unit tests
+      - name: Run automated tests
         run: pytest -q tests/

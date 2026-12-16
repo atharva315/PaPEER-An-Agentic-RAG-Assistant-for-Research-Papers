@@ -1,134 +1,149 @@
-# High-accuracy document ingestion
+# Document ingestion and indexing
 
-## Architecture
+This document describes the document-loading, extraction, visual processing and Qdrant indexing pipeline implemented by PaPEER.
 
-PaPEER uses a local-first, page-aware extraction pipeline.
+## Supported inputs
 
-- PDF and ArXiv PDF: PyMuPDF4LLM extracts reading-order-aware Markdown, page boundaries, tables, raster images and vector-graphic regions. PyMuPDF independently extracts table cells and renders a high-resolution table crop.
-- Visual understanding: Gemini Vision describes figures, charts, diagrams and verifies table crops. Results are cached by image hash, model and prompt version.
-- Markdown and webpages: Unstructured lightweight Markdown/HTML partitioners with title-aware chunking. The heavyweight Unstructured PDF inference extra is not installed.
-- TXT: the existing LangChain text loader.
-- Indexing: the existing Gemini task-aware text embedding adapter, embedding cache, Qdrant collections and downstream LangGraph retrieval remain unchanged.
+The application supports PDF, ArXiv papers loaded by title or identifier, TXT files, Markdown files and webpage URLs.
 
-Scanned/image-only PDF files are rejected. Text-based PDFs may contain embedded figures or plots, which are extracted and analyzed.
+The Streamlit upload interface accepts PDF, TXT and Markdown files. Webpages and ArXiv papers use their dedicated loading actions.
 
-## Windows setup (Python 3.12)
+## PDF and ArXiv PDF processing
 
-From the project root:
+PDF ingestion is implemented in **backend/pdf_processor.py** and called by **backend/paper_loader.py**.
 
-    uv sync --locked
-    uv pip install --python .venv\Scripts\python.exe -r requirements-ingestion.txt
+### Text-layer preflight
 
-The main pyproject dependency list and uv.lock are intentionally unchanged. The optional requirements pin PyMuPDF4LLM 1.27.2.3 to match the repository's PyMuPDF 1.27.2.3 baseline and install Unstructured without its PDF model extras.
+Before layout extraction, PyMuPDF checks that each PDF page has a selectable text layer. Scanned/image-only pages are rejected. The extraction call explicitly sets OCR to disabled; Tesseract and Poppler are not used by this pipeline.
 
-Tesseract and Poppler are not required by this ingestion pipeline. The PyMuPDF4LLM call explicitly sets `use_ocr=False`, disabling its default hybrid OCR behavior. Fully scanned/image-only PDFs (including mixed PDFs containing a full-page scanned page) are rejected by preflight; OCR fallback is deliberately not run.
+### Page-aware layout extraction
+
+PyMuPDF4LLM is called with page chunks, image writing, PNG output, configured DPI and layout-aware Markdown conversion. Page numbers are retained in document metadata. The parser removes local Markdown image references from the text content because the underlying visual is represented by a separate figure record.
+
+### Table extraction
+
+PyMuPDF independently detects and extracts table cells. The table pipeline:
+
+1. Normalizes extracted rows and cell values.
+2. Reconstructs aligned multiline columns where row boundaries can be identified.
+3. Converts structured rows to Markdown.
+4. Renders and retains a table crop.
+5. Splits large tables only at row boundaries.
+6. Repeats table headers in each table chunk.
+7. Stores page, table, part, row-range and column-count metadata.
+
+If the parser's Markdown output contains a table that was not already captured by the independent table extractor, the Markdown table is used as a fallback. Optional Gemini Vision table-crop analysis is stored as secondary visual notes; it does not replace the extracted table cells.
+
+### Figure and graphic extraction
+
+The PDF parser collects PyMuPDF4LLM-rendered images and vector-graphic regions, with a PyMuPDF fallback for embedded raster images not already represented. Duplicate visual assets are filtered using content hashes and image placement metadata.
+
+Each searchable figure record retains its document title, source, page number, figure index, caption, local asset path and visual-analysis status.
+
+### Optional Gemini Vision
+
+Vision analysis is disabled by default. When enabled, **backend/vision_processor.py** sends the image with its document title, page, caption and nearby text to the configured Gemini Vision model.
+
+The prompt requests visual type, axes, units, labels, legends, series, legible printed values, trends and unreadable or ambiguous regions. It instructs the model not to estimate values that cannot be read.
+
+Descriptions are cached by image content, model, prompt version and context. The original extracted image remains a local asset.
+
+## TXT, Markdown and webpage processing
+
+### TXT
+
+The LangChain text loader reads UTF-8 text. The recursive character splitter uses:
+
+- Chunk size: 1,000 characters.
+- Chunk overlap: 200 characters.
+- Start-index metadata.
+
+### Markdown
+
+Unstructured's Markdown partitioner converts document elements into LangChain Document records. Title-aware chunking uses a maximum chunk size of 1,000 characters, a new-chunk threshold of 800 characters and a 200-character overlap. Tables are isolated and table headers are repeated.
+
+### Webpages
+
+The webpage loader accepts HTTP and HTTPS URLs, downloads HTML, removes script/style/noscript elements, extracts the page title and partitions the remaining content with Unstructured's HTML partitioner. The returned records retain the original URL as source metadata.
+
+### ArXiv
+
+The ArXiv loader accepts an identifier or title. It resolves titles through the ArXiv API, downloads the corresponding PDF and sends it through the same PDF extraction pipeline. The source metadata retains the ArXiv abstract URL.
+
+## Document record structure
+
+Each extracted record is a LangChain Document with searchable **page_content** and metadata.
+
+Common metadata includes:
+
+- **title**
+- **source**
+- **element_type**
+- **page_number** when available
+- **chunk_index** or table/figure location fields
+
+PDF table records additionally retain **table_index**, **table_part**, **row_start**, **row_end**, row and column counts, and an asset path when a table crop exists. Figure records retain figure index, caption and asset path.
+
+## Session-scoped Qdrant indexing
+
+Indexing is implemented in **backend/vector_store.py**.
+
+### Embeddings
+
+**GeminiTaskAwareEmbeddings** uses the configured Gemini embedding model and dimension:
+
+- Document records use **RETRIEVAL_DOCUMENT**.
+- Search queries use **RETRIEVAL_QUERY**.
+
+LangChain's file-backed embedding cache is namespaced by embedding model and dimension.
+
+### Batches and stable point IDs
+
+The default ingestion batch size is 16 records. A deterministic fingerprint is generated from the ordered document contents and metadata. The session ID, source name and fingerprint identify an indexing job. Each record receives a deterministic UUID derived from the job identity and its position.
+
+Before new records are upserted, the application checks which expected point IDs already exist in the session collection. Existing IDs are skipped; only missing records are embedded and inserted.
+
+### Job persistence and resume
+
+The local **ingestion_jobs.sqlite3** database stores job metadata and progress. The four job states are:
+
+| State | Meaning |
+|---|---|
+| **PENDING** | The indexing job has been registered. |
+| **IN_PROGRESS** | Existing IDs are reconciled or remaining batches are being processed. |
+| **COMPLETED** | All expected record IDs are confirmed in Qdrant. |
+| **FAILED** | Processing stopped on an error; confirmed progress remains recorded. |
+
+Re-uploading the same unchanged source into the same chat recomputes the same job and point IDs. The indexer skips records already present and continues with missing records. The source file must be supplied again because the local job database stores progress metadata rather than the original file or parsed document bodies.
+
+### Retry configuration
+
+The indexer retries transient throttling and service errors using bounded exponential backoff, jitter and a parsed provider retry hint. Daily embedding-quota exhaustion is handled without a prolonged automatic sleep; the job is marked **FAILED** with its confirmed progress retained.
+
+Configuration variables include:
+
+~~~text
+PAPEER_INDEX_BATCH_SIZE=16
+PAPEER_INDEX_MAX_ATTEMPTS=4
+PAPEER_INDEX_RETRY_BASE_SECONDS=2
+PAPEER_INDEX_RETRY_MAX_SECONDS=60
+~~~
+
+## Runtime assets and persistence
+
+Extracted visuals are stored under **document_assets/**, scoped to the session and source. Vision descriptions are stored under the configured **visual_cache/** directory. Embeddings are stored in **embedding_cache/**.
+
+Do not delete extracted assets while Qdrant payloads still refer to their paths. Preserve SQLite databases together with their WAL/SHM files when copying or backing up local application state.
 
 ## Configuration
 
-Add these values to the existing .env file (do not replace your API keys):
+The ingestion configuration is read from **.env** through **backend/config.py**.
 
-    GEMINI_VISION_MODEL=gemini-3.5-flash-lite
-    PAPEER_ENABLE_VISION=true
-    PAPEER_PDF_DPI=240
-    PAPEER_VISION_CACHE_DIR=visual_cache
+- **PAPEER_ENABLE_VISION** enables or disables Gemini Vision analysis; default is false.
+- **GEMINI_VISION_MODEL** selects the visual-analysis model.
+- **PAPEER_PDF_DPI** controls image and table-crop rendering; the accepted range is 144–360 DPI.
+- **PAPEER_VISION_CACHE_DIR** selects the local visual cache directory.
+- **PAPEER_INDEX_BATCH_SIZE** controls indexing batch size.
+- **PAPEER_INDEX_MAX_ATTEMPTS**, **PAPEER_INDEX_RETRY_BASE_SECONDS** and **PAPEER_INDEX_RETRY_MAX_SECONDS** control retry behaviour.
 
-PAPEER_PDF_DPI must be between 144 and 360. It controls rendering resolution for extracted figure/vector graphics and table crops. Raster images already embedded in the PDF retain their source pixels.
-
-Gemini Vision uses the existing GOOGLE_API_KEY. Each previously unseen visual may require an additional multimodal API request. This consumes model quota and can incur charges depending on the account's active free-tier quota and billing settings. To avoid unexpected API usage, vision is disabled by default. Set PAPEER_ENABLE_VISION=true only when you explicitly want figure descriptions and table-crop verification. The cache prevents repeating analysis for the same image, model, caption and context.
-
-## PDF extraction and representation
-
-1. Validate that the PDF has a selectable text layer.
-2. Call PyMuPDF4LLM with page_chunks enabled, image writing enabled, multi-column layout reconstruction, table-to-Markdown conversion and 240-DPI visual output.
-3. Use each page's Markdown as a page-aware source. Split at detected headings, then into overlapping text chunks. Every text chunk carries its original page number.
-4. Independently run PyMuPDF find_tables on each page. Normalize extracted cells. If the table detector returns one body row containing aligned newline-separated cell values, reconstruct the original rows only when multiple columns show matching line counts. This specifically handles the model-performance table in IAVP_Paper1.pdf.
-5. Split large tables only at row boundaries and repeat their header in every table chunk. Retain a page/table image crop alongside the exact machine-extracted cell text.
-6. Extract embedded raster images and PyMuPDF4LLM-rendered vector graphics. Associate each visual with the nearest figure caption and local page context. Store the original visual as a file and place only a path reference in Qdrant metadata.
-7. When enabled, call Gemini Vision for an evidence-focused description. The prompt requires axes, units, legends, visible values, trends and uncertainty to be reported separately. Unreadable values must not be guessed.
-8. Log page coverage. A page with no searchable text, table or figure record is surfaced as a warning.
-
-## Important accuracy boundaries
-
-- Extracting a plot image is not the same as recovering every plotted data point. Vision analysis can transcribe legible labels and numbers, but it must report uncertainty for small or blurred labels.
-- A table crop is retained for visual checking; the indexed table text remains the machine-extracted cells. Visual commentary does not silently overwrite those cells.
-- Page coverage means that content was extracted or represented for a page. It is not proof that every glyph, formula, table cell or visual detail was recovered.
-- Complex borderless tables, nested tables, unusual reading order and vector-heavy diagrams require validation on representative papers.
-- This pipeline does not embed raw image pixels into Qdrant. It embeds the text and visual descriptions while storing the source image path in metadata. Actual image-semantic retrieval is a later multimodal retrieval enhancement.
-
-## Standalone PDF diagnostic
-
-Run the parser independently from Streamlit, Gemini embeddings and Qdrant:
-
-    uv run --no-sync python scripts\diagnose_pdf_ingestion.py .\IAVP_Paper1.pdf
-
-The script reports page coverage, text/table/figure record counts, local extraction time, vision time and missing pages. If visual analysis is enabled, uncached visuals will call Gemini. Use --no-vision to measure local extraction only.
-
-## Automated tests
-
-    uv run --no-sync python -m pytest tests\test_document_ingestion.py -q
-
-Tests cover multiline table reconstruction, repeated table headers, scanned-PDF rejection, page-level extraction and visual-analysis caching. The actual IAVP_Paper1.pdf remains the integration benchmark.
-
-## Batched, resumable Qdrant indexing
-
-The parser returns \`Document\` records first. The application then passes those records to \`backend.vector_store.add_paper()\`, which controls embedding and Qdrant insertion.
-
-### Batch processing
-
-- Default indexing batch size is 16 records (\`PAPEER_INDEX_BATCH_SIZE\`). This keeps each embedding/upsert operation bounded; the Gemini embedding wrapper's maximum request batch is 100 texts.
-- Each batch is embedded through the existing task-aware Gemini document embedding path and upserted into the active chat's Qdrant collection.
-- The existing embedding cache remains enabled. Previously cached embeddings are reused, while only cache misses are sent to Gemini.
-- The Qdrant upsert uses a batch-size equal to the current record batch.
-
-### Rate-limit handling
-
-- Transient throttling and service errors (HTTP 408, 429, 500, 502, 503 and 504, when not classified as a daily quota exhaustion) are retried with bounded exponential backoff, jitter and a parsed server retry hint.
-- The default maximum is 4 attempts including the initial attempt. Defaults for the base and maximum automatic wait are 2 and 60 seconds.
-- Daily embedding quota exhaustion is identified from the provider error and is not retried in a long sleep. PaPEER marks the job \`FAILED\`, preserves progress, and surfaces any provider-supplied retry estimate for the user.
-
-### Duplicate-safe resume
-
-- A document fingerprint is computed from ordered record contents and metadata. The session, source and fingerprint identify a durable indexing job.
-- Each record receives a deterministic UUID based on that job identity and record position. The same parsed document uploaded again to the same chat produces the same Qdrant IDs.
-- Before processing new batches, PaPEER asks Qdrant which IDs are already present. Those records are counted as skipped. Only missing records are embedded and upserted.
-- Progress is recorded in the local SQLite file \`ingestion_jobs.sqlite3\` after every completed batch. Qdrant is the source of truth for records actually stored, so a crash between a successful upsert and the progress write is reconciled on the next upload.
-- To resume a failed job, re-upload the same unchanged source in the same chat. The parser runs again, the fingerprint is recomputed, existing IDs are skipped and missing records continue. The job database stores progress metadata, not the original file or parsed document bodies; the file must be supplied again.
-- A changed file or a changed parsed record set produces a new fingerprint and a new job.
-
-### Indexing statuses
-
-Only these four statuses are used:
-
-| Status | Meaning |
-|---|---|
-| \`PENDING\` | The indexing job is registered and awaiting vector-store processing. |
-| \`IN_PROGRESS\` | Existing IDs are being reconciled or remaining batches are being embedded and upserted. |
-| \`COMPLETED\` | Every record ID is confirmed in Qdrant. |
-| \`FAILED\` | Indexing stopped on an error. Confirmed progress remains recorded and the same source can be re-uploaded to resume. |
-
-There is deliberately no \`PARTIAL\` status. The confirmed, indexed and skipped record counts describe progress while the status remains one of the four values above.
-
-The job database is local runtime state and should be persisted with the application if resumability across restarts is required. It is excluded from version control. In deployments with ephemeral filesystems, mount a persistent writable volume for \`ingestion_jobs.sqlite3\` (and its SQLite WAL files).
-
-### Configuration
-
-Optional values in \`.env\`:
-
-    PAPEER_INDEX_BATCH_SIZE=16
-    PAPEER_INDEX_MAX_ATTEMPTS=4
-    PAPEER_INDEX_RETRY_BASE_SECONDS=2
-    PAPEER_INDEX_RETRY_MAX_SECONDS=60
-
-The index batch size is separate from text chunk size. It controls how many already-created LangChain \`Document\` records are embedded and upserted in one indexing operation.
-
-## Deployment notes
-
-- Linux containers need libmagic for Unstructured HTML/Markdown partitioning. PyMuPDF4LLM runs without a GPU.
-- Install and persist document_assets and visual_cache as writable application directories.
-- Keep the visual cache across container restarts so previously analyzed figures do not trigger repeat Gemini requests.
-- Do not delete document_assets while Qdrant payloads still refer to those image paths.
-
-
-## Licensing note
-
-PyMuPDF and PyMuPDF4LLM are dual-licensed under AGPL-3.0 or an Artifex commercial licence. Review the licence obligations before using this stack in a closed-source commercial product or service. The package being available from PyPI without a per-call fee does not remove the applicable software licence obligations.
+The dependency installation for the optional ingestion stack is defined in **requirements-ingestion.txt**.
