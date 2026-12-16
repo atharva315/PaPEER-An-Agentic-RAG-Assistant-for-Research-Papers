@@ -18,14 +18,18 @@ dependencies = [
     "langgraph>=1.1.10",
     "langgraph-checkpoint-sqlite>=3.0.3",
     "langsmith>=0.8.3",
+    "markdown==3.10.2",
+    "pymupdf4llm==1.27.2.3",
     "lxml>=6.1.0",
     "pydantic>=2.13.4",
+    "python-magic-bin==0.4.14; sys_platform == 'win32'",
     "pymupdf>=1.27.2.3",
     "pypdf>=6.10.2",
     "python-dotenv>=1.2.2",
     "qdrant-client==1.20.0",
     "streamlit>=1.57.0",
     "tavily-python>=0.7.24",
+    "unstructured==0.27.39",
 ]
 
 [tool.pytest.ini_options]
