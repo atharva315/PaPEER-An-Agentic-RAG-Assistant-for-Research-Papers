@@ -151,7 +151,7 @@ Subsequent milestones extended the same graph without removing Task 1's traceabi
 - Task 3 evidence-led claim verification merged through [PR #10](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/10).
 - Prompt-quality improvements merged through [PR #13](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/13).
 
-**Current main checkpoint:** `e38333e3bb11a117157fbd961cd26a9f950eff2c`. GitHub Actions [run #49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197) passed 150 tests with 2 warnings on this baseline.
+**Current application-code baseline on main:** `e38333e3bb11a117157fbd961cd26a9f950eff2c`. GitHub Actions [run #49538817197](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49538817197) passed 150 tests with 2 warnings on this baseline.
 
 The source-map/audit behaviour provides traceability, not semantic entailment verification. Citation labels prove that a label points to a retrieved record; they do not prove that the evidence supports every adjacent sentence.
 
