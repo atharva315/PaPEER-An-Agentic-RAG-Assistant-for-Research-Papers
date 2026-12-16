@@ -30,7 +30,7 @@ from backend.vector_store import (
     list_papers,
 )
 
-st.set_page_config(page_title="Papeer", page_icon="📚", layout="centered")
+st.set_page_config(page_title="PaPEER — Agentic RAG Assistant for Research Papers", page_icon="📚", layout="centered")
 
 logger = logging.getLogger(__name__)
 
@@ -466,7 +466,7 @@ with st.sidebar:
                 st.caption(f"Last indexing error: {job['last_error'][:400]}")
 
 # ── Page header ────────────────────────────────────────────────────────────────
-st.title("📚 Papeer — Research Paper Assistant")
+st.title("📚 PaPEER: An Agentic RAG Assistant for Research Papers")
 st.markdown(
     "🔍 **Ask questions** from your uploaded papers &nbsp;·&nbsp; "
     "✅ **Verify claims** against recent literature &nbsp;·&nbsp; "
