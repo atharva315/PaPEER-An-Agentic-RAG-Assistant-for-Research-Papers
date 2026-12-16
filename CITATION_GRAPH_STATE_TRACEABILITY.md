@@ -2,7 +2,7 @@
 
 **Implementation branch (merged):** `feature/citation-graph-state-traceability`
 **Base commit:** `710e557ccdd208b71f7a27adc131c1f4b8113f9e`  
-**Status:** Task 1 was merged into `main` through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7), merge commit `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e`. The final PR CI run [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661) passed 48 tests, parser smoke checks and Python compilation. The five-question mixed live retest covered retrieval, claim verification and direct answer; grouped citation IDs are now parsed in source maps and per-turn audit. Retrieval quality and claim-verification methodology remain separate future work.
+**Status:** Task 1 was merged into `main` through [PR #7](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/7), merge commit `fb69afb49ca3265beaa8d8e077e0f3e89dfa1c2e`. The final PR CI run [49235452661](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/actions/runs/49235452661) passed 48 tests, parser smoke checks and Python compilation. The five-question mixed live retest covered retrieval, claim verification and direct answer; grouped citation IDs are parsed in source maps and per-turn audit. The later retrieval and claim-verification milestones are summarized in Section 9.
 **Scope:** Task 1 — source-ID mapping in user-facing answers and per-turn LangGraph evidence/audit records.
 
 ## 1. Goals
