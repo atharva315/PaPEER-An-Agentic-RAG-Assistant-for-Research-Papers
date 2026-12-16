@@ -14,7 +14,8 @@
     "Q8 is a genuine retrieval/coverage failure. The survey abstract explicitly lists relevance, accuracy and faithfulness, but the retrieved snippets did not include that passage and PaPEER abstained.",
     "The raw messages array repeats some user prompt entries, but turn_audit contains ten distinct completed turns. One turn_audit record is one evaluation case.",
     "This is a small diagnostic sample, not a statistically representative benchmark.",
-    "Full answer bodies are stored by case_id in evaluation/initial_actual_outputs_v1.json; the summaries in this file are quick diagnostic summaries."
+    "Full answer bodies are stored by case_id in evaluation/initial_actual_outputs_v1.json; the summaries in this file are quick diagnostic summaries.",
+    "Reference_contexts in each case are concise, human-verified paraphrases of the source evidence, not generated model answers or verbatim paper passages."
   ],
   "deepeval_metric_families": [
     "Answer Relevancy",
@@ -44,7 +45,24 @@
       "citation_ids": [],
       "question_level_failure": false,
       "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-001"
+      "actual_output_key": "PAP-EVAL-001",
+      "gold_source": "Attention Is All You Need, Sections 1–2",
+      "gold_location": "PDF pages 2–3",
+      "reference_contexts": [
+        "The paper describes recurrent models as computing hidden states sequentially, with each position depending on the previous state; this prevents parallelization within a training example.",
+        "The Transformer relies entirely on self-attention and removes recurrence and convolution, allowing greater parallelization."
+      ],
+      "retrieval_contexts": [],
+      "metrics_applicable": [
+        "answer_correctness",
+        "answer_relevancy"
+      ],
+      "metrics_not_applicable": [
+        "faithfulness",
+        "context_precision",
+        "context_recall",
+        "context_relevancy"
+      ]
     },
     {
       "case_id": "PAP-EVAL-002",
@@ -68,7 +86,24 @@
       ],
       "question_level_failure": false,
       "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-002"
+      "actual_output_key": "PAP-EVAL-002",
+      "gold_source": "Attention Is All You Need, Section 3.1",
+      "gold_location": "PDF page 3",
+      "reference_contexts": [
+        "The encoder stack has six identical layers; each uses multi-head self-attention and a position-wise feed-forward network.",
+        "The decoder stack also has six layers and adds encoder-decoder attention; its self-attention is masked to block later positions."
+      ],
+      "retrieval_contexts": [],
+      "metrics_applicable": [
+        "answer_correctness",
+        "answer_relevancy",
+        "faithfulness",
+        "context_precision",
+        "context_recall",
+        "context_relevancy",
+        "citation_source_mapping"
+      ],
+      "metrics_not_applicable": []
     },
     {
       "case_id": "PAP-EVAL-003",
@@ -92,7 +127,24 @@
       ],
       "question_level_failure": false,
       "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-003"
+      "actual_output_key": "PAP-EVAL-003",
+      "gold_source": "BERT, Section 1 and Section 5.1",
+      "gold_location": "PDF pages 2 and 8",
+      "reference_contexts": [
+        "BERT uses a masked language model objective to learn bidirectional contextual representations.",
+        "The second pretraining task is next sentence prediction, used to train text-pair representations."
+      ],
+      "retrieval_contexts": [],
+      "metrics_applicable": [
+        "answer_correctness",
+        "answer_relevancy",
+        "faithfulness",
+        "context_precision",
+        "context_recall",
+        "context_relevancy",
+        "citation_source_mapping"
+      ],
+      "metrics_not_applicable": []
     },
     {
       "case_id": "PAP-EVAL-004",
@@ -115,7 +167,23 @@
       ],
       "question_level_failure": false,
       "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-004"
+      "actual_output_key": "PAP-EVAL-004",
+      "gold_source": "BERT, Appendix A.1",
+      "gold_location": "PDF page 12",
+      "reference_contexts": [
+        "BERT selects 15% of WordPiece token positions in each sequence at random for the masked-language-model prediction task."
+      ],
+      "retrieval_contexts": [],
+      "metrics_applicable": [
+        "answer_correctness",
+        "answer_relevancy",
+        "faithfulness",
+        "context_precision",
+        "context_recall",
+        "context_relevancy",
+        "citation_source_mapping"
+      ],
+      "metrics_not_applicable": []
     },
     {
       "case_id": "PAP-EVAL-005",
@@ -137,7 +205,23 @@
       ],
       "question_level_failure": false,
       "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-005"
+      "actual_output_key": "PAP-EVAL-005",
+      "gold_source": "RAGAS paper abstract and conclusion",
+      "gold_location": "HTML full text",
+      "reference_contexts": [
+        "RAGAS is proposed as a reference-free framework for automated evaluation of retrieval-augmented generation pipelines. It examines retrieval-context quality, faithful use of context, and answer generation quality."
+      ],
+      "retrieval_contexts": [],
+      "metrics_applicable": [
+        "answer_correctness",
+        "answer_relevancy",
+        "faithfulness",
+        "context_precision",
+        "context_recall",
+        "context_relevancy",
+        "citation_source_mapping"
+      ],
+      "metrics_not_applicable": []
     },
     {
       "case_id": "PAP-EVAL-006",
@@ -159,7 +243,23 @@
       ],
       "question_level_failure": false,
       "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-006"
+      "actual_output_key": "PAP-EVAL-006",
+      "gold_source": "RAGAS paper conclusion",
+      "gold_location": "HTML full text, Section 6",
+      "reference_contexts": [
+        "The three dimensions named by the RAGAS paper are faithfulness, answer relevance and context relevance."
+      ],
+      "retrieval_contexts": [],
+      "metrics_applicable": [
+        "answer_correctness",
+        "answer_relevancy",
+        "faithfulness",
+        "context_precision",
+        "context_recall",
+        "context_relevancy",
+        "citation_source_mapping"
+      ],
+      "metrics_not_applicable": []
     },
     {
       "case_id": "PAP-EVAL-007",
@@ -181,7 +281,23 @@
       ],
       "question_level_failure": false,
       "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-007"
+      "actual_output_key": "PAP-EVAL-007",
+      "gold_source": "Evaluation of Retrieval-Augmented Generation: A Survey, RAG overview",
+      "gold_location": "HTML full text",
+      "reference_contexts": [
+        "The survey describes the RAG system as having two primary components: Retrieval and Generation."
+      ],
+      "retrieval_contexts": [],
+      "metrics_applicable": [
+        "answer_correctness",
+        "answer_relevancy",
+        "faithfulness",
+        "context_precision",
+        "context_recall",
+        "context_relevancy",
+        "citation_source_mapping"
+      ],
+      "metrics_not_applicable": []
     },
     {
       "case_id": "PAP-EVAL-008",
@@ -202,7 +318,23 @@
       "citation_ids": [],
       "question_level_failure": true,
       "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-008"
+      "actual_output_key": "PAP-EVAL-008",
+      "gold_source": "Evaluation of Retrieval-Augmented Generation: A Survey, abstract",
+      "gold_location": "arXiv abstract",
+      "reference_contexts": [
+        "The survey abstract names relevance, accuracy and faithfulness as examples of quantifiable metrics for the Retrieval and Generation components."
+      ],
+      "retrieval_contexts": [],
+      "metrics_applicable": [
+        "answer_correctness",
+        "answer_relevancy",
+        "faithfulness",
+        "context_precision",
+        "context_recall",
+        "context_relevancy",
+        "citation_source_mapping"
+      ],
+      "metrics_not_applicable": []
     },
     {
       "case_id": "PAP-EVAL-009",
@@ -224,7 +356,23 @@
       ],
       "question_level_failure": false,
       "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-009"
+      "actual_output_key": "PAP-EVAL-009",
+      "gold_source": "Active Retrieval Augmented Generation, Section 3 heading",
+      "gold_location": "HTML full text, Section 3",
+      "reference_contexts": [
+        "FLARE expands to Forward-Looking Active REtrieval augmented generation."
+      ],
+      "retrieval_contexts": [],
+      "metrics_applicable": [
+        "answer_correctness",
+        "answer_relevancy",
+        "faithfulness",
+        "context_precision",
+        "context_recall",
+        "context_relevancy",
+        "citation_source_mapping"
+      ],
+      "metrics_not_applicable": []
     },
     {
       "case_id": "PAP-EVAL-010",
@@ -246,7 +394,30 @@
       ],
       "question_level_failure": false,
       "actual_output_file": "evaluation/initial_actual_outputs_v1.json",
-      "actual_output_key": "PAP-EVAL-010"
+      "actual_output_key": "PAP-EVAL-010",
+      "gold_source": "Active Retrieval Augmented Generation, Section 3.2",
+      "gold_location": "HTML full text, Sections 3–3.2",
+      "reference_contexts": [
+        "FLARE predicts a temporary next sentence and checks token probabilities. It retrieves if a token falls below a confidence threshold, then regenerates the sentence conditioned on retrieved evidence."
+      ],
+      "retrieval_contexts": [
+        "3.2 Direct FLARE. The authors propose using the next sentence to decide when and what to retrieve.",
+        "FLARE only retrieves when LMs generate low-probability tokens. It anticipates future content by generating a temporary next sentence, uses it as a query if it contains low-probability tokens, then regenerates the sentence conditioned on retrieved documents.",
+        "Despite the tendency of LMs to hallucinate, active retrieval can gather external evidence throughout long-form generation; FLARE predicts upcoming content and uses it to guide retrieval.",
+        "Section 3 describes FLARE-instruct, which prompts the LM to generate retrieval queries when necessary, and FLARE-direct, which uses the LM's own next-sentence generation as a search query when uncertain tokens occur.",
+        "Retrieval triggers if any token in the temporary sentence has probability lower than threshold theta in [0,1]; theta=0 never triggers and theta=1 triggers each sentence.",
+        "The method then regenerates the temporary sentence using the retrieved documents."
+      ],
+      "metrics_applicable": [
+        "answer_correctness",
+        "answer_relevancy",
+        "faithfulness",
+        "context_precision",
+        "context_recall",
+        "context_relevancy",
+        "citation_source_mapping"
+      ],
+      "metrics_not_applicable": []
     }
   ]
 }
