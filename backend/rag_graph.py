@@ -2633,6 +2633,66 @@ DIRECT_ANSWER_SYSTEM = (
 
 
 
+def _validate_grounded_answer_with_retry(
+    answer: str,
+    query: str,
+    context: str,
+    manifest: list[dict],
+    docs: list[Document],
+    *,
+    coverage: list[dict] | None = None,
+    max_attempts: int = 2,
+) -> dict:
+    """Retry verifier execution once on exceptions; never retry a failed evidence verdict.
+
+    A structured negative assessment is a real validation result and is returned
+    immediately so the existing evidence-only draft repair can handle it. Only an
+    exception/unusable verifier response is retried. Exhaustion remains fail-closed.
+    """
+    attempts = max(1, min(int(max_attempts), 2))
+    error_types: list[str] = []
+
+    for attempt in range(attempts):
+        try:
+            result = _validate_grounded_answer(
+                answer,
+                query,
+                context,
+                manifest,
+                docs,
+                coverage=coverage,
+            )
+            result["verifier_execution_attempts"] = attempt + 1
+            result["verifier_transport_retry_attempted"] = attempt > 0
+            result["verifier_transport_retry_completed"] = attempt > 0
+            result["verifier_error_types"] = list(error_types)
+            return result
+        except Exception as exc:
+            error_type = type(exc).__name__
+            error_types.append(error_type)
+            logger.warning(
+                "Grounded-answer verifier execution failed on attempt %s/%s (%s)",
+                attempt + 1,
+                attempts,
+                error_type,
+            )
+            if attempt + 1 < attempts:
+                _emit_chat_status(
+                    "Source verification did not complete; retrying the verifier once…"
+                )
+
+    return {
+        "passed": False,
+        "status": "verifier_unavailable",
+        "claim_count": 0,
+        "failure_reasons": list(dict.fromkeys(error_types)) or ["verifier_unavailable"],
+        "verifier_execution_attempts": attempts,
+        "verifier_transport_retry_attempted": attempts > 1,
+        "verifier_transport_retry_completed": False,
+        "verifier_error_types": list(error_types),
+    }
+
+
 def generate_answer_node(state: RAGState) -> dict:
     route = state.get("route")
     query = state.get("original_query") or state["query"]
@@ -2702,26 +2762,19 @@ def generate_answer_node(state: RAGState) -> dict:
                 emit_chunks=False,
             )
             if answer:
-                try:
-                    # The verifier selects a citation ID only after matching an
-                    # exact quotation to the same retrieved source. Missing labels
-                    # are attached deterministically after all checks pass.
-                    check = _validate_grounded_answer(
-                        answer,
-                        query,
-                        context,
-                        manifest,
-                        docs,
-                        coverage=coverage,
-                    )
-                except Exception as exc:
-                    logger.exception("Grounded-answer verification failed")
-                    check = {
-                        "passed": False,
-                        "status": "verifier_unavailable",
-                        "claim_count": 0,
-                        "failure_reasons": [type(exc).__name__],
-                    }
+                # The verifier selects a citation ID only after matching an
+                # exact quotation to the same retrieved source. Missing labels
+                # are attached deterministically after all checks pass. A provider
+                # or structured-response exception gets one bounded verifier retry;
+                # a genuine failed evidence assessment does not.
+                check = _validate_grounded_answer_with_retry(
+                    answer,
+                    query,
+                    context,
+                    manifest,
+                    docs,
+                    coverage=coverage,
+                )
 
                 # A first draft can contain an unnecessary unsupported sentence,
                 # fail to quote a short passage cleanly, or miss a citation even
@@ -2758,28 +2811,28 @@ def generate_answer_node(state: RAGState) -> dict:
                             emit_chunks=False,
                         )
                         if repaired_answer:
-                            try:
-                                repaired_check = _validate_grounded_answer(
-                                    repaired_answer,
-                                    query,
-                                    context,
-                                    manifest,
-                                    docs,
-                                    coverage=coverage,
-                                )
-                            except Exception as exc:
-                                logger.exception("Grounded-answer repair verification failed")
-                                repaired_check = {
-                                    "passed": False,
-                                    "status": "verifier_unavailable",
-                                    "claim_count": 0,
-                                    "failure_reasons": [type(exc).__name__],
-                                }
+                            repaired_check = _validate_grounded_answer_with_retry(
+                                repaired_answer,
+                                query,
+                                context,
+                                manifest,
+                                docs,
+                                coverage=coverage,
+                            )
                             repaired_check["repair_attempted"] = True
                             repaired_check["repair_succeeded"] = bool(repaired_check.get("passed"))
                             repaired_check["initial_failure_reasons"] = initial_failure_reasons
                             repaired_check["repair_failure_reasons"] = list(
                                 repaired_check.get("failure_reasons") or []
+                            )
+                            repaired_check["initial_verifier_execution_attempts"] = int(
+                                check.get("verifier_execution_attempts") or 0
+                            )
+                            repaired_check["initial_verifier_error_types"] = list(
+                                check.get("verifier_error_types") or []
+                            )
+                            repaired_check["repair_verifier_execution_attempts"] = int(
+                                repaired_check.get("verifier_execution_attempts") or 0
                             )
                             if repaired_check.get("passed"):
                                 repaired_check["status"] = "recovered_after_repair"
@@ -2813,6 +2866,21 @@ def generate_answer_node(state: RAGState) -> dict:
                     "repair_succeeded": check.get("repair_succeeded"),
                     "initial_failure_reasons": check.get("initial_failure_reasons", []),
                     "repair_failure_reasons": check.get("repair_failure_reasons", []),
+                    "verifier_execution_attempts": check.get("verifier_execution_attempts", 0),
+                    "verifier_transport_retry_attempted": check.get(
+                        "verifier_transport_retry_attempted", False
+                    ),
+                    "verifier_transport_retry_completed": check.get(
+                        "verifier_transport_retry_completed", False
+                    ),
+                    "verifier_error_types": check.get("verifier_error_types", []),
+                    "initial_verifier_execution_attempts": check.get(
+                        "initial_verifier_execution_attempts", check.get("verifier_execution_attempts", 0)
+                    ),
+                    "repair_verifier_execution_attempts": check.get(
+                        "repair_verifier_execution_attempts", 0
+                    ),
+                    "initial_verifier_error_types": check.get("initial_verifier_error_types", []),
                 }
                 if check["passed"]:
                     # Use the verified draft for both first-pass success and
@@ -2822,11 +2890,35 @@ def generate_answer_node(state: RAGState) -> dict:
                     citation_repair_succeeded = check.get("citation_assignment_succeeded")
                 if not check["passed"]:
                     grounding_rejected = True
+                    if check.get("status") == "verifier_unavailable":
+                        error_types = ", ".join(check.get("verifier_error_types") or []) or "unknown verifier error"
+                        diagnostic = (
+                            "The structured source verifier did not return a usable result after "
+                            f"one bounded retry ({error_types})."
+                        )
+                    else:
+                        initial_reasons = list(check.get("initial_failure_reasons") or [])
+                        repair_reasons = list(check.get("repair_failure_reasons") or [])
+                        if initial_reasons or repair_reasons:
+                            diagnostic_parts = []
+                            if initial_reasons:
+                                diagnostic_parts.append(
+                                    "first-draft checks: " + ", ".join(initial_reasons)
+                                )
+                            if repair_reasons:
+                                diagnostic_parts.append(
+                                    "corrected-draft checks: " + ", ".join(repair_reasons)
+                                )
+                            diagnostic = "; ".join(diagnostic_parts)
+                        else:
+                            diagnostic = ", ".join(check.get("failure_reasons") or []) or "unspecified grounding check"
                     answer = (
                         "PaPEER could not verify every factual statement in the generated draft "
                         "against the retrieved source passages, so it withheld that draft rather "
-                        "than present potentially unsupported information. Please narrow the "
-                        "question or inspect the retrieved source map below."
+                        "than present potentially unsupported information.\n\n"
+                        f"**Verification diagnostics:** {diagnostic}\n\n"
+                        "Inspect **Latest Graph State → answer_grounding_check** for the structured "
+                        "verification and retry details. The rejected draft is not displayed."
                     )
             else:
                 answer = "I couldn't generate an answer from the retrieved evidence."
