@@ -2,7 +2,7 @@
 
 **Status:** Part 2 is merged into `main` through [PR #4](https://github.com/atharva315/PaPEER-Personalised-Multisession-Agentic-RAG-for-Research-Papers/pull/4).  
 **Merge commit:** `f7b78e52ff5d5e5cfb10f1ca1141389e11f2dfbe`  
-**Current main baseline:** `e38333e3bb11a117157fbd961cd26a9f950eff2c`  
+**Current application-code baseline on main:** `e38333e3bb11a117157fbd961cd26a9f950eff2c`  
 **Scope:** This document describes the merged retrieval implementation and its observed limitations, not a live-service accuracy guarantee.
 
 ## 1. Problem being addressed
