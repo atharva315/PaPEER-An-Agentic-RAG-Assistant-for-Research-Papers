@@ -1,7 +1,7 @@
 [project]
 name = "rag-papeer-project"
 version = "0.1.0"
-description = "Personalised multi-session agentic RAG for research papers"
+description = "PaPEER: An Agentic RAG Assistant for Research Papers"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
