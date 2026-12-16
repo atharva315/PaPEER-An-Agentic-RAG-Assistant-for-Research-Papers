@@ -161,7 +161,7 @@ PaPEER's initial fixed-dataset diagnostic compares DeepEval 4.3.7 and Ragas 0.4.
 | Context recall | 0.889 (9) | 0.778 (9) |
 | Context relevance | 0.586 (9) | 1.000 (9) |
 
-PAP-EVAL-008 is retained as a known retrieval/context-coverage failure. Metric completeness is not a quality pass or production certification; this 10-question, one-session pilot is diagnostic, and the framework scores are not interchangeable. See [EVALUATION.md](EVALUATION.md) for methodology, per-case results and limitations.
+This 10-question, one-session pilot is diagnostic, not a production-quality certification; metric completeness does not imply that every answer or retrieval is correct, and the framework scores are not interchangeable. See [EVALUATION.md](EVALUATION.md) for methodology, per-case results and limitations.
 
 ## Streaming and side-channel questions
 
