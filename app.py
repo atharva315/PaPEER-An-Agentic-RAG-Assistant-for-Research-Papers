@@ -390,23 +390,53 @@ with st.sidebar:
         label_visibility="collapsed",
         placeholder="https://example.com/paper",
     )
+    web_feedback_key = f"web_ingestion_feedback_{active_sid}"
     if st.button("Load URLs", use_container_width=True, key="btn_load_urls"):
         urls = [u.strip() for u in url_input.splitlines() if u.strip()]
         if urls:
+            feedback = []
             with st.spinner("Loading web pages…"):
                 for url in urls:
                     try:
+                        logger.info("Starting webpage ingestion: %s", url)
                         docs = load_webpage(url)
+                        logger.info(
+                            "Webpage extraction completed: url=%s records=%s",
+                            url,
+                            len(docs),
+                        )
                         index_result = add_paper(docs, active_sid)
-                        st.success(
-                            f"Loaded: {url[:60]} ({len(docs)} records) — "
-                            f"index status: {index_result['status']}"
+                        feedback.append(
+                            {
+                                "url": url,
+                                "status": "success",
+                                "message": (
+                                    f"Loaded {len(docs)} records — "
+                                    f"index status: {index_result['status']}"
+                                ),
+                            }
                         )
                     except Exception as e:
-                        st.error(f"Failed: {url[:60]} — {e}")
-            st.rerun()
+                        logger.exception("Webpage ingestion failed for %s", url)
+                        feedback.append(
+                            {
+                                "url": url,
+                                "status": "error",
+                                "message": f"{type(e).__name__}: {str(e)[:600]}",
+                            }
+                        )
+            # Keep the result in session state: an immediate st.rerun() here
+            # would clear transient st.success/st.error messages before users
+            # can see whether extraction or indexing failed.
+            st.session_state[web_feedback_key] = feedback
         else:
             st.warning("Enter at least one URL.")
+
+    for result in st.session_state.get(web_feedback_key, []):
+        if result["status"] == "success":
+            st.success(f"Loaded: {result['url'][:80]} — {result['message']}")
+        else:
+            st.error(f"Failed: {result['url'][:80]} — {result['message']}")
 
     # ── Section 3: ArXiv loader ────────────────────────────────────────────────
     st.markdown("**ArXiv Papers**")
