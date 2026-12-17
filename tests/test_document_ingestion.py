@@ -10,7 +10,114 @@ import pytest
 from langchain_core.documents import Document
 
 from backend import pdf_processor
+from backend import paper_loader
 from backend import vision_processor
+
+
+
+class _FakeHtmlHeaders(dict):
+    def get_content_charset(self):
+        return "utf-8"
+
+
+class _FakeHtmlResponse:
+    def __init__(self, html: str):
+        self._html = html.encode("utf-8")
+        self.status = 200
+        self.headers = _FakeHtmlHeaders({"Content-Type": "text/html; charset=utf-8"})
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        return False
+
+    def read(self):
+        return self._html
+
+
+def test_webpage_loader_extracts_html_and_preserves_source(monkeypatch):
+    url = "https://example.com/research"
+    html = (
+        "<html><head><title>Research Page</title></head>"
+        "<body><main><h1>Research finding</h1>"
+        "<p>Evidence from the webpage is searchable.</p></main></body></html>"
+    )
+    captured = {}
+    element = SimpleNamespace(
+        text="Evidence from the webpage is searchable.",
+        category="NarrativeText",
+        metadata=SimpleNamespace(),
+    )
+
+    def fake_urlopen(request, timeout):
+        captured["request"] = request
+        captured["timeout"] = timeout
+        return _FakeHtmlResponse(html)
+
+    def fake_partition_html(*, text):
+        captured["html"] = text
+        return [element]
+
+    def fake_chunk_by_title(elements, **kwargs):
+        return elements
+
+    monkeypatch.setattr(paper_loader.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        paper_loader,
+        "_unstructured_components",
+        lambda: (fake_chunk_by_title, fake_partition_html, lambda **kwargs: []),
+    )
+
+    documents = paper_loader.load_webpage(url)
+
+    assert documents
+    assert documents[0].page_content == "Evidence from the webpage is searchable."
+    assert documents[0].metadata["title"] == "Research Page"
+    assert documents[0].metadata["source"] == url
+    assert captured["timeout"] == 45
+    assert "Research finding" in captured["html"]
+
+
+def test_webpage_loader_falls_back_to_plain_text_when_unstructured_fails(monkeypatch):
+    url = "https://example.com/fallback"
+    html = (
+        "<html><head><title>Fallback Page</title></head>"
+        "<body><main><h1>Important heading</h1>"
+        "<p>Useful webpage content must remain searchable after parser failure.</p>"
+        "</main></body></html>"
+    )
+
+    def fake_urlopen(request, timeout):
+        return _FakeHtmlResponse(html)
+
+    def failing_partition_html(*, text):
+        raise RuntimeError("simulated HTML parser failure")
+
+    def fake_chunk_by_title(elements, **kwargs):
+        return elements
+
+    monkeypatch.setattr(paper_loader.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        paper_loader,
+        "_unstructured_components",
+        lambda: (fake_chunk_by_title, failing_partition_html, lambda **kwargs: []),
+    )
+
+    documents = paper_loader.load_webpage(url)
+
+    assert documents
+    assert any("Important heading" in document.page_content for document in documents)
+    assert any(
+        document.metadata.get("extraction_method") == "beautifulsoup_fallback"
+        for document in documents
+    )
+    assert all(document.metadata["source"] == url for document in documents)
+
+
+def test_webpage_loader_rejects_non_http_urls():
+    with pytest.raises(ValueError, match="HTTP or HTTPS"):
+        paper_loader.load_webpage("file:///tmp/local.html")
 
 
 def test_iavp_style_multiline_comparison_table_reconstructs_seven_rows():
