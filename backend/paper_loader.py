@@ -217,7 +217,7 @@ def _fallback_webpage_documents(
 ) -> list[Document]:
     """Create searchable text chunks when Unstructured cannot parse an HTML page."""
     content_root = soup.find("article") or soup.find("main") or soup.body or soup
-    page_text = content_root.get_text(separator="\\n", strip=True)
+    page_text = content_root.get_text(separator="\n", strip=True)
     if not page_text:
         return []
 
