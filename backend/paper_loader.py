@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import re
 import tempfile
 import urllib.parse
@@ -15,6 +16,7 @@ from backend.config import PAPEER_ENABLE_VISION, PAPEER_VISION_CACHE_DIR
 from backend.pdf_processor import load_pdf_documents
 
 _ARXIV_ID_RE = re.compile(r"(\d{4}\.\d{4,5}(?:v\d+)?)")
+logger = logging.getLogger(__name__)
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 200
 
@@ -207,34 +209,110 @@ def load_markdown(
     return documents
 
 
+def _fallback_webpage_documents(
+    soup: BeautifulSoup,
+    *,
+    title: str,
+    source: str,
+) -> list[Document]:
+    """Create searchable text chunks when Unstructured cannot parse an HTML page."""
+    content_root = soup.find("article") or soup.find("main") or soup.body or soup
+    page_text = content_root.get_text(separator="\n", strip=True)
+    if not page_text:
+        return []
+
+    chunks = _TEXT_SPLITTER.split_text(page_text)
+    return [
+        Document(
+            page_content=chunk,
+            metadata={
+                "title": title,
+                "source": source,
+                "element_type": "Text",
+                "chunk_index": index,
+                "extraction_method": "beautifulsoup_fallback",
+            },
+        )
+        for index, chunk in enumerate(chunks)
+        if chunk.strip()
+    ]
+
+
 def load_webpage(url: str) -> list[Document]:
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError("Only valid HTTP or HTTPS webpage URLs are supported.")
 
-    _, partition_html, _ = _unstructured_components()
     request = urllib.request.Request(
         url,
-        headers={"User-Agent": "PaPEER/1.0 (+document ingestion)"},
+        headers={
+            "User-Agent": (
+                "PaPEER/1.0 "
+                "(research paper ingestion; "
+                "https://github.com/atharva315/PaPEER-An-Agentic-RAG-Assistant-for-Research-Papers)"
+            ),
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+        },
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with urllib.request.urlopen(request, timeout=45) as response:
         charset = response.headers.get_content_charset() or "utf-8"
         html = response.read().decode(charset, errors="replace")
+        logger.info(
+            "Webpage downloaded: url=%s status=%s content_type=%s bytes=%s",
+            url,
+            getattr(response, "status", "unknown"),
+            response.headers.get("Content-Type", "unknown"),
+            len(html.encode("utf-8")),
+        )
 
     soup = BeautifulSoup(html, "html.parser")
-    for element in soup(["script", "style", "noscript"]):
+    for element in soup(["script", "style", "noscript", "svg", "iframe"]):
         element.decompose()
 
     title_element = soup.find("title")
     title = title_element.get_text(" ", strip=True) if title_element else url
-    elements = partition_html(text=str(soup))
-    documents = _unstructured_elements_to_documents(
-        elements,
-        title=title or url,
-        source=url,
-    )
+
+    documents: list[Document] = []
+    try:
+        _, partition_html, _ = _unstructured_components()
+        elements = partition_html(text=str(soup))
+        documents = _unstructured_elements_to_documents(
+            elements,
+            title=title or url,
+            source=url,
+        )
+    except Exception:
+        logger.exception(
+            "Unstructured HTML extraction failed for %s; trying plain-text fallback.",
+            url,
+        )
+
     if not documents:
-        raise ValueError(f"No searchable webpage content extracted from {url}.")
+        documents = _fallback_webpage_documents(
+            soup,
+            title=title or url,
+            source=url,
+        )
+        if documents:
+            logger.warning(
+                "Webpage extracted with BeautifulSoup fallback: url=%s records=%s",
+                url,
+                len(documents),
+            )
+
+    if not documents:
+        raise ValueError(
+            f"No searchable webpage content extracted from {url}. "
+            "The page may require JavaScript or block automated requests."
+        )
+
+    logger.info(
+        "Webpage extraction completed: url=%s records=%s first_record_chars=%s",
+        url,
+        len(documents),
+        len(documents[0].page_content),
+    )
     return documents
 
 
