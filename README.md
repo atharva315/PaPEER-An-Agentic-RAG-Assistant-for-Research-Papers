@@ -163,6 +163,12 @@ PaPEER's initial fixed-dataset diagnostic compares DeepEval 4.3.7 and Ragas 0.4.
 
 This 10-question, one-session pilot is diagnostic, not a production-quality certification; metric completeness does not imply that every answer or retrieval is correct, and the framework scores are not interchangeable. See [EVALUATION.md](EVALUATION.md) for methodology, per-case results and limitations.
 
+## Captured paper-QA inference experiment
+
+A five-question multi-paper experiment was captured on 17 December 2026. It includes three paper-based Q&As, one ReaderLM-v2 claim-verification run and one direct-answer run. The experiment folder contains the question set, captured answers and inference records, and a simplified presentation of the supplied Graph State.
+
+See [the experiment index](experiments/2026-12-17-multi-paper-inference/README.md). The inference video has not yet been added; the media folder is reserved for it.
+
 ## Streaming and side-channel questions
 
 The main chat streams explicitly authored status and answer events. Internal model messages, tool arguments and reasoning are not sent to the UI. When graph execution completes, the UI reads the final answer from the same session checkpoint and displays that saved response.
@@ -253,6 +259,8 @@ uv run --no-sync pytest -q tests/
 ├── tests/
 ├── scripts/
 ├── evaluation/
+├── experiments/
+│   └── 2026-12-17-multi-paper-inference/
 ├── .env.example
 ├── .python-version
 ├── packages.txt
