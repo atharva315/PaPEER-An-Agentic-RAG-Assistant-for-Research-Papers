@@ -1,9 +1,6 @@
-# Inference video — pending
+# Inference video
 
-The inference video has not been uploaded yet.
+**Video:** [PaPEER — An Agentic RAG Assistant for Research Papers](https://youtu.be/rUMMEMayJAg)
 
-When the recording is ready, add it to this folder, preferably as:
+The recording demonstrates the PaPEER research-paper assistant and its inference workflow. The video is hosted on YouTube; the repository stores the link rather than a duplicate video file.
 
-inference-demo.mp4
-
-Then update the experiment's top-level README with the video filename, a short description and the date recorded. Do not replace the original question, answer or Graph State records when adding the video.
