@@ -167,7 +167,7 @@ This 10-question, one-session pilot is diagnostic, not a production-quality cert
 
 A five-question multi-paper experiment was captured on 17 December 2026. It includes three paper-based Q&As, one ReaderLM-v2 claim-verification run and one direct-answer run. The experiment folder contains the question set, captured answers and inference records, and a simplified presentation of the supplied Graph State.
 
-See [the experiment index](experiments/2026-12-17-multi-paper-inference/README.md). The inference video has not yet been added; the media folder is reserved for it.
+Watch the [PaPEER inference demonstration on YouTube](https://youtu.be/rUMMEMayJAg), and see [the experiment index](experiments/2026-12-17-multi-paper-inference/README.md) for the five questions, captured answers and simplified Graph State.
 
 ## Streaming and side-channel questions
 
