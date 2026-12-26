@@ -632,7 +632,7 @@ def _extract_tables(
                 page_number=page_number,
                 table_index=markdown_index,
                 asset_path=None,
-                enable_vision=False,
+                enable_vision=True,
                 visual_cache_dir=visual_cache_dir,
             )
         )
